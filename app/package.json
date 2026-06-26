@@ -16,9 +16,10 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
-    "vite": "^6.0.3",
+    "@types/node": "^22.20.0",
+    "happy-dom": "^15",
     "typescript": "~5.6.2",
-    "vitest": "^2",
-    "happy-dom": "^15"
+    "vite": "^6.0.3",
+    "vitest": "^2"
   }
 }

@@ -1,8 +1,12 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join } from "node:path";
 
-const css = readFileSync(resolve(__dirname, "./theme.css"), "utf8");
+// Read the stylesheet as text and assert its contracts. happy-dom does not compute
+// styles from a stylesheet, so these are deliberately text-based regression guards.
+// (__dirname is provided by the Vitest runtime; new URL(import.meta.url) is not a
+// file: URL here, so the ESM fileURLToPath form does not work in this runner.)
+const css = readFileSync(join(__dirname, "theme.css"), "utf8");
 
 describe("theme.css button contract", () => {
   it("defines the neutral fill vars", () => {
