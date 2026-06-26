@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/protocol", "crates/classify", "crates/foreground", "crates/server", "crates/hook"]
-# app/src-tauri is added in Task 6.
+members = ["crates/protocol", "crates/classify", "crates/foreground", "crates/server", "crates/hook", "app/src-tauri"]
 
 [workspace.package]
 edition = "2021"
