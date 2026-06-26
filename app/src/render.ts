@@ -1,5 +1,5 @@
 export type Payload = {
-  kind: "approval" | "question";
+  kind: "approval" | "question" | "notification";
   project: string;
   tool: string;
   summary: string;
@@ -25,6 +25,19 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   project.className = "ma-project";
   project.textContent = p.project;
   box.appendChild(project);
+
+  if (p.kind === "notification") {
+    // Fire-and-forget "Claude is waiting for you" alert — no decision, just acknowledge.
+    const msg = document.createElement("div");
+    msg.className = "ma-summary";
+    msg.textContent = p.summary || "Claude is waiting for you";
+    box.appendChild(msg);
+
+    const ok = button("ask", "OK");
+    ok.addEventListener("click", () => onDecision("ask"));
+    box.appendChild(actions([ok]));
+    return box;
+  }
 
   if (p.kind === "question") {
     const msg = document.createElement("div");

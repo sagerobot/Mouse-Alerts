@@ -44,6 +44,17 @@ describe("renderBox", () => {
     expect(onDecision).toHaveBeenCalledWith("ask");
   });
 
+  it("renders a notification as a 'Claude is waiting' alert with an OK that closes", () => {
+    const spy = vi.fn();
+    const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, spy);
+    expect(el.querySelector(".ma-summary")?.textContent).toContain("Claude is waiting for you");
+    expect(el.querySelector('[data-action="deny"]')).toBeNull();
+    const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
+    expect(ok?.textContent).toContain("OK");
+    ok.click();
+    expect(spy).toHaveBeenCalledWith("ask");
+  });
+
   it("has an X close button that defers to the terminal (ask)", () => {
     const spy = vi.fn();
     const el = renderBox(base, spy);
