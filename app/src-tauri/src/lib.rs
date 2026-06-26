@@ -90,7 +90,9 @@ pub fn run() {
         .setup(|app| {
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;
-            let _ = app.autolaunch().enable();
+            if let Err(e) = app.autolaunch().enable() {
+                eprintln!("mouse-alerts: autostart registration failed: {e}");
+            }
 
             let test_item = MenuItem::with_id(app, "test", "Test box", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;

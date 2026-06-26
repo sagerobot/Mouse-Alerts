@@ -80,8 +80,9 @@ The daemon loads risk-classifier patterns from:
 %APPDATA%\mouse-alerts\config.toml
 ```
 
-The file is **optional** — if absent (or unparseable) all four pattern lists fall back to
-their compiled-in defaults. You only need to create it when you want to override a category.
+The file is **optional** — if absent (or unparseable) all pattern lists (and `path_tools`)
+fall back to their compiled-in defaults. You only need to create it when you want to
+override a category.
 
 ### Pattern lists and defaults
 
