@@ -1,2 +1,10 @@
-// Mouse Alerts – placeholder frontend for the floating box window.
-// No logic needed here; the window is shown/hidden from Rust (tray menu).
+import "./theme.css";
+import { renderBox, type Payload } from "./render";
+import { listen } from "@tauri-apps/api/event";
+import { invoke } from "@tauri-apps/api/core";
+
+const root = document.getElementById("app")!;
+
+listen<Payload>("ma://show", (e) => {
+  root.replaceChildren(renderBox(e.payload, (d) => invoke("submit_decision", { decision: d })));
+});

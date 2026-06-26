@@ -1,0 +1,20 @@
+:root {
+  --ma-bg: #1e1e2e; --ma-fg: #e6e6f0; --ma-accent: #89b4fa;
+  --ma-danger: #f38ba8; --ma-radius: 12px; --ma-font: "Segoe UI", system-ui, sans-serif;
+  --ma-approve-bg: var(--ma-accent); --ma-deny-bg: #45475a;
+}
+html, body { margin: 0; background: transparent; font-family: var(--ma-font); }
+.ma-box {
+  background: var(--ma-bg); color: var(--ma-fg); border-radius: var(--ma-radius);
+  padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
+}
+.ma-box.ma-danger { outline: 2px solid var(--ma-danger); }
+.ma-project { font-size: 11px; opacity: .7; margin-bottom: 4px; }
+.ma-summary { font-size: 14px; margin-bottom: 8px; }
+.ma-detail { font-size: 12px; background: rgba(0,0,0,.3); padding: 6px; border-radius: 6px; white-space: pre-wrap; }
+.ma-reasons { color: var(--ma-danger); font-size: 11px; margin: 6px 0; }
+.ma-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ma-btn { flex: 1; border: 0; border-radius: 8px; padding: 8px; color: var(--ma-fg); font-size: 13px; cursor: pointer; }
+.ma-btn-allow { background: var(--ma-approve-bg); color: #11111b; }
+.ma-btn-deny { background: var(--ma-deny-bg); }
+.ma-btn:disabled { opacity: .4; cursor: default; }
