@@ -15,7 +15,7 @@ pub async fn handle_request(
     fg: Option<ForegroundInfo>,
     presenter: &dyn Presenter,
 ) -> Decision {
-    if !decide_show(fg.as_ref(), &req.project) {
+    if cfg.suppress_in_vscode && !decide_show(fg.as_ref(), &req.project) {
         return Decision::Ask; // suppressed: defer to Claude's normal prompt
     }
     let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);
@@ -109,15 +109,32 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn suppressed_when_same_project_vscode_focused() {
+    async fn suppressed_when_same_project_vscode_focused_and_toggle_on() {
         let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
         let fg = Some(ForegroundInfo {
             process_name: "Code.exe".into(),
             title: "x — Mouse Alerts — Visual Studio Code".into(),
         });
-        let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await;
+        let mut cfg = Config::default();
+        cfg.suppress_in_vscode = true; // opt in to suppression
+        let d = handle_request(req("npm test"), &cfg, fg, &fp).await;
         assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn not_suppressed_by_default_even_when_vscode_focused() {
+        // Regression: with the default config (suppress_in_vscode = false), a same-project
+        // VS Code window in the foreground must NOT suppress the box. This is the timing bug
+        // that made approvals fall through to the terminal during normal use.
+        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
+        let fg = Some(ForegroundInfo {
+            process_name: "Code.exe".into(),
+            title: "Claude Code - Mouse Alerts - Visual Studio Code".into(),
+        });
+        let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await;
+        assert_eq!(d, Decision::Allow); // presented → returned the user's decision
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(false));
     }
 
     #[tokio::test]

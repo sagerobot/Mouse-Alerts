@@ -88,6 +88,20 @@ impl Presenter for TauriPresenter {
     }
 }
 
+/// Called by the frontend once it has loaded and registered the `ma://show` listener.
+/// Hides the off-screen warm-up window (see the launch warm-up in `lib.rs`) — unless a
+/// real box is already pending, in which case we must not clobber a request that arrived
+/// during startup.
+#[tauri::command]
+pub fn warm_done(app: AppHandle) {
+    if app.state::<Pending>().slot.lock().unwrap().is_some() {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("box") {
+        let _ = win.hide();
+    }
+}
+
 /// Called by the frontend after it has resized the box window to fit its content.
 /// Positions the box at the cursor (monitor-clamped) and shows it.
 #[tauri::command]

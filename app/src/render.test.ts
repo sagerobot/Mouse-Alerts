@@ -25,11 +25,23 @@ describe("renderBox", () => {
     expect(el.querySelector(".ma-reasons")?.textContent).toContain("Destructive file operation");
   });
 
-  it("renders a question as an OK-only nudge", () => {
-    const el = renderBox({ ...base, kind: "question" }, () => {});
-    expect(el.querySelector('[data-action="allow"]')?.textContent).toContain("OK");
+  it("renders a question showing its text and options, with an OK that defers to the terminal", () => {
+    const onDecision = vi.fn();
+    const el = renderBox(
+      { ...base, kind: "question", summary: "Which database?", detail: "Postgres\nSQLite" },
+      onDecision,
+    );
+    // Shows the actual question and option labels so the user can read it.
+    expect(el.querySelector(".ma-summary")?.textContent).toContain("Which database?");
+    expect(el.querySelector(".ma-detail")?.textContent).toContain("Postgres");
+    expect(el.querySelector(".ma-detail")?.textContent).toContain("SQLite");
+    // Single OK button, no Deny.
+    const ok = el.querySelector('[data-action="ask"]') as HTMLButtonElement;
+    expect(ok?.textContent).toContain("OK");
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
-    expect(el.querySelector(".ma-summary")?.textContent).toContain("Claude has a question for you");
+    // OK defers to the terminal ("ask") instead of auto-answering ("allow").
+    ok.click();
+    expect(onDecision).toHaveBeenCalledWith("ask");
   });
 
   it("calls onDecision with the clicked action", () => {

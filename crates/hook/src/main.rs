@@ -16,38 +16,52 @@ fn parse_hook_input(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let input = &v["tool_input"];
 
-    // detail: prefer command, then file_path/path/url, else compact JSON of the input.
-    let detail = input["command"].as_str()
-        .or_else(|| input["file_path"].as_str())
-        .or_else(|| input["path"].as_str())
-        .or_else(|| input["url"].as_str())
-        .map(String::from)
-        .unwrap_or_else(|| input.to_string());
-
-    let summary = input["description"].as_str().unwrap_or("").to_string();
-
-    let kind = if tool == "AskUserQuestion" {
-        RequestKind::Question
+    let (kind, summary, detail) = if tool == "AskUserQuestion" {
+        // Show the actual question and its option labels so the user can read what's being
+        // asked at the cursor, then go answer in the terminal.
+        let q = &input["questions"][0];
+        let summary = q["question"].as_str().unwrap_or("Claude has a question for you").to_string();
+        let detail = q["options"].as_array()
+            .map(|opts| {
+                opts.iter()
+                    .filter_map(|o| o["label"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .unwrap_or_default();
+        (RequestKind::Question, summary, detail)
     } else {
-        RequestKind::Approval
+        // detail: prefer command, then file_path/path/url, else compact JSON of the input.
+        let detail = input["command"].as_str()
+            .or_else(|| input["file_path"].as_str())
+            .or_else(|| input["path"].as_str())
+            .or_else(|| input["url"].as_str())
+            .map(String::from)
+            .unwrap_or_else(|| input.to_string());
+        let summary = input["description"].as_str().unwrap_or("").to_string();
+        (RequestKind::Approval, summary, detail)
     };
 
     Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail }
 }
 
-fn decision_to_output(d: Decision) -> Value {
-    let (decision, reason) = match d {
-        Decision::Allow => ("allow", ""),
-        Decision::Deny => ("deny", "Denied from the Mouse Alerts box"),
-        Decision::Ask => ("ask", ""),
+/// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
+///
+/// `PermissionRequest` only understands `allow`/`deny`; to defer to Claude Code's normal
+/// interactive prompt the hook must write NOTHING and exit 0 (there is no `ask` behavior).
+/// So Ask returns `None` and `main` prints nothing.
+fn decision_to_output(d: Decision) -> Option<Value> {
+    let behavior = match d {
+        Decision::Allow => "allow",
+        Decision::Deny => "deny",
+        Decision::Ask => return None, // fall through to the terminal prompt
     };
-    json!({
+    Some(json!({
         "hookSpecificOutput": {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": decision,
-            "permissionDecisionReason": reason
+            "hookEventName": "PermissionRequest",
+            "decision": { "behavior": behavior }
         }
-    })
+    }))
 }
 
 /// Talk to the daemon. Any failure returns Ask (fail-safe).
@@ -65,18 +79,45 @@ fn ask_daemon(req: &Request) -> Decision {
     }
 }
 
+/// Append a one-line diagnostic to `%TEMP%\mouse-alerts-hook.log` (best-effort, never fails
+/// the hook). Records tool/project/decision — NOT the full tool input — so it's safe to
+/// leave on and useful for confirming the hook is firing.
+fn log_invocation(note: &str) {
+    let dir = std::env::var("TEMP")
+        .or_else(|_| std::env::var("TMP"))
+        .unwrap_or_else(|_| ".".to_string());
+    let path = std::path::Path::new(&dir).join("mouse-alerts-hook.log");
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{note}");
+    }
+}
+
 fn main() {
     let mut raw = String::new();
-    let decision = if std::io::stdin().read_to_string(&mut raw).is_ok() {
+    let read_ok = std::io::stdin().read_to_string(&mut raw).is_ok();
+
+    let decision = if read_ok {
         match serde_json::from_str::<Value>(&raw) {
-            Ok(v) => ask_daemon(&parse_hook_input(&v)),
-            Err(_) => Decision::Ask,
+            Ok(v) => {
+                let req = parse_hook_input(&v);
+                let d = ask_daemon(&req);
+                log_invocation(&format!("tool={} project={} decision={:?}", req.tool, req.project, d));
+                d
+            }
+            Err(_) => {
+                log_invocation("stdin was not valid JSON -> ask");
+                Decision::Ask
+            }
         }
     } else {
+        log_invocation("could not read stdin -> ask");
         Decision::Ask
     };
-    let out = decision_to_output(decision);
-    let _ = writeln!(std::io::stdout(), "{out}");
+
+    // Ask => print nothing (defer to the interactive prompt). Allow/Deny => emit the JSON.
+    if let Some(out) = decision_to_output(decision) {
+        let _ = writeln!(std::io::stdout(), "{out}");
+    }
 }
 
 #[cfg(test)]
@@ -117,25 +158,48 @@ mod tests {
         let v = json!({ "tool_name": "AskUserQuestion", "cwd": "/p", "tool_input": {} });
         let req = parse_hook_input(&v);
         assert_eq!(req.kind, RequestKind::Question);
+        assert_eq!(req.summary, "Claude has a question for you"); // fallback when malformed
     }
 
     #[test]
-    fn allow_maps_to_permission_allow() {
-        let out = decision_to_output(Decision::Allow);
-        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "allow");
-        assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+    fn ask_question_extracts_question_text_and_option_labels() {
+        let v = json!({
+            "tool_name": "AskUserQuestion",
+            "cwd": "/p",
+            "tool_input": {
+                "questions": [{
+                    "question": "Which database should we use?",
+                    "header": "DB",
+                    "options": [
+                        { "label": "Postgres", "description": "..." },
+                        { "label": "SQLite", "description": "..." }
+                    ]
+                }]
+            }
+        });
+        let req = parse_hook_input(&v);
+        assert_eq!(req.kind, RequestKind::Question);
+        assert_eq!(req.summary, "Which database should we use?");
+        assert_eq!(req.detail, "Postgres\nSQLite");
     }
 
     #[test]
-    fn deny_maps_to_permission_deny_with_reason() {
-        let out = decision_to_output(Decision::Deny);
-        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "deny");
-        assert!(out["hookSpecificOutput"]["permissionDecisionReason"].is_string());
+    fn allow_maps_to_permissionrequest_allow() {
+        let out = decision_to_output(Decision::Allow).expect("allow emits JSON");
+        assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
+        assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "allow");
     }
 
     #[test]
-    fn ask_maps_to_permission_ask() {
-        let out = decision_to_output(Decision::Ask);
-        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "ask");
+    fn deny_maps_to_permissionrequest_deny() {
+        let out = decision_to_output(Decision::Deny).expect("deny emits JSON");
+        assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
+        assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "deny");
+    }
+
+    #[test]
+    fn ask_emits_no_output_so_terminal_prompt_shows() {
+        // PermissionRequest has no "ask" behavior: deferring means writing nothing.
+        assert!(decision_to_output(Decision::Ask).is_none());
     }
 }

@@ -1,0 +1,146 @@
+# Mouse Alerts
+
+**An approval box that appears at your mouse cursor — even over fullscreen video — so you never miss a Claude Code approval prompt again.**
+
+When you vibe-code with Claude Code on a second monitor and watch something on your main screen, it's easy to miss that Claude is waiting for you to approve a tool. Mouse Alerts replaces the terminal's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
+
+> Windows 11 only. Built with Tauri v2 (Rust + WebView2 + TypeScript).
+
+---
+
+## What it does
+
+- **Box at your cursor, over fullscreen video.** A frameless, always-on-top window appears at the mouse the instant Claude needs approval.
+- **Adaptive detail.** Normal actions get a calm one-liner with **Approve** / **Deny**. Dangerous actions turn **red**, auto-expand to show the full command, and briefly disable Approve so you can't reflex-click something destructive.
+- **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
+- **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
+- **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're focused on that project's own VS Code window.)
+- **Queues, never collides.** If two projects need approval at once, the boxes show one at a time.
+- **Never auto-approves.** The tool itself makes no decisions. If anything goes wrong (daemon down, etc.) it safely falls back to the normal terminal prompt — you're never stuck and never silently approved.
+- **Autostarts at login.** Runs quietly in your system tray.
+
+---
+
+## How it works
+
+Mouse Alerts has two pieces and hooks into Claude Code's built-in `PreToolUse` hook:
+
+```
+Claude wants to run a tool (Bash, Write, Edit, ...)
+   │
+   ▼
+Claude Code runs  mouse-alerts-hook.exe   ← tiny, registered in settings.json
+   │  (sends the tool details over a local named pipe)
+   ▼
+The daemon (system-tray app)              ← always running
+   • classifies risk
+   • if you're already in that project's VS Code window → defers to terminal
+   • otherwise shows the box at your cursor
+   │
+   ▼
+You click Approve / Deny
+   │
+   ▼
+The decision flows back through the hook to Claude Code
+```
+
+Your click **is** the decision — the terminal prompt does not also appear. The terminal only takes over in the two deliberate fallback cases: when the box is suppressed (you're in that project's window) or when something is wrong (fail-safe).
+
+---
+
+## Install
+
+See **[docs/INSTALL.md](docs/INSTALL.md)** for full steps. In short:
+
+1. Build the binaries:
+   ```sh
+   cargo build --release -p hook         # the hook Claude runs
+   cd app && npm install && npm run tauri build   # the daemon + installers
+   ```
+2. Register the hook in `C:\Users\<you>\.claude\settings.json` (see INSTALL.md for the exact block).
+3. The daemon autostarts at login; or run it now from `target\release\app.exe`, or install via `target\release\bundle\`.
+
+Hook changes take effect in **new and resumed** Claude Code sessions (a session already running before you added the hook keeps its old config until you restart it).
+
+---
+
+## Using it
+
+Once installed, just use Claude Code normally. When it needs approval:
+
+- **Calm box** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
+- **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
+- **Question nudge** — when Claude asks you a multiple-choice question, a small *"Claude has a question for you"* box appears; click **OK** and answer in the terminal.
+
+The box appears wherever your mouse is, clamped to stay fully on one monitor.
+
+---
+
+## Configuration
+
+Risk patterns are editable. Create (optional):
+
+```
+%APPDATA%\mouse-alerts\config.toml
+```
+
+If the file is absent, the built-in defaults apply. Providing a list **replaces** that one category's default; omitted categories keep their defaults.
+
+| Key | Flags | Default values |
+|---|---|---|
+| `destructive_patterns` | Destructive file ops | `rm `, `rm -rf`, `rmdir`, `del `, `remove-item`, `rd /s`, `truncate` |
+| `git_patterns` | Risky git/remote | `push --force`, `push -f`, `reset --hard`, `git clean`, `branch -d`, `push --delete`, `tag -d` |
+| `system_patterns` | Installs / network / system | `npm install`, `npm i `, `pip install`, `cargo install`, `winget install`, `curl `, `invoke-webrequest`, `iwr `, `sudo `, `reg add`, `reg delete`, `sc delete`, `sc stop`, `new-service` |
+| `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
+| `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
+| `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window is focused | `false` (always show the box) |
+
+Matching is case-insensitive substring search. Example:
+
+```toml
+# %APPDATA%\mouse-alerts\config.toml
+git_patterns = ["push --force", "push -f", "reset --hard", "filter-branch"]
+# other categories keep their defaults
+```
+
+---
+
+## Project structure
+
+A Cargo workspace plus a Tauri app:
+
+```
+crates/
+  protocol/    wire types + named-pipe framing (shared)
+  classify/    risk classifier + TOML config
+  foreground/  "is the right VS Code window focused?" suppression
+  hook/        the mouse-alerts-hook binary Claude Code runs
+  server/      request handler + named-pipe accept loop (the daemon's brain)
+app/           Tauri v2 tray daemon — the visible box (Rust + vanilla TS + CSS)
+docs/          INSTALL.md, TROUBLESHOOTING.md, and the design spec + plan
+```
+
+The headless crates are fully unit-tested; the box UI is tested with Vitest.
+
+---
+
+## Disable / uninstall
+
+- **Pause it:** remove the `"hooks"` block from `~/.claude/settings.json` (approvals go back to the terminal), and/or right-click the tray icon → **Quit**.
+- **Stop autostart:** delete the `Mouse Alerts` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (or use the bundled uninstaller if you installed via MSI/NSIS).
+
+If the daemon isn't running, approvals safely fall back to the normal terminal prompt.
+
+---
+
+## Development
+
+```sh
+cargo test                 # all Rust crates
+cd app && npm test         # the box UI (Vitest)
+cd app && npm run tauri dev # run the daemon in dev mode (tray app)
+```
+
+Design docs: [spec](docs/superpowers/specs/2026-06-25-mouse-alerts-design.md) · [implementation plan](docs/superpowers/plans/2026-06-25-mouse-alerts.md).
+
+See **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** if something isn't working.

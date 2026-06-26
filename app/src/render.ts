@@ -20,11 +20,26 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   if (p.kind === "question") {
     const msg = document.createElement("div");
     msg.className = "ma-summary";
-    msg.textContent = "Claude has a question for you";
+    msg.textContent = p.summary || "Claude has a question for you";
     box.appendChild(msg);
 
-    const ok = button("allow", "OK");
-    ok.addEventListener("click", () => onDecision("allow"));
+    // Show the option labels (read-only) so you know what's being asked at a glance.
+    if (p.detail) {
+      const opts = document.createElement("pre");
+      opts.className = "ma-detail";
+      opts.textContent = p.detail;
+      box.appendChild(opts);
+    }
+
+    const hint = document.createElement("div");
+    hint.className = "ma-reasons";
+    hint.textContent = "Answer in the terminal";
+    box.appendChild(hint);
+
+    // OK must DEFER to the terminal ("ask"), not "allow" — allowing an AskUserQuestion
+    // auto-answers it (picks a default) so you never get to choose.
+    const ok = button("ask", "OK");
+    ok.addEventListener("click", () => onDecision("ask"));
     box.appendChild(actions([ok]));
     return box;
   }
