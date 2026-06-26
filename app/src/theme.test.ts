@@ -25,3 +25,14 @@ describe("theme.css button contract", () => {
     expect(css).toMatch(/\.ma-btn:hover/);
   });
 });
+
+describe("theme.css entrance animation", () => {
+  it("defines the pop keyframes and applies them to the box", () => {
+    expect(css).toMatch(/@keyframes\s+ma-pop/);
+    expect(css).toMatch(/\.ma-box[^{]*\{[^}]*animation[^}]*ma-pop/);
+  });
+
+  it("disables the overshoot under reduced motion", () => {
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  });
+});

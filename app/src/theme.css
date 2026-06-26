@@ -12,6 +12,13 @@ body { padding: 16px; box-sizing: border-box; }
   position: relative;
   background: var(--ma-bg); color: var(--ma-fg); border-radius: var(--ma-radius);
   padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
+  transform-origin: center;
+  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both;
+}
+@keyframes ma-pop {
+  0%   { opacity: 0; transform: scale(.85) translateY(8px); }
+  70%  { opacity: 1; transform: scale(1.04) translateY(0); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 .ma-close {
   position: absolute; top: 5px; right: 7px; width: 18px; height: 18px;
@@ -32,3 +39,7 @@ body { padding: 16px; box-sizing: border-box; }
 .ma-btn:hover:not(:disabled) { filter: brightness(1.12); }
 .ma-btn:active:not(:disabled) { transform: translateY(1px); }
 .ma-btn:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .ma-box { animation: ma-fade 160ms ease-out both; }
+  @keyframes ma-fade { from { opacity: 0; } to { opacity: 1; } }
+}
