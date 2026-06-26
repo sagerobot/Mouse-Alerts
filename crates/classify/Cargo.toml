@@ -1,0 +1,4 @@
+[package]
+name = "classify"
+edition.workspace = true
+version.workspace = true
