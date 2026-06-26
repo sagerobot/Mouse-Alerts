@@ -22,12 +22,14 @@ describe("renderBox", () => {
     expect(el.querySelector(".ma-detail")?.textContent).toContain("rm -rf build");
     const approve = el.querySelector('[data-action="allow"]') as HTMLButtonElement;
     expect(approve.disabled).toBe(true); // re-enabled by a timer in the real app
+    expect(el.querySelector(".ma-reasons")?.textContent).toContain("Destructive file operation");
   });
 
   it("renders a question as an OK-only nudge", () => {
     const el = renderBox({ ...base, kind: "question" }, () => {});
     expect(el.querySelector('[data-action="allow"]')?.textContent).toContain("OK");
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
+    expect(el.querySelector(".ma-summary")?.textContent).toContain("Claude has a question for you");
   });
 
   it("calls onDecision with the clicked action", () => {
@@ -35,5 +37,10 @@ describe("renderBox", () => {
     const el = renderBox(base, spy);
     (el.querySelector('[data-action="deny"]') as HTMLButtonElement).click();
     expect(spy).toHaveBeenCalledWith("deny");
+
+    const allowSpy = vi.fn();
+    const allowEl = renderBox(base, allowSpy);
+    (allowEl.querySelector('[data-action="allow"]') as HTMLButtonElement).click();
+    expect(allowSpy).toHaveBeenCalledWith("allow");
   });
 });
