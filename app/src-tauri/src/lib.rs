@@ -64,12 +64,34 @@ fn show_box_at_cursor(app: &tauri::AppHandle) {
     }
 }
 
+/// Load config from `%APPDATA%\mouse-alerts\config.toml` (Windows) / OS equivalent.
+/// Falls back to compiled-in defaults if the file is absent or unparseable.
+fn load_config() -> classify::Config {
+    if let Some(dir) = dirs::config_dir() {
+        let path = dir.join("mouse-alerts").join("config.toml");
+        if let Ok(s) = std::fs::read_to_string(&path) {
+            if let Ok(c) = classify::Config::from_toml(&s) {
+                return c;
+            }
+        }
+    }
+    classify::Config::default()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None::<Vec<&str>>,
+        ))
         .manage(Pending::default())
         .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready])
         .setup(|app| {
+            // Register the daemon to launch at login.
+            use tauri_plugin_autostart::ManagerExt;
+            let _ = app.autolaunch().enable();
+
             let test_item = MenuItem::with_id(app, "test", "Test box", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&test_item, &quit_item])?;
@@ -91,7 +113,7 @@ pub fn run() {
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();
-            let cfg = classify::Config::default(); // disk-loaded config comes in Task 9
+            let cfg = load_config();
             let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {
                 loop {

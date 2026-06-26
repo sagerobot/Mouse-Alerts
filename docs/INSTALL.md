@@ -1,0 +1,135 @@
+# Mouse Alerts — Installation Guide
+
+Mouse Alerts is a two-part tool:
+
+1. **Hook client** (`mouse-alerts-hook.exe`) — a small stdin/stdout binary that Claude Code calls
+   before each tool use.
+2. **Daemon** (the Tauri tray app) — receives hook payloads over a named pipe, shows a
+   decision box near the cursor, and returns the user's choice to the hook.
+
+---
+
+## 1. Build
+
+### Hook client
+
+```
+cargo build --release -p hook
+```
+
+Produces: `target\release\mouse-alerts-hook.exe`
+
+### Daemon (tray app)
+
+```
+cd app
+npm install
+npm run tauri build
+```
+
+Produces an installer and standalone exe under `app\src-tauri\target\release\`.
+
+During development you can run the daemon without a full build:
+
+```
+cd app
+npm run tauri dev
+```
+
+---
+
+## 2. Register the hook in Claude Code
+
+Open `C:\Users\sager\.claude\settings.json` and add (or merge into) the `hooks` key:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:\\Users\\sager\\Git Repos\\Mouse Alerts\\target\\release\\mouse-alerts-hook.exe"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+The matcher covers every tool that can modify files, run shell commands, fetch the network,
+or prompt you directly. Adjust the path if you built to a different location.
+
+**The daemon (tray app) must be running** for the approval box to appear. If the daemon is
+not reachable the hook fails safe: it exits with the `ask` decision so Claude Code shows its
+own built-in prompt rather than silently auto-approving.
+
+The daemon now registers itself to **autostart at login**, so after your first manual launch
+it will be present whenever you start a session.
+
+---
+
+## 3. Config file (optional)
+
+The daemon loads risk-classifier patterns from:
+
+```
+%APPDATA%\mouse-alerts\config.toml
+```
+
+The file is **optional** — if absent (or unparseable) all four pattern lists fall back to
+their compiled-in defaults. You only need to create it when you want to override a category.
+
+### Pattern lists and defaults
+
+| Key | What it flags | Defaults |
+|---|---|---|
+| `destructive_patterns` | Destructive file operations | `rm `, `rm -rf`, `rmdir`, `del `, `remove-item`, `rd /s`, `truncate` |
+| `git_patterns` | Dangerous git operations | `push --force`, `push -f`, `reset --hard`, `git clean`, `branch -d`, `push --delete`, `tag -d` |
+| `system_patterns` | Package installs / network / system | `npm install`, `npm i `, `pip install`, `cargo install`, `winget install`, `curl `, `invoke-webrequest`, `iwr `, `sudo `, `reg add`, `reg delete`, `sc delete`, `sc stop`, `new-service` |
+| `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
+| `path_tools` | Tools whose `detail` is a file path (outside-project check) | `Write`, `Edit`, `NotebookEdit` |
+
+Matching is case-insensitive substring search against the tool's detail string.
+
+### Sample config.toml
+
+Providing a list for a category **replaces** the default for that category; omitted
+categories keep their defaults.
+
+```toml
+# %APPDATA%\mouse-alerts\config.toml
+
+# Add project-specific destructive patterns on top of defaults.
+destructive_patterns = [
+  "rm ",
+  "rm -rf",
+  "rmdir",
+  "del ",
+  "remove-item",
+  "rd /s",
+  "truncate",
+  "drop table",      # extra: SQL drops
+]
+
+# Use the defaults for all other categories (omit them entirely).
+```
+
+---
+
+## 4. Suppression
+
+The daemon suppresses the approval box when the **focused window belongs to VS Code in the
+same project directory** — i.e. when you are actively watching Claude work in its own editor.
+In that case the hook returns `ask`, falling through to Claude Code's built-in prompt; the
+daemon never auto-approves on your behalf.
+
+Suppression is based on the foreground window title. If the VS Code window title does not
+contain the project folder name the box will still appear; this is by design (you may have
+switched away).
+
+The tool **never auto-approves**. Every decision requires an explicit click (Allow / Deny)
+in the box.
