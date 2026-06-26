@@ -15,9 +15,46 @@ pub fn title_matches_project(title: &str, project: &str) -> bool {
 /// Returns true if the box should be SHOWN. Suppress (false) only when the
 /// foreground window is the same project's VS Code window.
 pub fn decide_show(fg: Option<&ForegroundInfo>, project: &str) -> bool {
-    match fg {
-        Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project) => false,
-        _ => true,
+    !is_matching_vscode(fg, project)
+}
+
+/// True when the foreground window is the matching project's VS Code window.
+/// Used both to suppress the box up front and to dismiss it if the user switches
+/// focus into that window to answer in the terminal.
+pub fn is_matching_vscode(fg: Option<&ForegroundInfo>, project: &str) -> bool {
+    matches!(fg, Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project))
+}
+
+/// A pixel rectangle in virtual-screen coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// True when `(cx, cy)` lies outside `rect` expanded by `buffer` px on every side.
+/// Hovering on or within `buffer` of the box counts as "inside" (keeps it up).
+pub fn cursor_outside(cx: i32, cy: i32, rect: Rect, buffer: i32) -> bool {
+    cx < rect.left - buffer
+        || cx > rect.right + buffer
+        || cy < rect.top - buffer
+        || cy > rect.bottom + buffer
+}
+
+/// Current mouse position in virtual-screen pixels. Thread-safe (`GetCursorPos`).
+#[cfg(windows)]
+pub fn cursor_position() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    unsafe {
+        let mut p = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut p).is_ok() {
+            Some((p.x, p.y))
+        } else {
+            None
+        }
     }
 }
 
@@ -90,5 +127,28 @@ mod tests {
         assert!(decide_show(Some(&fg("chrome.exe", "YouTube")), "Mouse Alerts"));
         // Unknown foreground → show (safe direction).
         assert!(decide_show(None, "Mouse Alerts"));
+    }
+
+    #[test]
+    fn is_matching_vscode_is_the_inverse_of_show() {
+        assert!(is_matching_vscode(Some(&fg("Code.exe", "a — Mouse Alerts — Visual Studio Code")), "Mouse Alerts"));
+        assert!(!is_matching_vscode(Some(&fg("Code.exe", "Other Repo — Visual Studio Code")), "Mouse Alerts"));
+        assert!(!is_matching_vscode(Some(&fg("chrome.exe", "Mouse Alerts")), "Mouse Alerts"));
+        assert!(!is_matching_vscode(None, "Mouse Alerts"));
+    }
+
+    #[test]
+    fn cursor_outside_respects_the_buffer() {
+        let r = Rect { left: 100, top: 100, right: 300, bottom: 200 };
+        // Inside the rect → not outside.
+        assert!(!cursor_outside(150, 150, r, 40));
+        // Just past the right edge but within the 40px buffer → still "inside".
+        assert!(!cursor_outside(330, 150, r, 40));
+        assert!(!cursor_outside(300 + 40, 200 + 40, r, 40)); // exactly on the buffer edge
+        // Beyond the buffer on each side → outside.
+        assert!(cursor_outside(300 + 41, 150, r, 40)); // right
+        assert!(cursor_outside(100 - 41, 150, r, 40)); // left
+        assert!(cursor_outside(150, 100 - 41, r, 40)); // top
+        assert!(cursor_outside(150, 200 + 41, r, 40)); // bottom
     }
 }

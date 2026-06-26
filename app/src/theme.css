@@ -6,9 +6,17 @@
 }
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
 .ma-box {
+  position: relative;
   background: var(--ma-bg); color: var(--ma-fg); border-radius: var(--ma-radius);
   padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
 }
+.ma-close {
+  position: absolute; top: 5px; right: 7px; width: 18px; height: 18px;
+  padding: 0; line-height: 16px; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ma-fg); opacity: .45;
+  font-size: 15px; cursor: pointer;
+}
+.ma-close:hover { opacity: 1; }
 .ma-box.ma-danger { outline: 2px solid var(--ma-danger); }
 .ma-project { font-size: 11px; opacity: .7; margin-bottom: 4px; }
 .ma-summary { font-size: 14px; margin-bottom: 8px; }

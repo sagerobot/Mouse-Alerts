@@ -86,7 +86,7 @@ pub fn run() {
             None::<Vec<&str>>,
         ))
         .manage(Pending::default())
-        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready])
+        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready, presenter::warm_done])
         .setup(|app| {
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;
@@ -108,9 +108,16 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Hide the box on launch (tauri.conf.json starts it hidden, but be explicit).
+            // Warm up the box window's WebView2 at launch. A window created hidden does NOT
+            // initialize its webview or run its page JS (the `ma://show` listener) until it
+            // has been shown at least once. Without this, the FIRST box after launch is lost:
+            // present() emits `ma://show` to a webview that isn't listening yet, so the box
+            // never appears and the hook blocks until its timeout. We show the window far
+            // off-screen to drive initialization; the frontend calls `warm_done` once its
+            // listener is registered, which hides it again.
             if let Some(win) = app.get_webview_window("box") {
-                let _ = win.hide();
+                let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
+                let _ = win.show();
             }
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.

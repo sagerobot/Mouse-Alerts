@@ -13,6 +13,15 @@ pub struct Config {
     /// File-targeting tools whose `detail` is a path we range-check against the project dir.
     #[serde(default = "default_path_tools")]
     pub path_tools: Vec<String>,
+    /// When true (default), suppress the box (defer to Claude's terminal prompt) while the
+    /// focused window is the same project's VS Code window — you're already at the terminal,
+    /// so the at-cursor box is redundant. Set to false to always show the box.
+    #[serde(default = "default_suppress_in_vscode")]
+    pub suppress_in_vscode: bool,
+}
+
+fn default_suppress_in_vscode() -> bool {
+    true
 }
 
 fn default_destructive() -> Vec<String> {
@@ -46,6 +55,7 @@ impl Default for Config {
             system_patterns: default_system(),
             secret_patterns: default_secret(),
             path_tools: default_path_tools(),
+            suppress_in_vscode: default_suppress_in_vscode(),
         }
     }
 }

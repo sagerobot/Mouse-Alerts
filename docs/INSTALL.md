@@ -93,6 +93,7 @@ override a category.
 | `system_patterns` | Package installs / network / system | `npm install`, `npm i `, `pip install`, `cargo install`, `winget install`, `curl `, `invoke-webrequest`, `iwr `, `sudo `, `reg add`, `reg delete`, `sc delete`, `sc stop`, `new-service` |
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose `detail` is a file path (outside-project check) | `Write`, `Edit`, `NotebookEdit` |
+| `suppress_in_vscode` | If `true`, defer to the terminal while that project's VS Code window is focused | `false` (always show the box) |
 
 Matching is case-insensitive substring search against the tool's detail string.
 
@@ -121,16 +122,21 @@ destructive_patterns = [
 
 ---
 
-## 4. Suppression
+## 4. Suppression (opt-in, off by default)
 
-The daemon suppresses the approval box when the **focused window belongs to VS Code in the
-same project directory** — i.e. when you are actively watching Claude work in its own editor.
-In that case the hook returns `ask`, falling through to Claude Code's built-in prompt; the
-daemon never auto-approves on your behalf.
+By default the box shows for **every** approval — this is the safest behavior and means you
+never miss a prompt.
 
-Suppression is based on the foreground window title. If the VS Code window title does not
-contain the project folder name the box will still appear; this is by design (you may have
-switched away).
+If you set `suppress_in_vscode = true` in `config.toml`, the daemon will instead stay silent
+when the **focused window belongs to VS Code in the same project directory** — i.e. when you
+are actively watching Claude work in its own editor. In that case the hook returns `ask`,
+falling through to Claude Code's built-in prompt.
 
-The tool **never auto-approves**. Every decision requires an explicit click (Allow / Deny)
-in the box.
+> **Why it's off by default:** your VS Code window title usually contains the project name,
+> and VS Code frequently holds OS focus in the gaps of normal use (right after you send a
+> message, before you've turned back to your video). With suppression on, those moments
+> silently route approvals to the terminal and you can miss them. Leave it off unless the
+> redundant box while you're heads-down in the editor genuinely bothers you.
+
+The tool **never auto-approves**, regardless of this setting. Every decision requires an
+explicit click (Allow / Deny) in the box.
