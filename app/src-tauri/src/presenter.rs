@@ -4,13 +4,25 @@ use serde_json::json;
 use server::Presenter;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Semaphore};
 
-/// Holds the oneshot sender that `submit_decision` fires when the user clicks a button.
-#[derive(Default)]
-pub struct Pending(pub Mutex<Option<oneshot::Sender<Decision>>>);
+/// Serializes box presentations (one box at a time; concurrent requests queue on `sem`)
+/// and holds the oneshot sender that `submit_decision` fires.
+pub struct Pending {
+    pub slot: Mutex<Option<oneshot::Sender<Decision>>>,
+    pub sem: Arc<Semaphore>,
+}
+
+impl Default for Pending {
+    fn default() -> Self {
+        Self {
+            slot: Mutex::new(None),
+            sem: Arc::new(Semaphore::new(1)),
+        }
+    }
+}
 
 pub struct TauriPresenter {
     pub app: AppHandle,
@@ -24,12 +36,16 @@ impl Presenter for TauriPresenter {
     ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
+            // Serialize: only one box is shown at a time. Concurrent requests queue here.
+            let sem = app.state::<Pending>().sem.clone();
+            let _permit = sem.acquire_owned().await.expect("semaphore closed");
+
             let (tx, rx) = oneshot::channel();
-            *app.state::<Pending>().0.lock().unwrap() = Some(tx);
+            *app.state::<Pending>().slot.lock().unwrap() = Some(tx);
 
             let kind = match req.kind {
                 RequestKind::Question => "question",
-                _ => "approval",
+                RequestKind::Approval => "approval",
             };
             let payload = json!({
                 "kind":      kind,
@@ -77,7 +93,7 @@ pub fn submit_decision(app: AppHandle, decision: String) {
         "deny" => Decision::Deny,
         _ => Decision::Ask,
     };
-    if let Some(tx) = app.state::<Pending>().0.lock().unwrap().take() {
+    if let Some(tx) = app.state::<Pending>().slot.lock().unwrap().take() {
         let _ = tx.send(d);
     }
 }

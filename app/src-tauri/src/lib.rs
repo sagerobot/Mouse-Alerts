@@ -94,7 +94,17 @@ pub fn run() {
             let cfg = classify::Config::default(); // disk-loaded config comes in Task 9
             let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {
-                server::run(cfg, presenter).await;
+                loop {
+                    let cfg = cfg.clone();
+                    let presenter = presenter.clone();
+                    let task = tauri::async_runtime::spawn(async move {
+                        server::run(cfg, presenter).await;
+                    });
+                    if let Err(e) = task.await {
+                        eprintln!("mouse-alerts: server task panicked, restarting: {e}");
+                    }
+                    // server::run returns `!`; the join only resolves on panic → restart.
+                }
             });
 
             Ok(())
