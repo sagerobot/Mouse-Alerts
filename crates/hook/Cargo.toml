@@ -2,3 +2,11 @@
 name = "hook"
 edition.workspace = true
 version.workspace = true
+
+[[bin]]
+name = "mouse-alerts-hook"
+path = "src/main.rs"
+
+[dependencies]
+protocol = { path = "../protocol" }
+serde_json = { workspace = true }
