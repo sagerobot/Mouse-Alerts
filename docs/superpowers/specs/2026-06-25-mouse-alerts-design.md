@@ -210,5 +210,15 @@ Only the contract + default theme are built in v1. No additional themes yet.
 - Click-to-answer Q&A from the box.
 - Deny-with-typed-reason.
 - Additional themes (contract is in place; themes come later).
+- **Peacock color matching (planned v2 — cheap, architecture already supports it).** When
+  the user color-codes VS Code windows with the Peacock extension, Peacock stores the
+  chosen color in that project's `.vscode/settings.json` as `peacock.color` (plus
+  `workbench.colorCustomizations`). The daemon already knows each request's project
+  directory, so it can read that file and override `--ma-accent` for the box, tinting the
+  alert to match the window it points you to. Optional attention-pulse uses the same color
+  via a CSS animation on **our** box. Explicitly NOT in scope: reimplementing Peacock's
+  window coloring (just consume Peacock's stored color), and pulsating VS Code's *own*
+  window in real time (impractical — VS Code theming is file-driven with no external
+  animation API; would thrash settings/git and require a separate VS Code extension).
 - Exclusive-fullscreen games (DirectX), multi-machine/remote, sound alerts,
   per-pane (terminal-vs-editor) suppression.

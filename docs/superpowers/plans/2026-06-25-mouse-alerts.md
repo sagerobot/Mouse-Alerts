@@ -1486,6 +1486,17 @@ git commit -m "feat: disk config, autostart, and Claude Code hook install docs"
 
 ---
 
+## Deferred to v2 (captured, not built here)
+
+See the spec's "out of scope" section. Notably **Peacock color matching** slots in with
+near-zero structural change: in Task 8's `present()`, after computing the payload, read
+`<project_dir>/.vscode/settings.json` → `peacock.color`, and pass it through as an extra
+`accent` field; the frontend sets `el.style.setProperty("--ma-accent", accent)` before
+rendering. An optional attention-pulse is a CSS keyframe animation on `.ma-box` using that
+color. The theme contract (Task 7) was designed so this is a per-request variable override,
+not a code change. (Do NOT reimplement Peacock's window coloring or attempt to pulse VS
+Code's own window — see spec.)
+
 ## Self-Review (completed by plan author)
 
 **Spec coverage:**
