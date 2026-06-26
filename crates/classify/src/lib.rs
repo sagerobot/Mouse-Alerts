@@ -1,35 +1,51 @@
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(default)]
 pub struct Config {
+    #[serde(default = "default_destructive")]
     pub destructive_patterns: Vec<String>,
+    #[serde(default = "default_git")]
     pub git_patterns: Vec<String>,
+    #[serde(default = "default_system")]
     pub system_patterns: Vec<String>,
+    #[serde(default = "default_secret")]
     pub secret_patterns: Vec<String>,
     /// File-targeting tools whose `detail` is a path we range-check against the project dir.
+    #[serde(default = "default_path_tools")]
     pub path_tools: Vec<String>,
+}
+
+fn default_destructive() -> Vec<String> {
+    ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
+        .into_iter().map(String::from).collect()
+}
+fn default_git() -> Vec<String> {
+    ["push --force", "push -f", "reset --hard", "git clean",
+     "branch -d", "push --delete", "tag -d"]
+        .into_iter().map(String::from).collect()
+}
+fn default_system() -> Vec<String> {
+    ["npm install", "npm i ", "pip install", "cargo install", "winget install",
+     "curl ", "invoke-webrequest", "iwr ", "sudo ", "reg add", "reg delete",
+     "sc delete", "sc stop", "new-service"]
+        .into_iter().map(String::from).collect()
+}
+fn default_secret() -> Vec<String> {
+    [".env", ".credentials", "id_rsa", ".pem", ".key", "secrets"]
+        .into_iter().map(String::from).collect()
+}
+fn default_path_tools() -> Vec<String> {
+    ["Write", "Edit", "NotebookEdit"].into_iter().map(String::from).collect()
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            destructive_patterns: vec![
-                "rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate",
-            ].into_iter().map(String::from).collect(),
-            git_patterns: vec![
-                "push --force", "push -f", "reset --hard", "git clean",
-                "branch -d", "branch -D", "push --delete", "tag -d",
-            ].into_iter().map(String::from).collect(),
-            system_patterns: vec![
-                "npm install", "npm i ", "pip install", "cargo install", "winget install",
-                "curl ", "invoke-webrequest", "iwr ", "sudo ", "reg add", "reg delete",
-                "sc delete", "sc stop", "new-service",
-            ].into_iter().map(String::from).collect(),
-            secret_patterns: vec![
-                ".env", ".credentials", "id_rsa", ".pem", ".key", "secrets",
-            ].into_iter().map(String::from).collect(),
-            path_tools: vec!["Write", "Edit", "NotebookEdit"].into_iter().map(String::from).collect(),
+            destructive_patterns: default_destructive(),
+            git_patterns: default_git(),
+            system_patterns: default_system(),
+            secret_patterns: default_secret(),
+            path_tools: default_path_tools(),
         }
     }
 }
@@ -47,7 +63,7 @@ pub struct Classification {
 }
 
 fn any_match(haystack: &str, patterns: &[String]) -> bool {
-    patterns.iter().any(|p| haystack.contains(p.as_str()))
+    patterns.iter().any(|p| haystack.contains(&p.to_lowercase()))
 }
 
 pub fn classify(tool: &str, detail: &str, project_dir: &str, cfg: &Config) -> Classification {
@@ -71,8 +87,9 @@ pub fn classify(tool: &str, detail: &str, project_dir: &str, cfg: &Config) -> Cl
     if cfg.path_tools.iter().any(|t| t.eq_ignore_ascii_case(tool)) {
         let target = detail.to_lowercase().replace('/', "\\");
         let proj = project_dir.to_lowercase().replace('/', "\\");
-        let looks_absolute = detail.contains(":\\") || detail.starts_with("\\\\");
-        if looks_absolute && !target.starts_with(&proj) {
+        let proj_prefix = if proj.ends_with('\\') { proj.clone() } else { format!("{proj}\\") };
+        let looks_absolute = target.contains(":\\") || target.starts_with("\\\\");
+        if looks_absolute && target != proj && !target.starts_with(&proj_prefix) {
             reasons.push("Outside-project path".to_string());
         }
     }
@@ -132,5 +149,45 @@ mod tests {
     fn write_inside_project_is_normal() {
         let c = classify("Write", r"C:\Users\sager\Git Repos\Mouse Alerts\src\main.rs", PROJ, &cfg());
         assert!(!c.dangerous, "reasons: {:?}", c.reasons);
+    }
+
+    #[test]
+    fn adjacent_directory_is_outside_project() {
+        let c = classify("Write", r"C:\Users\sager\Git Repos\Mouse Alerts-evil\secret.txt", PROJ, &cfg());
+        assert!(c.dangerous);
+        assert!(c.reasons.iter().any(|r| r.contains("Outside")));
+    }
+
+    #[test]
+    fn forward_slash_outside_path_is_dangerous() {
+        let c = classify("Write", "C:/Windows/System32/drivers/etc/hosts", PROJ, &cfg());
+        assert!(c.dangerous);
+        assert!(c.reasons.iter().any(|r| r.contains("Outside")));
+    }
+
+    #[test]
+    fn uppercase_custom_pattern_matches_lowercased_command() {
+        let mut cfg = Config::default();
+        cfg.destructive_patterns = vec!["Remove-Item".to_string()];
+        let c = classify("Bash", "remove-item foo", PROJ, &cfg);
+        assert!(c.dangerous);
+    }
+
+    #[test]
+    fn partial_toml_inherits_other_category_defaults() {
+        let cfg = Config::from_toml("destructive_patterns = [\"zap\"]").unwrap();
+        // The one overridden category took effect:
+        assert!(classify("Bash", "zap it", PROJ, &cfg).dangerous);
+        // Other categories still have their defaults (git danger still detected):
+        assert!(classify("Bash", "git push --force", PROJ, &cfg).dangerous);
+        assert!(!cfg.git_patterns.is_empty());
+    }
+
+    #[test]
+    fn from_toml_parses_a_full_config() {
+        let toml = "destructive_patterns = [\"boom\"]\ngit_patterns = []\nsystem_patterns = []\nsecret_patterns = []\npath_tools = []";
+        let cfg = Config::from_toml(toml).unwrap();
+        assert_eq!(cfg.destructive_patterns, vec!["boom".to_string()]);
+        assert!(cfg.git_patterns.is_empty());
     }
 }
