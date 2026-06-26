@@ -109,30 +109,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn suppressed_when_same_project_vscode_focused_and_toggle_on() {
-        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
-        let fg = Some(ForegroundInfo {
-            process_name: "Code.exe".into(),
-            title: "x — Mouse Alerts — Visual Studio Code".into(),
-        });
-        let mut cfg = Config::default();
-        cfg.suppress_in_vscode = true; // opt in to suppression
-        let d = handle_request(req("npm test"), &cfg, fg, &fp).await;
-        assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
-        assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
-    }
-
-    #[tokio::test]
-    async fn not_suppressed_by_default_even_when_vscode_focused() {
-        // Regression: with the default config (suppress_in_vscode = false), a same-project
-        // VS Code window in the foreground must NOT suppress the box. This is the timing bug
-        // that made approvals fall through to the terminal during normal use.
+    async fn suppressed_by_default_when_project_vscode_focused() {
+        // The default config suppresses the box when the matching project's VS Code window
+        // is focused — you're already at the terminal, so the at-cursor box is redundant.
         let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
         let fg = Some(ForegroundInfo {
             process_name: "Code.exe".into(),
             title: "Claude Code - Mouse Alerts - Visual Studio Code".into(),
         });
         let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await;
+        assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn shows_box_when_suppress_disabled_even_in_vscode() {
+        // With suppress_in_vscode explicitly off, the box shows regardless of foreground.
+        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
+        let fg = Some(ForegroundInfo {
+            process_name: "Code.exe".into(),
+            title: "x — Mouse Alerts — Visual Studio Code".into(),
+        });
+        let mut cfg = Config::default();
+        cfg.suppress_in_vscode = false;
+        let d = handle_request(req("npm test"), &cfg, fg, &fp).await;
         assert_eq!(d, Decision::Allow); // presented → returned the user's decision
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(false));
     }

@@ -12,6 +12,15 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   const box = document.createElement("div");
   box.className = "ma-box" + (p.dangerous ? " ma-danger" : "");
 
+  // Manual close (safety hatch): defers to the terminal, same as an auto-dismiss.
+  const close = document.createElement("button");
+  close.className = "ma-close";
+  close.dataset.action = "ask";
+  close.textContent = "×"; // ×
+  close.setAttribute("aria-label", "Close");
+  close.addEventListener("click", () => onDecision("ask"));
+  box.appendChild(close);
+
   const project = document.createElement("div");
   project.className = "ma-project";
   project.textContent = p.project;

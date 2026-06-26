@@ -26,5 +26,6 @@ dirs = "5"
 protocol = { path = "../../crates/protocol" }
 classify  = { path = "../../crates/classify" }
 server    = { path = "../../crates/server" }
+foreground = { path = "../../crates/foreground" }
 tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 

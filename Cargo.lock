@@ -53,6 +53,7 @@ version = "0.1.0"
 dependencies = [
  "classify",
  "dirs 5.0.1",
+ "foreground",
  "protocol",
  "serde",
  "serde_json",
