@@ -66,8 +66,14 @@ impl Presenter for TauriPresenter {
                 }
             });
 
-            // Block until the user makes a decision (or the sender is dropped → Ask).
-            let decision = rx.await.unwrap_or(Decision::Ask);
+            // Backstop against a permanent wedge: if the box can never be shown/answered
+            // (webview crash, or a request racing webview startup) we must not block forever
+            // holding the serialization permit. A long timeout (1h) is far beyond any real
+            // user wait, so it only ever fires to self-heal a wedge, degrading to Ask.
+            let decision = match tokio::time::timeout(std::time::Duration::from_secs(3600), rx).await {
+                Ok(Ok(d)) => d,
+                _ => Decision::Ask, // timeout elapsed OR sender dropped → fail safe
+            };
 
             // Hide the box on the main thread once the decision is in.
             let app3 = app.clone();

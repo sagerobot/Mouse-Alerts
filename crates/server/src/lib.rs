@@ -27,9 +27,10 @@ pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::windows::named_pipe::ServerOptions;
 
+    let mut first = true;
     loop {
         let server = match ServerOptions::new()
-            .first_pipe_instance(false)
+            .first_pipe_instance(first)
             .create(protocol::PIPE_NAME)
         {
             Ok(s) => s,
@@ -39,6 +40,7 @@ pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
                 continue;
             }
         };
+        first = false;
 
         if server.connect().await.is_err() {
             continue;
