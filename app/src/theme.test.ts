@@ -36,3 +36,18 @@ describe("theme.css entrance animation", () => {
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });
 });
+
+describe("theme.css rotating edge gradient", () => {
+  it("registers the angle property and animates a conic gradient", () => {
+    expect(css).toMatch(/@property\s+--ma-angle/);
+    expect(css).toMatch(/conic-gradient/);
+    expect(css).toMatch(/@keyframes\s+ma-rotate/);
+  });
+
+  it("replaces the static danger outline with a state-colored treatment", () => {
+    // The old static outline must be gone.
+    expect(css).not.toMatch(/\.ma-box\.ma-danger\s*\{\s*outline:\s*2px solid var\(--ma-danger\)/);
+    // Danger gradient/glow vars exist.
+    expect(css).toMatch(/--ma-glow-danger\s*:/);
+  });
+});

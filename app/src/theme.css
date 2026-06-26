@@ -4,7 +4,13 @@
   --ma-approve-bg: var(--ma-accent); --ma-deny-bg: var(--ma-neutral-bg);
   --ma-approve-fg: #11111b;
   --ma-neutral-bg: #585b70; --ma-neutral-fg: #e6e6f0;
+  --ma-border-w: 2px;
+  --ma-grad-1: var(--ma-accent); --ma-grad-2: #b4befe;
+  --ma-grad-danger-1: var(--ma-danger); --ma-grad-danger-2: #fab387;
+  --ma-glow: rgba(137,180,250,.45); --ma-glow-danger: rgba(243,139,168,.55);
+  --ma-spin: 4s; --ma-spin-danger: 1.6s;
 }
+@property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
 /* Stage margin: keep the 16px in sync with STAGE in layout.ts and the box width in tauri.conf.json. */
 body { padding: 16px; box-sizing: border-box; }
@@ -20,6 +26,22 @@ body { padding: 16px; box-sizing: border-box; }
   70%  { opacity: 1; transform: scale(1.04) translateY(0); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
+.ma-box::before {
+  content: ""; position: absolute; z-index: -1;
+  inset: calc(var(--ma-border-w) * -1);
+  border-radius: calc(var(--ma-radius) + var(--ma-border-w));
+  background: conic-gradient(from var(--ma-angle),
+    var(--ma-grad-1), var(--ma-grad-2), var(--ma-grad-1));
+  filter: drop-shadow(0 0 10px var(--ma-glow));
+  animation: ma-rotate var(--ma-spin) linear infinite;
+}
+@keyframes ma-rotate { to { --ma-angle: 360deg; } }
+.ma-box.ma-danger::before {
+  background: conic-gradient(from var(--ma-angle),
+    var(--ma-grad-danger-1), var(--ma-grad-danger-2), var(--ma-grad-danger-1));
+  filter: drop-shadow(0 0 14px var(--ma-glow-danger));
+  animation-duration: var(--ma-spin-danger);
+}
 .ma-close {
   position: absolute; top: 5px; right: 7px; width: 18px; height: 18px;
   padding: 0; line-height: 16px; border: 0; border-radius: 50%;
@@ -27,7 +49,6 @@ body { padding: 16px; box-sizing: border-box; }
   font-size: 15px; cursor: pointer;
 }
 .ma-close:hover { opacity: 1; }
-.ma-box.ma-danger { outline: 2px solid var(--ma-danger); }
 .ma-project { font-size: 11px; opacity: .7; margin-bottom: 4px; }
 .ma-summary { font-size: 14px; margin-bottom: 8px; }
 .ma-detail { font-size: 12px; background: rgba(0,0,0,.3); padding: 6px; border-radius: 6px; white-space: pre-wrap; }
@@ -42,4 +63,5 @@ body { padding: 16px; box-sizing: border-box; }
 @media (prefers-reduced-motion: reduce) {
   .ma-box { animation: ma-fade 160ms ease-out both; }
   @keyframes ma-fade { from { opacity: 0; } to { opacity: 1; } }
+  .ma-box::before { animation: none; }
 }
