@@ -2,3 +2,7 @@
 name = "classify"
 edition.workspace = true
 version.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+toml = "0.8"
