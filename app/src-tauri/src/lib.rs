@@ -1,0 +1,138 @@
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{Manager, PhysicalPosition};
+
+mod presenter;
+use presenter::{Pending, TauriPresenter};
+
+/// Place `win` near the cursor (+12, +12), clamped to stay fully on the monitor under the cursor.
+///
+/// Used by both the tray "Test box" handler and the real presenter so the clamping
+/// logic lives in exactly one place.
+pub fn position_box_at_cursor(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let cursor = match app.cursor_position() {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let size = win
+        .outer_size()
+        .unwrap_or_else(|_| tauri::PhysicalSize::new(340_u32, 150_u32));
+    let (w, h) = (size.width as f64, size.height as f64);
+
+    let mut x = cursor.x + 12.0;
+    let mut y = cursor.y + 12.0;
+
+    // Find the monitor that contains the cursor; fall back to the primary monitor.
+    // Iterating available_monitors() works on all Tauri 2.x versions without
+    // requiring monitor_from_point (added later).
+    let monitor = app
+        .available_monitors()
+        .ok()
+        .and_then(|monitors| {
+            monitors.into_iter().find(|m| {
+                let mp = m.position();
+                let ms = m.size();
+                let left = mp.x as f64;
+                let top = mp.y as f64;
+                let right = left + ms.width as f64;
+                let bottom = top + ms.height as f64;
+                cursor.x >= left && cursor.x < right && cursor.y >= top && cursor.y < bottom
+            })
+        })
+        .or_else(|| app.primary_monitor().ok().flatten());
+
+    if let Some(m) = monitor {
+        let mp = m.position();
+        let ms = m.size();
+        let left = mp.x as f64;
+        let top = mp.y as f64;
+        let right = left + ms.width as f64;
+        let bottom = top + ms.height as f64;
+        x = x.min(right - w).max(left);
+        y = y.min(bottom - h).max(top);
+    }
+
+    let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
+}
+
+fn show_box_at_cursor(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("box") {
+        position_box_at_cursor(app, &win);
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+    }
+}
+
+/// Load config from `%APPDATA%\mouse-alerts\config.toml` (Windows) / OS equivalent.
+/// Falls back to compiled-in defaults if the file is absent or unparseable.
+fn load_config() -> classify::Config {
+    if let Some(dir) = dirs::config_dir() {
+        let path = dir.join("mouse-alerts").join("config.toml");
+        if let Ok(s) = std::fs::read_to_string(&path) {
+            if let Ok(c) = classify::Config::from_toml(&s) {
+                return c;
+            }
+        }
+    }
+    classify::Config::default()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None::<Vec<&str>>,
+        ))
+        .manage(Pending::default())
+        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready])
+        .setup(|app| {
+            // Register the daemon to launch at login.
+            use tauri_plugin_autostart::ManagerExt;
+            if let Err(e) = app.autolaunch().enable() {
+                eprintln!("mouse-alerts: autostart registration failed: {e}");
+            }
+
+            let test_item = MenuItem::with_id(app, "test", "Test box", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&test_item, &quit_item])?;
+
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .menu(&menu)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "test" => show_box_at_cursor(app),
+                    "quit" => app.exit(0),
+                    _ => {}
+                })
+                .build(app)?;
+
+            // Hide the box on launch (tauri.conf.json starts it hidden, but be explicit).
+            if let Some(win) = app.get_webview_window("box") {
+                let _ = win.hide();
+            }
+
+            // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
+            let handle = app.handle().clone();
+            let cfg = load_config();
+            let presenter = Arc::new(TauriPresenter { app: handle });
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    let cfg = cfg.clone();
+                    let presenter = presenter.clone();
+                    let task = tauri::async_runtime::spawn(async move {
+                        server::run(cfg, presenter).await;
+                    });
+                    if let Err(e) = task.await {
+                        eprintln!("mouse-alerts: server task panicked, restarting: {e}");
+                    }
+                    // server::run returns `!`; the join only resolves on panic → restart.
+                }
+            });
+
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

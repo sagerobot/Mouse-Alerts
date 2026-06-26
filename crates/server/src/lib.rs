@@ -1,0 +1,131 @@
+use classify::{classify, Classification, Config};
+use foreground::{decide_show, ForegroundInfo};
+use protocol::{write_frame, Decision, Request, Response};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+pub trait Presenter: Send + Sync + 'static {
+    fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>>;
+}
+
+pub async fn handle_request(
+    req: Request,
+    cfg: &Config,
+    fg: Option<ForegroundInfo>,
+    presenter: &dyn Presenter,
+) -> Decision {
+    if !decide_show(fg.as_ref(), &req.project) {
+        return Decision::Ask; // suppressed: defer to Claude's normal prompt
+    }
+    let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);
+    presenter.present(req, class).await
+}
+
+/// Accept-loop over the named pipe. One request/response per connection.
+pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    let mut first = true;
+    loop {
+        let server = match ServerOptions::new()
+            .first_pipe_instance(first)
+            .create(protocol::PIPE_NAME)
+        {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("server: pipe create failed: {e}");
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                continue;
+            }
+        };
+        first = false;
+
+        if server.connect().await.is_err() {
+            continue;
+        }
+
+        let cfg = cfg.clone();
+        let presenter = presenter.clone();
+        tokio::spawn(async move {
+            let mut server = server;
+            // Read one length-prefixed frame.
+            let mut len_buf = [0u8; 4];
+            if server.read_exact(&mut len_buf).await.is_err() { return; }
+            let len = u32::from_le_bytes(len_buf) as usize;
+            const MAX_FRAME: usize = 4 * 1024 * 1024;
+            if len > MAX_FRAME {
+                return;
+            }
+            let mut buf = vec![0u8; len];
+            if server.read_exact(&mut buf).await.is_err() { return; }
+            let req: Request = match serde_json::from_slice(&buf) {
+                Ok(r) => r,
+                Err(_) => return,
+            };
+
+            let fg = foreground::current_foreground();
+            let decision = handle_request(req, &cfg, fg, presenter.as_ref()).await;
+
+            // Write the response frame.
+            let resp = Response { decision };
+            let mut out = Vec::new();
+            if write_frame(&mut out, &resp).is_ok() {
+                let _ = server.write_all(&out).await;
+                let _ = server.flush().await;
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use classify::Config;
+    use foreground::ForegroundInfo;
+    use protocol::{Decision, Request, RequestKind};
+    use std::future::Future;
+    use std::pin::Pin;
+
+    fn req(detail: &str) -> Request {
+        Request {
+            kind: RequestKind::Approval,
+            project: "Mouse Alerts".into(),
+            project_dir: r"C:\proj".into(),
+            tool: "Bash".into(),
+            summary: "s".into(),
+            detail: detail.into(),
+        }
+    }
+
+    struct FakePresenter { returns: Decision, saw_dangerous: std::sync::Mutex<Option<bool>> }
+    impl Presenter for FakePresenter {
+        fn present(&self, _req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
+            *self.saw_dangerous.lock().unwrap() = Some(class.dangerous);
+            let d = self.returns;
+            Box::pin(async move { d })
+        }
+    }
+
+    #[tokio::test]
+    async fn suppressed_when_same_project_vscode_focused() {
+        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
+        let fg = Some(ForegroundInfo {
+            process_name: "Code.exe".into(),
+            title: "x — Mouse Alerts — Visual Studio Code".into(),
+        });
+        let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await;
+        assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn presents_and_returns_user_decision_when_not_suppressed() {
+        let fp = FakePresenter { returns: Decision::Deny, saw_dangerous: Default::default() };
+        let fg = Some(ForegroundInfo { process_name: "chrome.exe".into(), title: "YouTube".into() });
+        let d = handle_request(req("rm -rf build"), &Config::default(), fg, &fp).await;
+        assert_eq!(d, Decision::Deny);
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(true)); // danger flowed to the box
+    }
+}
