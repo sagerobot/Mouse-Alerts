@@ -28,10 +28,17 @@ pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
     use tokio::net::windows::named_pipe::ServerOptions;
 
     loop {
-        let server = ServerOptions::new()
+        let server = match ServerOptions::new()
             .first_pipe_instance(false)
             .create(protocol::PIPE_NAME)
-            .expect("create pipe instance");
+        {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("server: pipe create failed: {e}");
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                continue;
+            }
+        };
 
         if server.connect().await.is_err() {
             continue;
@@ -45,6 +52,10 @@ pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
             let mut len_buf = [0u8; 4];
             if server.read_exact(&mut len_buf).await.is_err() { return; }
             let len = u32::from_le_bytes(len_buf) as usize;
+            const MAX_FRAME: usize = 4 * 1024 * 1024;
+            if len > MAX_FRAME {
+                return;
+            }
             let mut buf = vec![0u8; len];
             if server.read_exact(&mut buf).await.is_err() { return; }
             let req: Request = match serde_json::from_slice(&buf) {

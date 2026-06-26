@@ -7,7 +7,7 @@ version.workspace = true
 protocol = { path = "../protocol" }
 classify = { path = "../classify" }
 foreground = { path = "../foreground" }
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "time"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
