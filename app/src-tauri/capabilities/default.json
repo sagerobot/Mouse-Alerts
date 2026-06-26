@@ -4,6 +4,7 @@
   "description": "Capability for the box window",
   "windows": ["box"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-set-size"
   ]
 }

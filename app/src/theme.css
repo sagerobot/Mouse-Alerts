@@ -4,7 +4,7 @@
   --ma-approve-bg: var(--ma-accent); --ma-deny-bg: #45475a;
   --ma-approve-fg: #11111b;
 }
-html, body { margin: 0; background: transparent; font-family: var(--ma-font); }
+html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
 .ma-box {
   background: var(--ma-bg); color: var(--ma-fg); border-radius: var(--ma-radius);
   padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;

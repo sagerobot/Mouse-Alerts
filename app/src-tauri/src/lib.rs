@@ -68,7 +68,7 @@ fn show_box_at_cursor(app: &tauri::AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .manage(Pending::default())
-        .invoke_handler(tauri::generate_handler![presenter::submit_decision])
+        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready])
         .setup(|app| {
             let test_item = MenuItem::with_id(app, "test", "Test box", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;

@@ -57,14 +57,12 @@ impl Presenter for TauriPresenter {
                 "reasons":   class.reasons,
             });
 
-            // Show the box at the cursor and emit the payload — must run on the main thread.
+            // Emit the payload to the hidden box window; the frontend will resize the window
+            // to fit its content and then invoke box_ready, which positions and shows the window.
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || {
                 if let Some(win) = app2.get_webview_window("box") {
-                    crate::position_box_at_cursor(&app2, &win);
                     let _ = win.emit("ma://show", payload);
-                    let _ = win.show();
-                    let _ = win.set_always_on_top(true);
                 }
             });
 
@@ -81,6 +79,17 @@ impl Presenter for TauriPresenter {
 
             decision
         })
+    }
+}
+
+/// Called by the frontend after it has resized the box window to fit its content.
+/// Positions the box at the cursor (monitor-clamped) and shows it.
+#[tauri::command]
+pub fn box_ready(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("box") {
+        crate::position_box_at_cursor(&app, &win);
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
     }
 }
 
