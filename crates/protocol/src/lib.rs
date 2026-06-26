@@ -9,6 +9,9 @@ pub const PIPE_NAME: &str = r"\\.\pipe\mouse-alerts";
 pub enum RequestKind {
     Approval,
     Question,
+    /// A fire-and-forget alert that Claude has finished a turn and is waiting for the user
+    /// (driven by the Stop hook). Shown as an alert box with no decision to pipe back.
+    Notification,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

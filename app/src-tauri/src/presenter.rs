@@ -48,6 +48,7 @@ impl Presenter for TauriPresenter {
             let kind = match req.kind {
                 RequestKind::Question => "question",
                 RequestKind::Approval => "approval",
+                RequestKind::Notification => "notification",
             };
             let payload = json!({
                 "kind":      kind,

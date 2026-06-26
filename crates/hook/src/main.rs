@@ -79,6 +79,15 @@ fn ask_daemon(req: &Request) -> Decision {
     }
 }
 
+/// Fire-and-forget: hand a request to the daemon and return WITHOUT waiting for a response.
+/// Used for Stop notifications — the Stop hook must not block Claude from ending its turn,
+/// so we just push the alert and exit. `write_frame` flushes before the pipe is dropped.
+fn notify_daemon(req: &Request) {
+    if let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+        let _ = write_frame(&mut pipe, req);
+    }
+}
+
 /// Append a one-line diagnostic to `%TEMP%\mouse-alerts-hook.log` (best-effort, never fails
 /// the hook). Records tool/project/decision — NOT the full tool input — so it's safe to
 /// leave on and useful for confirming the hook is firing.
@@ -92,30 +101,44 @@ fn log_invocation(note: &str) {
     }
 }
 
+/// Build the fire-and-forget "Claude is waiting for you" alert from a Stop payload.
+fn stop_notification(v: &Value) -> Request {
+    let cwd = v["cwd"].as_str().unwrap_or("").to_string();
+    Request {
+        kind: RequestKind::Notification,
+        project: basename(&cwd),
+        project_dir: cwd,
+        tool: String::new(),
+        summary: "Claude is waiting for you".to_string(),
+        detail: String::new(),
+    }
+}
+
 fn main() {
     let mut raw = String::new();
-    let read_ok = std::io::stdin().read_to_string(&mut raw).is_ok();
-
-    let decision = if read_ok {
-        match serde_json::from_str::<Value>(&raw) {
-            Ok(v) => {
-                let req = parse_hook_input(&v);
-                let d = ask_daemon(&req);
-                log_invocation(&format!("tool={} project={} decision={:?}", req.tool, req.project, d));
-                d
-            }
-            Err(_) => {
-                log_invocation("stdin was not valid JSON -> ask");
-                Decision::Ask
-            }
-        }
-    } else {
-        log_invocation("could not read stdin -> ask");
-        Decision::Ask
+    if std::io::stdin().read_to_string(&mut raw).is_err() {
+        return; // can't read input → emit nothing (defer / no-op), exit 0
+    }
+    let v: Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return, // not JSON → no-op, exit 0
     };
 
+    // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
+    // a Stop hook that writes decision JSON could prevent Claude from stopping.
+    if v["hook_event_name"].as_str() == Some("Stop") {
+        let req = stop_notification(&v);
+        log_invocation(&format!("event=Stop project={} -> notify", req.project));
+        notify_daemon(&req);
+        return;
+    }
+
+    // Default (PermissionRequest): show the box, pipe the decision back.
+    let req = parse_hook_input(&v);
+    let d = ask_daemon(&req);
+    log_invocation(&format!("tool={} project={} decision={:?}", req.tool, req.project, d));
     // Ask => print nothing (defer to the interactive prompt). Allow/Deny => emit the JSON.
-    if let Some(out) = decision_to_output(decision) {
+    if let Some(out) = decision_to_output(d) {
         let _ = writeln!(std::io::stdout(), "{out}");
     }
 }
@@ -151,6 +174,19 @@ mod tests {
         let req = parse_hook_input(&v);
         assert_eq!(req.detail, "/home/x/proj/src/a.rs");
         assert_eq!(req.project, "proj");
+    }
+
+    #[test]
+    fn stop_event_builds_a_waiting_notification() {
+        let v = json!({
+            "hook_event_name": "Stop",
+            "cwd": r"C:\Users\sager\Git Repos\Mouse Alerts",
+            "last_assistant_message": "All done — over to you."
+        });
+        let req = stop_notification(&v);
+        assert_eq!(req.kind, RequestKind::Notification);
+        assert_eq!(req.project, "Mouse Alerts");
+        assert_eq!(req.summary, "Claude is waiting for you");
     }
 
     #[test]
