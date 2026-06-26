@@ -14,7 +14,8 @@ listen<Payload>("ma://show", async (e) => {
   // getBoundingClientRect forces a layout reflow, which works even when the window has
   // never been painted. (requestAnimationFrame does NOT fire on a cold/hidden WebView2
   // window, so depending on it left the very first box hidden forever — the window is
-  // created at width 340 with system fonts, so the reflow height is already accurate.)
+  // created at width 372 (box content 340 after the 16px stage padding) with system fonts,
+  // so the reflow height is already accurate.)
   const { width, height } = windowSizeForBox(box.getBoundingClientRect().height);
   await getCurrentWindow().setSize(new LogicalSize(width, height));
   await invoke("box_ready");
