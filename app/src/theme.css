@@ -6,6 +6,8 @@
   --ma-neutral-bg: #585b70; --ma-neutral-fg: #e6e6f0;
 }
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
+/* Stage margin: keep the 16px in sync with STAGE in layout.ts and the box width in tauri.conf.json. */
+body { padding: 16px; box-sizing: border-box; }
 .ma-box {
   position: relative;
   background: var(--ma-bg); color: var(--ma-fg); border-radius: var(--ma-radius);

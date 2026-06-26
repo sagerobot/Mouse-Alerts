@@ -3,6 +3,7 @@ import { renderBox, type Payload } from "./render";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
+import { windowSizeForBox } from "./layout";
 
 const root = document.getElementById("app")!;
 
@@ -14,8 +15,8 @@ listen<Payload>("ma://show", async (e) => {
   // never been painted. (requestAnimationFrame does NOT fire on a cold/hidden WebView2
   // window, so depending on it left the very first box hidden forever — the window is
   // created at width 340 with system fonts, so the reflow height is already accurate.)
-  const h = Math.ceil(box.getBoundingClientRect().height);
-  await getCurrentWindow().setSize(new LogicalSize(340, h));
+  const { width, height } = windowSizeForBox(box.getBoundingClientRect().height);
+  await getCurrentWindow().setSize(new LogicalSize(width, height));
   await invoke("box_ready");
 }).then(() => {
   // Our listener is now registered, so the backend can hide the off-screen warm-up window.

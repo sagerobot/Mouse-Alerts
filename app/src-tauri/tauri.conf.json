@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "box",
-        "width": 340,
+        "width": 372,
         "height": 150,
         "decorations": false,
         "transparent": true,
