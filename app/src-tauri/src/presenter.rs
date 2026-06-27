@@ -37,11 +37,11 @@ impl Presenter for TauriPresenter {
         let app = self.app.clone();
         Box::pin(async move {
             // Read live settings up front (clone out, drop the lock before any await).
-            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused) = {
+            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away) = {
                 let st = app.state::<crate::settings_window::AppState>();
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused)
+                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away)
             };
             if crate::settings_window::should_defer(paused) {
                 return Decision::Ask; // global mute: defer without showing
@@ -55,6 +55,11 @@ impl Presenter for TauriPresenter {
             *app.state::<Pending>().slot.lock().unwrap() = Some(tx);
 
             let project = req.project.clone();
+
+            let at_terminal = foreground::is_matching_vscode(
+                foreground::current_foreground().as_ref(), &req.project);
+            let play_sound = crate::settings_window::should_play_sound(
+                sound_enabled, sound_only_when_away, at_terminal);
 
             let kind = match req.kind {
                 RequestKind::Question => "question",
@@ -76,6 +81,7 @@ impl Presenter for TauriPresenter {
                 "theme":        theme,
                 "textScale":    text_scale,
                 "reduceMotion": reduce_motion,
+                "playSound":    play_sound,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window

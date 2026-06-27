@@ -1,5 +1,6 @@
 import "./theme.css";
 import { renderBox, type Payload } from "./render";
+import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
@@ -21,6 +22,7 @@ listen<{ theme?: string; textScale?: number; reduceMotion?: boolean }>("ma://set
 listen<Payload>("ma://show", async (e) => {
   const box = renderBox(e.payload, (d) => invoke("submit_decision", { decision: d }));
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion });
+  if (e.payload.playSound) playChime();
   root.replaceChildren(box);
   // Size the window to the content, then show it. We measure synchronously:
   // getBoundingClientRect forces a layout reflow, which works even when the window has

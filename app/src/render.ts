@@ -11,6 +11,7 @@ export type Payload = {
   theme?: string;
   textScale?: number;
   reduceMotion?: boolean;
+  playSound?: boolean;
 };
 
 export function basename(p: string): string {

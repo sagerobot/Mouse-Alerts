@@ -36,6 +36,12 @@ pub struct AppState {
 /// Whether a request should defer (Ask) without showing a box.
 pub fn should_defer(paused: bool) -> bool { paused }
 
+/// Whether to play the alert chime. `at_terminal` = the user is focused on this project's
+/// VS Code/terminal (so they already see the request and don't need a sound).
+pub fn should_play_sound(sound_enabled: bool, only_when_away: bool, at_terminal: bool) -> bool {
+    sound_enabled && (!only_when_away || !at_terminal)
+}
+
 #[tauri::command]
 pub fn get_theme(state: tauri::State<AppState>) -> String {
     state.config.lock().unwrap().theme.clone()
@@ -200,6 +206,14 @@ pub fn quit_app(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_gating() {
+        assert!(!should_play_sound(false, false, false)); // disabled
+        assert!(should_play_sound(true, false, true));     // enabled, not away-gated
+        assert!(!should_play_sound(true, true, true));     // away-only, but at terminal
+        assert!(should_play_sound(true, true, false));     // away-only, and away
+    }
 
     #[test]
     fn apply_setting_updates_known_keys() {
