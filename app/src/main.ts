@@ -16,9 +16,26 @@ listen<Payload>("ma://show", async (e) => {
   // window, so depending on it left the very first box hidden forever — the window is
   // created at width 372 (box content 340 after the 16px stage padding) with system fonts,
   // so the reflow height is already accurate.)
+  //
+  // Suppress the entrance animation during measurement so the scale(.85) start frame doesn't
+  // skew the geometry; restore it immediately after so the pop still plays.
+  box.style.animation = "none";
   const { width, height } = windowSizeForBox(box.getBoundingClientRect().height);
+  // Anchor point handed to the backend: the center of the primary button (Approve, or the
+  // OK/ask button on question/notification boxes), in CSS px from the window's top-left, so
+  // the backend can drop it right under the cursor. Fall back to the box center.
+  const primary =
+    box.querySelector<HTMLElement>(".ma-btn-allow") ?? box.querySelector<HTMLElement>(".ma-btn");
+  let anchorX = width / 2;
+  let anchorY = height / 2;
+  if (primary) {
+    const r = primary.getBoundingClientRect();
+    anchorX = r.left + r.width / 2;
+    anchorY = r.top + r.height / 2;
+  }
+  box.style.animation = "";
   await getCurrentWindow().setSize(new LogicalSize(width, height));
-  await invoke("box_ready");
+  await invoke("box_ready", { anchorX, anchorY });
 }).then(() => {
   // Our listener is now registered, so the backend can hide the off-screen warm-up window.
   // The box window is shown off-screen at launch to initialize WebView2 — a window that

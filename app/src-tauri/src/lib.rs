@@ -6,11 +6,20 @@ use tauri::{Manager, PhysicalPosition};
 mod presenter;
 use presenter::{Pending, TauriPresenter};
 
-/// Place `win` near the cursor (+12, +12), clamped to stay fully on the monitor under the cursor.
+/// Place `win` relative to the cursor, clamped to stay fully on the monitor under the cursor.
+///
+/// `anchor` is an optional point in CSS px from the window's top-left (the Approve button's
+/// center, measured by the frontend). When given, the box is placed so that point sits under
+/// the cursor — one-click approval, and the box grows upward so its bottom can't fall off the
+/// screen. When `None` (e.g. the tray "Test box"), it falls back to the old (+12, +12) offset.
 ///
 /// Used by both the tray "Test box" handler and the real presenter so the clamping
 /// logic lives in exactly one place.
-pub fn position_box_at_cursor(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+pub fn position_box_at_cursor(
+    app: &tauri::AppHandle,
+    win: &tauri::WebviewWindow,
+    anchor: Option<(f64, f64)>,
+) {
     let cursor = match app.cursor_position() {
         Ok(c) => c,
         Err(_) => return,
@@ -20,8 +29,12 @@ pub fn position_box_at_cursor(app: &tauri::AppHandle, win: &tauri::WebviewWindow
         .unwrap_or_else(|_| tauri::PhysicalSize::new(340_u32, 150_u32));
     let (w, h) = (size.width as f64, size.height as f64);
 
-    let mut x = cursor.x + 12.0;
-    let mut y = cursor.y + 12.0;
+    // `anchor` is in CSS (logical) px; cursor/size/monitor are physical px → scale the anchor.
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let (mut x, mut y) = match anchor {
+        Some((ax, ay)) => (cursor.x - ax * scale, cursor.y - ay * scale),
+        None => (cursor.x + 12.0, cursor.y + 12.0),
+    };
 
     // Find the monitor that contains the cursor; fall back to the primary monitor.
     // Iterating available_monitors() works on all Tauri 2.x versions without
@@ -58,7 +71,7 @@ pub fn position_box_at_cursor(app: &tauri::AppHandle, win: &tauri::WebviewWindow
 
 fn show_box_at_cursor(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("box") {
-        position_box_at_cursor(app, &win);
+        position_box_at_cursor(app, &win, None);
         let _ = win.show();
         let _ = win.set_always_on_top(true);
     }
@@ -123,7 +136,10 @@ pub fn run() {
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();
             let cfg = load_config();
-            let presenter = Arc::new(TauriPresenter { app: handle });
+            let presenter = Arc::new(TauriPresenter {
+                app: handle,
+                suppress_in_vscode: cfg.suppress_in_vscode,
+            });
             tauri::async_runtime::spawn(async move {
                 loop {
                     let cfg = cfg.clone();

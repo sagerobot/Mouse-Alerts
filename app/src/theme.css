@@ -52,7 +52,14 @@ body { padding: 16px; box-sizing: border-box; }
 .ma-close:hover { opacity: 1; }
 .ma-project { font-size: 11px; opacity: .7; margin-bottom: 4px; }
 .ma-summary { font-size: 14px; margin-bottom: 8px; }
-.ma-detail { font-size: 12px; background: rgba(0,0,0,.3); padding: 6px; border-radius: 6px; white-space: pre-wrap; }
+/* Cap the command/detail block and let it scroll internally, so a long command can't grow the
+   box past the screen and clip the action buttons off the bottom (esp. on a single laptop
+   monitor). Keeps Approve/Deny always visible. overflow-wrap breaks very long unbroken tokens. */
+.ma-detail {
+  font-size: 12px; background: rgba(0,0,0,.3); padding: 6px; border-radius: 6px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 200px; overflow-y: auto;
+}
 .ma-reasons { color: var(--ma-danger); font-size: 11px; margin: 6px 0; }
 .ma-actions { display: flex; gap: 8px; margin-top: 8px; }
 .ma-btn { flex: 1; border: 0; border-radius: 8px; padding: 8px; color: var(--ma-fg); font-size: 13px; cursor: pointer; }

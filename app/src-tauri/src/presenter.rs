@@ -26,6 +26,12 @@ impl Default for Pending {
 
 pub struct TauriPresenter {
     pub app: AppHandle,
+    /// Mirror of `Config::suppress_in_vscode`. When `false`, the box shows for every approval
+    /// regardless of focus, so it must NOT be auto-dismissed merely because the project's
+    /// VS Code window is focused — that dismiss assumes the box only appears when *not* in
+    /// that window, which is only true while suppression is on. The mouse-away and absolute
+    /// backstops still apply either way.
+    pub suppress_in_vscode: bool,
 }
 
 impl Presenter for TauriPresenter {
@@ -35,6 +41,7 @@ impl Presenter for TauriPresenter {
         class: Classification,
     ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
         let app = self.app.clone();
+        let suppress_in_vscode = self.suppress_in_vscode;
         Box::pin(async move {
             // Serialize: only one box is shown at a time. Concurrent requests queue here.
             let sem = app.state::<Pending>().sem.clone();
@@ -75,7 +82,7 @@ impl Presenter for TauriPresenter {
             let decision = tokio::select! {
                 biased;
                 r = rx => r.unwrap_or(Decision::Ask),
-                _ = watch_for_dismiss(&app, &project) => Decision::Ask,
+                _ = watch_for_dismiss(&app, &project, suppress_in_vscode) => Decision::Ask,
                 _ = tokio::time::sleep(std::time::Duration::from_secs(600)) => Decision::Ask,
             };
 
@@ -93,22 +100,34 @@ impl Presenter for TauriPresenter {
 }
 
 /// Resolves (returns) once the shown box should auto-close, so `present` can degrade it to
-/// Ask and hide it. Two triggers:
+/// Ask and hide it. Triggers (only when `suppress_in_vscode` is ON):
 ///  - the user switches focus into the matching project's VS Code window (going to answer in
-///    the terminal) — because the box only shows when *not* in that window, any such
-///    foreground is a fresh switch; or
+///    the terminal) — because in that mode the box only shows when *not* in that window, any
+///    such foreground is a fresh switch; or
 ///  - the cursor stays outside the box (plus a buffer) continuously for 5 seconds.
-async fn watch_for_dismiss(app: &AppHandle, project: &str) {
+///
+/// With `suppress_in_vscode` OFF the box is meant to stay up until the user acts (e.g.
+/// single-monitor / step-away use, watching a video on the same screen): ALL proactive
+/// auto-dismiss is disabled and this never resolves. The box then only closes on a click or
+/// the absolute backstop timer in `present`. (Disabling just the VS Code path isn't enough —
+/// the 5-second mouse-away timer would otherwise hide the box the moment you step away.)
+async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: bool) {
     use std::time::{Duration, Instant};
     const POLL: Duration = Duration::from_millis(150);
     const DISMISS_AFTER: Duration = Duration::from_secs(5);
     const BUFFER_PX: i32 = 40;
 
+    if !suppress_in_vscode {
+        // Never proactively dismiss: keep the box up until clicked / absolute backstop fires.
+        std::future::pending::<()>().await;
+    }
+
     let mut away_since: Option<Instant> = None;
     loop {
         tokio::time::sleep(POLL).await;
 
-        // Fast path: the user went to answer in that project's VS Code terminal.
+        // Fast path: the user went to answer in that project's VS Code terminal. (Only reached
+        // when suppression is on; with it off we returned into `pending` above.)
         if foreground::is_matching_vscode(foreground::current_foreground().as_ref(), project) {
             return;
         }
@@ -154,11 +173,14 @@ pub fn warm_done(app: AppHandle) {
 }
 
 /// Called by the frontend after it has resized the box window to fit its content.
-/// Positions the box at the cursor (monitor-clamped) and shows it.
+/// Positions the box so the primary button (`anchor_x`/`anchor_y`, CSS px from the window's
+/// top-left — the Approve button's center) lands under the cursor, monitor-clamped, then shows
+/// it. Anchoring the button at the cursor means one-click approval and keeps the box growing
+/// *upward*, so its bottom (the buttons) can never fall off the screen.
 #[tauri::command]
-pub fn box_ready(app: AppHandle) {
+pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
     if let Some(win) = app.get_webview_window("box") {
-        crate::position_box_at_cursor(&app, &win);
+        crate::position_box_at_cursor(&app, &win, Some((anchor_x, anchor_y)));
         let _ = win.show();
         let _ = win.set_always_on_top(true);
     }
