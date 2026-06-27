@@ -106,6 +106,89 @@ pub fn current_foreground() -> Option<ForegroundInfo> {
     }
 }
 
+/// Raw HWND of the current foreground window as an `isize` (so it can be stashed across
+/// threads and handed back to `is_fullscreen`/`exit_fullscreen`). `None` if there is none.
+#[cfg(windows)]
+pub fn foreground_window_handle() -> Option<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() { None } else { Some(hwnd.0 as isize) }
+    }
+}
+
+/// True if the window for `hwnd` covers its monitor's full bounds (see `rect_is_fullscreen`).
+#[cfg(windows)]
+pub fn is_fullscreen(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    unsafe {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        let mut wr = RECT::default();
+        if GetWindowRect(hwnd, &mut wr).is_err() {
+            return false;
+        }
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO {
+            cbSize: core::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+            return false;
+        }
+        let window = Rect { left: wr.left, top: wr.top, right: wr.right, bottom: wr.bottom };
+        let m = mi.rcMonitor;
+        let monitor = Rect { left: m.left, top: m.top, right: m.right, bottom: m.bottom };
+        rect_is_fullscreen(window, monitor)
+    }
+}
+
+/// Send a single key tap (down+up) to whatever has focus, via the system input queue.
+#[cfg(windows)]
+unsafe fn tap_key(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    };
+    let inputs = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, ..Default::default() } },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT { wVk: vk, dwFlags: KEYEVENTF_KEYUP, ..Default::default() },
+            },
+        },
+    ];
+    SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
+}
+
+/// Tap the system media play/pause key. Routed system-wide to the active media session, so it
+/// pauses (or resumes) whatever is playing without needing a target window.
+#[cfg(windows)]
+pub fn send_media_play_pause() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_MEDIA_PLAY_PAUSE;
+    unsafe { tap_key(VK_MEDIA_PLAY_PAUSE) }
+}
+
+/// Bring `hwnd` to the foreground and send it Esc, to drop a fullscreen video back to windowed.
+/// `SetForegroundWindow` is allowed here because the caller fires this right after the user
+/// clicked our box, so our process holds the last-input privilege Windows requires.
+#[cfg(windows)]
+pub fn exit_fullscreen(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe {
+        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        tap_key(VK_ESCAPE);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
