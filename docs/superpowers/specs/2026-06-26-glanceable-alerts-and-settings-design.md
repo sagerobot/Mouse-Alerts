@@ -35,9 +35,9 @@ The work is one coherent design delivered in **two implementation phases**:
 Top to bottom, by visual weight:
 
 1. **Header band** — the **project name** (Peacock-colored) on the left, the **action category chip** (icon + label) on the right. Full-width, tinted with the project's Peacock color.
-2. **Glance line** — the single biggest element (~22–26px, bold): *what Claude is doing*, in plain language.
-3. **Detail block** — the raw command / file path / url in a monospace, scrollable, capped block.
-4. **Reason chip** (danger only) — "⚠ Destructive — <reason>".
+2. **Reason chip** (danger only) — "⚠ Destructive — <reason>", placed directly under the band, **above** the glance line (matches the approved danger mockups).
+3. **Glance line** — the single biggest element (~22–26px, bold): *what Claude is doing*, in plain language.
+4. **Detail block** — the raw command / file path / url in a monospace, scrollable, capped block.
 5. **Actions** — Approve (left) / Deny (right), always in the same positions.
 
 ### 3.2 Legibility rules (design targets)
