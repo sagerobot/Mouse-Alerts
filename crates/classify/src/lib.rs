@@ -65,6 +65,12 @@ pub struct Config {
     pub sound_only_when_away: bool,
     #[serde(default = "default_launch_at_login")]
     pub launch_at_login: bool,
+    #[serde(default = "default_pause_on_alert")]
+    pub pause_on_alert: bool,
+    #[serde(default = "default_exit_fullscreen_on_alert")]
+    pub exit_fullscreen_on_alert: bool,
+    #[serde(default = "default_game_mode")]
+    pub game_mode: bool,
 }
 
 fn default_suppress_in_vscode() -> bool {
@@ -78,6 +84,9 @@ fn default_text_scale() -> f64 { 1.0 }
 fn default_sound_enabled() -> bool { true }
 fn default_sound_only_when_away() -> bool { true }
 fn default_launch_at_login() -> bool { true }
+fn default_pause_on_alert() -> bool { true }
+fn default_exit_fullscreen_on_alert() -> bool { false }
+fn default_game_mode() -> bool { false }
 
 fn default_destructive() -> Vec<String> {
     ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
@@ -117,6 +126,9 @@ impl Default for Config {
             sound_enabled: default_sound_enabled(),
             sound_only_when_away: default_sound_only_when_away(),
             launch_at_login: default_launch_at_login(),
+            pause_on_alert: default_pause_on_alert(),
+            exit_fullscreen_on_alert: default_exit_fullscreen_on_alert(),
+            game_mode: default_game_mode(),
         }
     }
 }
@@ -304,5 +316,27 @@ mod tests {
         let back = Config::from_toml(&s).unwrap();
         assert_eq!(back.text_scale, 1.3);
         assert_eq!(back.theme, "glass");
+    }
+
+    #[test]
+    fn media_action_fields_default_and_round_trip() {
+        let c = Config::default();
+        assert_eq!(c.pause_on_alert, true);
+        assert_eq!(c.exit_fullscreen_on_alert, false);
+        assert_eq!(c.game_mode, false);
+        // Absent keys fall back to defaults.
+        let from_empty = Config::from_toml("").unwrap();
+        assert_eq!(from_empty.pause_on_alert, true);
+        assert_eq!(from_empty.exit_fullscreen_on_alert, false);
+        assert_eq!(from_empty.game_mode, false);
+        // Changed values survive a to_toml/from_toml round trip.
+        let mut c2 = Config::default();
+        c2.pause_on_alert = false;
+        c2.exit_fullscreen_on_alert = true;
+        c2.game_mode = true;
+        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
+        assert_eq!(back.pause_on_alert, false);
+        assert_eq!(back.exit_fullscreen_on_alert, true);
+        assert_eq!(back.game_mode, true);
     }
 }
