@@ -10,10 +10,12 @@
   --sp-font: var(--ma-font, "Segoe UI", system-ui, sans-serif);
 }
 
-html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--sp-font); }
-/* The window resizes to fit the panel; overflow-y:auto only scrolls in the rare case the
-   content is taller than the screen (the resize is capped to the work area). */
-body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); overflow-y: auto; overflow-x: hidden; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: var(--sp-font); }
+/* The window resizes to fit the panel. The panel is pinned to the BOTTOM of the window so that,
+   as the window animates taller (growing upward from the tray), the new content is revealed at
+   the top instead of the whole panel sliding. body clips the overflow during that reveal. */
+body { box-sizing: border-box; color: var(--sp-fg); position: relative; overflow: hidden; }
+#panel-root { position: absolute; left: 14px; right: 14px; bottom: 14px; }
 
 .sp-panel { position: relative; background: var(--sp-bg); border: 1px solid var(--sp-border); border-radius: var(--sp-radius); box-shadow: 0 14px 40px rgba(0,0,0,.55); }
 .sp-tail { position: absolute; bottom: -8px; right: 34px; width: 18px; height: 18px; background: var(--sp-bg); border-right: 1px solid var(--sp-border); border-bottom: 1px solid var(--sp-border); transform: rotate(45deg); }

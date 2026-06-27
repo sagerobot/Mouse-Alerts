@@ -38,14 +38,28 @@ invoke<Settings>("get_settings").then(reflect).catch(() => {
   document.documentElement.dataset.theme = "default";
 });
 
-// Resize the window to fit the panel's current height (so expanded drawers aren't clipped).
-// `delay` lets the drawer max-height transition (~150ms) settle before we measure.
-async function fit(delay = 0): Promise<void> {
-  if (delay) await new Promise((r) => setTimeout(r, delay));
-  const h = Math.ceil(panel.getBoundingClientRect().height) + 36; // 28px body padding + ~8px tail
-  await invoke("resize_settings", { height: h }).catch(() => {});
+// Resize the window to fit the panel (so expanded drawers aren't clipped). The window height
+// is animated (ease-out) so it grows/shrinks smoothly instead of jumping.
+let curH = 0;
+let raf = 0;
+const measure = () => Math.ceil(panel.getBoundingClientRect().height) + 28; // 14px top + 14px bottom margin
+function sizeTo(h: number) { curH = h; invoke("resize_settings", { height: h }).catch(() => {}); }
+function animateTo(target: number) {
+  cancelAnimationFrame(raf);
+  const start = curH || target;
+  if (Math.abs(target - start) < 2) { sizeTo(target); return; }
+  const t0 = performance.now(), dur = 170;
+  document.body.style.overflowY = "hidden"; // avoid a scrollbar flashing mid-grow
+  const step = (now: number) => {
+    const p = Math.min(1, (now - t0) / dur);
+    const e = 1 - Math.pow(1 - p, 3); // ease-out cubic
+    sizeTo(Math.round(start + (target - start) * e));
+    if (p < 1) raf = requestAnimationFrame(step);
+    else document.body.style.overflowY = "auto";
+  };
+  raf = requestAnimationFrame(step);
 }
-fit(); // size to the collapsed panel on load
+sizeTo(measure()); // size to the collapsed panel on load (no animation)
 
 async function setSetting(key: string, value: unknown) {
   if (key === "launch_at_login") await invoke("set_launch_at_login", { on: value });
@@ -56,7 +70,7 @@ async function setSetting(key: string, value: unknown) {
 panel.addEventListener("click", async (e) => {
   const el = e.target as HTMLElement;
   const head = el.closest(".sp-drawer-head");
-  if (head) { head.parentElement!.classList.toggle("open"); fit(180); return; }
+  if (head) { head.parentElement!.classList.toggle("open"); animateTo(measure()); return; }
 
   const toggle = el.closest<HTMLButtonElement>(".sp-toggle");
   if (toggle) {
