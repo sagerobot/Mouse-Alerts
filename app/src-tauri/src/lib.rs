@@ -178,12 +178,17 @@ pub fn run() {
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();
             let cfg = load_config();
-            app.manage(settings_window::ThemeName(cfg.theme.clone()));
-            let presenter = Arc::new(TauriPresenter {
-                app: handle,
-                suppress_in_vscode: cfg.suppress_in_vscode,
-                theme: cfg.theme.clone(),
+            // Enable/disable autostart to match the persisted setting.
+            // (autolaunch already enabled above; if cfg.launch_at_login is false, disable it.)
+            if !cfg.launch_at_login {
+                use tauri_plugin_autostart::ManagerExt;
+                let _ = app.autolaunch().disable();
+            }
+            app.manage(settings_window::AppState {
+                config: std::sync::Mutex::new(cfg.clone()),
+                paused: std::sync::atomic::AtomicBool::new(false),
             });
+            let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {
                 loop {
                     let cfg = cfg.clone();

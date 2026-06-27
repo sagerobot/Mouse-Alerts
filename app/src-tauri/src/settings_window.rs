@@ -1,6 +1,7 @@
 //! Tray-anchored settings panel: positioning + show/hide/toggle.
 
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 use tauri::{Manager, PhysicalPosition};
 
@@ -24,12 +25,19 @@ fn hidden_recently() -> bool {
         .map_or(false, |t| t.elapsed() < REOPEN_GUARD)
 }
 
-/// The configured theme, stored at startup so the settings webview can read it.
-pub struct ThemeName(pub String);
+/// Live, app-wide settings. `config` mirrors the persisted Config (the panel-editable subset
+/// is what matters here); `paused` is runtime-only (a global mute, reset on restart).
+pub struct AppState {
+    pub config: Mutex<classify::Config>,
+    pub paused: AtomicBool,
+}
+
+/// Whether a request should defer (Ask) without showing a box.
+pub fn should_defer(paused: bool) -> bool { paused }
 
 #[tauri::command]
-pub fn get_theme(theme: tauri::State<ThemeName>) -> String {
-    theme.0.clone()
+pub fn get_theme(state: tauri::State<AppState>) -> String {
+    state.config.lock().unwrap().theme.clone()
 }
 
 /// Top-left for the panel window so it sits in the work area's bottom-right corner.
@@ -96,6 +104,12 @@ pub fn toggle_settings(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_defers() {
+        assert!(should_defer(true));
+        assert!(!should_defer(false));
+    }
 
     #[test]
     fn mark_hidden_makes_a_reopen_recent() {

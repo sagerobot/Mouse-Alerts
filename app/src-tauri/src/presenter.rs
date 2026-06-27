@@ -26,14 +26,6 @@ impl Default for Pending {
 
 pub struct TauriPresenter {
     pub app: AppHandle,
-    /// Mirror of `Config::suppress_in_vscode`. When `false`, the box shows for every approval
-    /// regardless of focus, so it must NOT be auto-dismissed merely because the project's
-    /// VS Code window is focused — that dismiss assumes the box only appears when *not* in
-    /// that window, which is only true while suppression is on. The mouse-away and absolute
-    /// backstops still apply either way.
-    pub suppress_in_vscode: bool,
-    /// Mirror of `Config::theme` — emitted with each payload so the webview can set data-theme.
-    pub theme: String,
 }
 
 impl Presenter for TauriPresenter {
@@ -43,9 +35,18 @@ impl Presenter for TauriPresenter {
         class: Classification,
     ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
         let app = self.app.clone();
-        let suppress_in_vscode = self.suppress_in_vscode;
-        let theme = self.theme.clone();
         Box::pin(async move {
+            // Read live settings up front (clone out, drop the lock before any await).
+            let (theme, suppress_in_vscode, paused) = {
+                let st = app.state::<crate::settings_window::AppState>();
+                let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
+                let cfg = st.config.lock().unwrap();
+                (cfg.theme.clone(), cfg.suppress_in_vscode, paused)
+            };
+            if crate::settings_window::should_defer(paused) {
+                return Decision::Ask; // global mute: defer without showing
+            }
+
             // Serialize: only one box is shown at a time. Concurrent requests queue here.
             let sem = app.state::<Pending>().sem.clone();
             let _permit = sem.acquire_owned().await.expect("semaphore closed");
