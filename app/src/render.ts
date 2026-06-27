@@ -6,7 +6,41 @@ export type Payload = {
   detail: string;
   dangerous: boolean;
   reasons: string[];
+  category?: string;
+  peacockColor?: string | null;
 };
+
+export function basename(p: string): string {
+  const t = p.replace(/[\\/]+$/, "");
+  const i = Math.max(t.lastIndexOf("/"), t.lastIndexOf("\\"));
+  return i >= 0 ? t.slice(i + 1) : t;
+}
+
+export function hostname(u: string): string {
+  try { return new URL(u).hostname; } catch { return u; }
+}
+
+export function glanceLine(p: Payload): string {
+  if (p.kind === "notification") return p.summary || "Claude is waiting";
+  if (p.kind === "question") return p.summary || "Claude has a question for you";
+  if (p.summary) return p.summary;
+  const b = basename(p.detail);
+  switch (p.tool) {
+    case "Edit": case "Write": case "MultiEdit": case "NotebookEdit": return `Edit ${b}`;
+    case "Read": case "Glob": case "Grep": return `Read ${b}`;
+    case "WebFetch": case "WebSearch": return `Fetch ${hostname(p.detail)}`;
+    default: return `${p.tool || "Run"} ${b}`.trim();
+  }
+}
+
+const CATEGORY_LABELS: Record<string, string> = {
+  git: "Git", run: "Run", edit: "Edit", read: "Read",
+  web: "Web", ask: "Ask", wait: "Wait", tool: "Tool",
+};
+export function categoryMeta(cat: string): { label: string; icon: string } {
+  const key = CATEGORY_LABELS[cat] ? cat : "tool";
+  return { label: CATEGORY_LABELS[key], icon: key };
+}
 
 export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") => void): HTMLElement {
   const box = document.createElement("div");

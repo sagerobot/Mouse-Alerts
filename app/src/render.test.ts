@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { renderBox, type Payload } from "./render";
+import { renderBox, type Payload, glanceLine, basename, hostname, categoryMeta } from "./render";
 
 const base: Payload = {
   kind: "approval", project: "Mouse Alerts", tool: "Bash",
@@ -74,5 +74,35 @@ describe("renderBox", () => {
     const allowEl = renderBox(base, allowSpy);
     (allowEl.querySelector('[data-action="allow"]') as HTMLButtonElement).click();
     expect(allowSpy).toHaveBeenCalledWith("allow");
+  });
+});
+
+describe("glanceLine", () => {
+  it("uses the Bash description when present", () => {
+    expect(glanceLine({ ...base, summary: "Push to origin/main" })).toBe("Push to origin/main");
+  });
+  it("synthesizes for Write/Read/WebFetch when no description", () => {
+    expect(glanceLine({ ...base, tool: "Write", summary: "", detail: "C:/p/src/auth.rs" })).toBe("Edit auth.rs");
+    expect(glanceLine({ ...base, tool: "Read", summary: "", detail: "/p/render.ts" })).toBe("Read render.ts");
+    expect(glanceLine({ ...base, tool: "WebFetch", summary: "", detail: "https://api.github.com/x" })).toBe("Fetch api.github.com");
+  });
+  it("handles notification and question", () => {
+    expect(glanceLine({ ...base, kind: "notification", summary: "" })).toBe("Claude is waiting");
+    expect(glanceLine({ ...base, kind: "question", summary: "Which DB?" })).toBe("Which DB?");
+  });
+});
+
+describe("helpers", () => {
+  it("basename strips path", () => {
+    expect(basename("C:/a/b/c.rs")).toBe("c.rs");
+    expect(basename("/a/b/")).toBe("b");
+  });
+  it("hostname extracts host", () => {
+    expect(hostname("https://x.com/y")).toBe("x.com");
+    expect(hostname("not a url")).toBe("not a url");
+  });
+  it("categoryMeta gives label + icon", () => {
+    expect(categoryMeta("git")).toEqual({ label: "Git", icon: "git" });
+    expect(categoryMeta("run")).toEqual({ label: "Run", icon: "run" });
   });
 });
