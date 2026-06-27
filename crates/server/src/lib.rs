@@ -109,17 +109,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn suppressed_by_default_when_project_vscode_focused() {
-        // The default config suppresses the box when the matching project's VS Code window
-        // is focused — you're already at the terminal, so the at-cursor box is redundant.
+    async fn suppressed_when_enabled_and_project_vscode_focused() {
+        // With suppress_in_vscode enabled, the box is suppressed when the matching project's
+        // VS Code window is focused — you're already at the terminal, so the box is redundant.
+        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
+        let fg = Some(ForegroundInfo {
+            process_name: "Code.exe".into(),
+            title: "Claude Code - Mouse Alerts - Visual Studio Code".into(),
+        });
+        let mut cfg = Config::default();
+        cfg.suppress_in_vscode = true;
+        let d = handle_request(req("npm test"), &cfg, fg, &fp).await;
+        assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn shows_box_by_default_even_in_project_vscode() {
+        // Default config does NOT suppress: the box shows for every approval, even when this
+        // project's VS Code window is focused. (suppress_in_vscode defaults to false.)
         let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
         let fg = Some(ForegroundInfo {
             process_name: "Code.exe".into(),
             title: "Claude Code - Mouse Alerts - Visual Studio Code".into(),
         });
         let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await;
-        assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
-        assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
+        assert_eq!(d, Decision::Allow); // not suppressed → presenter consulted
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(false));
     }
 
     #[tokio::test]

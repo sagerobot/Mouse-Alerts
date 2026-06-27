@@ -21,7 +21,7 @@ pub struct Config {
 }
 
 fn default_suppress_in_vscode() -> bool {
-    true
+    false
 }
 
 fn default_destructive() -> Vec<String> {
