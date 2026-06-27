@@ -189,6 +189,9 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="brutal"] .ma-btn-allow { background: var(--cat); color: #111111; }
 [data-theme="brutal"] .ma-btn-deny,
 [data-theme="brutal"] .ma-btn-ask { background: #111111; color: #ffffff; }
+/* Brutalist is flat (no rotating beacon), so make danger unmistakable: the header bar
+   goes solid red instead of the category color. */
+[data-theme="brutal"] .ma-box.ma-danger .ma-band { background: var(--ma-danger); }
 
 /* ===================== THEME: Terminal / CRT ===================== */
 [data-theme="terminal"] {
