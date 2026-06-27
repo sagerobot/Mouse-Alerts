@@ -1,10 +1,11 @@
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod peacock;
 mod presenter;
+mod settings_window;
 use presenter::{Pending, TauriPresenter};
 
 /// Place `win` relative to the cursor, clamped to stay fully on the monitor under the cursor.
@@ -137,6 +138,12 @@ pub fn run() {
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, button_state: tauri::tray::MouseButtonState::Up, .. } = event {
+                        settings_window::toggle_settings(tray.app_handle());
+                    }
+                })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "test" => show_test_box(app),
                     "quit" => app.exit(0),
