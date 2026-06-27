@@ -163,6 +163,15 @@ pub fn run() {
                 let _ = win.show();
             }
 
+            if let Some(settings) = app.get_webview_window("settings") {
+                let s = settings.clone();
+                settings.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Focused(false) = event {
+                        let _ = s.hide();
+                    }
+                });
+            }
+
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();
             let cfg = load_config();
