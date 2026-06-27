@@ -1,5 +1,7 @@
 :root {
   --ma-bg: #1e1e2e; --ma-fg: #e6e6f0; --ma-radius: 12px;
+  --ma-bg-solid: #1e1e2e;        /* opaque companion to --ma-bg; the danger interior fill uses
+                                    this so the beacon stays an edge ring even on translucent themes */
   --ma-font: "Segoe UI", system-ui, sans-serif;
   --ma-mono: "Cascadia Code", ui-monospace, monospace;
   --ma-neutral-bg: #585b70; --ma-neutral-fg: #e6e6f0;
@@ -119,7 +121,7 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-box.ma-danger {
   border-color: transparent;
   background:
-    linear-gradient(var(--ma-bg), var(--ma-bg)) padding-box,
+    linear-gradient(var(--ma-bg-solid), var(--ma-bg-solid)) padding-box,
     conic-gradient(from var(--ma-angle), var(--ma-danger), var(--ma-danger-2), var(--ma-danger), var(--ma-danger-2), var(--ma-danger)) border-box;
   animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both,
              ma-pulse-danger 1.15s ease-in-out infinite,
@@ -146,6 +148,14 @@ body { padding: 40px; box-sizing: border-box; }
   @keyframes ma-fade { from { opacity: 0; } to { opacity: 1; } }
 }
 
+/* ===========================================================================
+   THEMES. Each block is an additive [data-theme="x"] override on the base DOM.
+   CONVENTION: a theme's `.ma-box` override ties specificity with `.ma-box.ma-danger`
+   and wins on source order, so any `border-color`/`background` change to `.ma-box`
+   must be scoped `.ma-box:not(.ma-danger)` to preserve the rotating danger beacon
+   (brutalist is the deliberate exception — it swaps the beacon for a red header bar).
+   =========================================================================== */
+
 /* ===================== THEME: Glass HUD ===================== */
 [data-theme="glass"] {
   --ma-bg: rgba(30, 30, 46, .45);
@@ -153,9 +163,13 @@ body { padding: 40px; box-sizing: border-box; }
 }
 [data-theme="glass"] .ma-box {
   border-width: 1.5px;
-  border-color: color-mix(in srgb, var(--cat) 70%, transparent);
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+/* :not(.ma-danger) so this doesn't override the danger beacon's transparent border (equal
+   specificity + later source order would otherwise cover the rotating edge). */
+[data-theme="glass"] .ma-box:not(.ma-danger) {
+  border-color: color-mix(in srgb, var(--cat) 70%, transparent);
 }
 [data-theme="glass"] .ma-band {
   background: color-mix(in srgb, var(--peacock) 26%, transparent);
@@ -167,7 +181,7 @@ body { padding: 40px; box-sizing: border-box; }
 
 /* ===================== THEME: Brutalist ===================== */
 [data-theme="brutal"] {
-  --ma-bg: #111111; --ma-fg: #ffffff;
+  --ma-bg: #111111; --ma-bg-solid: #111111; --ma-fg: #ffffff;
   --ma-radius: 4px; --ma-border-w: 3px;
 }
 [data-theme="brutal"] .ma-box { border-color: #111111; }
@@ -195,11 +209,12 @@ body { padding: 40px; box-sizing: border-box; }
 
 /* ===================== THEME: Terminal / CRT ===================== */
 [data-theme="terminal"] {
-  --ma-bg: #0b0e0b; --ma-fg: #b9f5c0; --ma-radius: 7px;
+  --ma-bg: #0b0e0b; --ma-bg-solid: #0b0e0b; --ma-fg: #b9f5c0; --ma-radius: 7px;
   --ma-font: var(--ma-mono);
   --ma-neutral-bg: transparent; --ma-neutral-fg: #b9f5c0;
 }
-[data-theme="terminal"] .ma-box { border-color: #1d3a1d; }
+/* :not(.ma-danger) so the opaque border doesn't cover the rotating danger beacon. */
+[data-theme="terminal"] .ma-box:not(.ma-danger) { border-color: #1d3a1d; }
 [data-theme="terminal"] .ma-box::after {            /* scanline overlay */
   content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
   background: repeating-linear-gradient(rgba(0,0,0,0) 0 2px, rgba(0,0,0,.22) 2px 3px);
