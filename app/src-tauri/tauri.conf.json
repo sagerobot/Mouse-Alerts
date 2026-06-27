@@ -24,6 +24,20 @@
         "resizable": false,
         "visible": false,
         "focus": false
+      },
+      {
+        "label": "settings",
+        "url": "settings.html",
+        "width": 380,
+        "height": 560,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false,
+        "focus": false
       }
     ],
     "security": {
