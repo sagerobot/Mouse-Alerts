@@ -1,4 +1,4 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category { Git, Run, Edit, Read, Web, Ask, Wait, Tool }
@@ -34,7 +34,7 @@ pub fn category(tool: &str, detail: &str) -> Category {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Config {
     #[serde(default = "default_destructive")]
     pub destructive_patterns: Vec<String>,
@@ -55,6 +55,16 @@ pub struct Config {
     /// Alert theme name: one of "default", "glass", "brutal", "terminal", "panel".
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_reduce_motion")]
+    pub reduce_motion: bool,
+    #[serde(default = "default_text_scale")]
+    pub text_scale: f64,
+    #[serde(default = "default_sound_enabled")]
+    pub sound_enabled: bool,
+    #[serde(default = "default_sound_only_when_away")]
+    pub sound_only_when_away: bool,
+    #[serde(default = "default_launch_at_login")]
+    pub launch_at_login: bool,
 }
 
 fn default_suppress_in_vscode() -> bool {
@@ -62,6 +72,12 @@ fn default_suppress_in_vscode() -> bool {
 }
 
 fn default_theme() -> String { "default".to_string() }
+
+fn default_reduce_motion() -> bool { false }
+fn default_text_scale() -> f64 { 1.0 }
+fn default_sound_enabled() -> bool { true }
+fn default_sound_only_when_away() -> bool { true }
+fn default_launch_at_login() -> bool { true }
 
 fn default_destructive() -> Vec<String> {
     ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
@@ -96,6 +112,11 @@ impl Default for Config {
             path_tools: default_path_tools(),
             suppress_in_vscode: default_suppress_in_vscode(),
             theme: default_theme(),
+            reduce_motion: default_reduce_motion(),
+            text_scale: default_text_scale(),
+            sound_enabled: default_sound_enabled(),
+            sound_only_when_away: default_sound_only_when_away(),
+            launch_at_login: default_launch_at_login(),
         }
     }
 }
@@ -103,6 +124,10 @@ impl Default for Config {
 impl Config {
     pub fn from_toml(s: &str) -> Result<Self, toml::de::Error> {
         toml::from_str(s)
+    }
+
+    pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
+        toml::to_string_pretty(self)
     }
 }
 
@@ -261,5 +286,23 @@ mod tests {
         assert_eq!(category("AskUserQuestion", "").as_str(), "ask");
         assert_eq!(category("", "").as_str(), "wait");
         assert_eq!(category("SomeMcpTool", "x").as_str(), "tool");
+    }
+
+    #[test]
+    fn settings_fields_default_and_round_trip() {
+        let c = Config::default();
+        assert_eq!(c.reduce_motion, false);
+        assert_eq!(c.text_scale, 1.0);
+        assert_eq!(c.sound_enabled, true);
+        assert_eq!(c.sound_only_when_away, true);
+        assert_eq!(c.launch_at_login, true);
+        // to_toml then from_toml preserves a changed value
+        let mut c2 = Config::default();
+        c2.text_scale = 1.3;
+        c2.theme = "glass".into();
+        let s = c2.to_toml().unwrap();
+        let back = Config::from_toml(&s).unwrap();
+        assert_eq!(back.text_scale, 1.3);
+        assert_eq!(back.theme, "glass");
     }
 }
