@@ -36,6 +36,12 @@ pub struct AppState {
 /// Whether a request should defer (Ask) without showing a box.
 pub fn should_defer(paused: bool) -> bool { paused }
 
+/// When set, the NEXT box is placed at screen center instead of under the cursor. Used by the
+/// "Test box" preview (the cursor is usually on the tray/settings panel, which would cover it).
+static CENTER_NEXT: AtomicBool = AtomicBool::new(false);
+pub fn request_centered_box() { CENTER_NEXT.store(true, Ordering::Relaxed); }
+pub fn take_centered_box() -> bool { CENTER_NEXT.swap(false, Ordering::Relaxed) }
+
 /// Whether to play the alert chime. `at_terminal` = the user is focused on this project's
 /// VS Code/terminal (so they already see the request and don't need a sound).
 pub fn should_play_sound(sound_enabled: bool, only_when_away: bool, at_terminal: bool) -> bool {

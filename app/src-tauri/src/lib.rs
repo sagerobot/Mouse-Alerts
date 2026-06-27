@@ -71,13 +71,45 @@ pub fn position_box_at_cursor(
     let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
 }
 
+/// Center `win` on the monitor under the cursor (falls back to the primary monitor). Used for
+/// the "Test box" preview so it isn't hidden behind the tray/settings panel near the cursor.
+pub fn center_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let size = win
+        .outer_size()
+        .unwrap_or_else(|_| tauri::PhysicalSize::new(420_u32, 200_u32));
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|c| {
+            app.available_monitors().ok().and_then(|ms| {
+                ms.into_iter().find(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64
+                        && c.y >= p.y as f64 && c.y < (p.y + s.height as i32) as f64
+                })
+            })
+        })
+        .or_else(|| app.primary_monitor().ok().flatten());
+    if let Some(m) = monitor {
+        let p = m.position();
+        let s = m.size();
+        let x = p.x + (s.width as i32 - size.width as i32) / 2;
+        let y = p.y + (s.height as i32 - size.height as i32) / 2;
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
 /// Tray "Test box" handler: emit a representative `ma://show` payload so the box renders a
-/// real alert (the frontend sizes it and calls `box_ready`, which drops it at the cursor).
+/// real alert (the frontend sizes it and calls `box_ready`, which centers the preview).
 /// Cycles through one sample per click so every variant — git, danger, edit, question,
 /// notification — can be previewed. (Previously this just showed an empty box window.)
 pub(crate) fn show_test_box(app: &tauri::AppHandle) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static IDX: AtomicUsize = AtomicUsize::new(0);
+    // Preview boxes go to screen center (the cursor is usually on the tray/panel, which
+    // would otherwise cover the box).
+    settings_window::request_centered_box();
     let samples = [
         serde_json::json!({ "kind":"approval","project":"Mouse-Alerts","tool":"Bash",
             "summary":"Push to origin/main","detail":"git push origin main",

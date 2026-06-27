@@ -197,7 +197,11 @@ pub fn warm_done(app: AppHandle) {
 #[tauri::command]
 pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
     if let Some(win) = app.get_webview_window("box") {
-        crate::position_box_at_cursor(&app, &win, Some((anchor_x, anchor_y)));
+        if crate::settings_window::take_centered_box() {
+            crate::center_box_on_screen(&app, &win); // "Test box" preview → screen center
+        } else {
+            crate::position_box_at_cursor(&app, &win, Some((anchor_x, anchor_y)));
+        }
         let _ = win.show();
         let _ = win.set_always_on_top(true);
     }
