@@ -14,10 +14,11 @@
     "windows": [
       {
         "label": "box",
-        "width": 372,
-        "height": 150,
+        "width": 420,
+        "height": 198,
         "decorations": false,
         "transparent": true,
+        "shadow": false,
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,

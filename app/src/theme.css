@@ -12,8 +12,10 @@
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
-/* Stage margin: keep 16px in sync with STAGE in layout.ts and the box width in tauri.conf.json. */
-body { padding: 16px; box-sizing: border-box; }
+/* Stage margin: transparent room around the box so the pulse glow (up to ~32px) and drop
+   shadow fade out instead of being clipped by the window edge (which showed as a thin line).
+   Keep 40px in sync with STAGE in layout.ts and the box width in tauri.conf.json (340 + 2*40). */
+body { padding: 40px; box-sizing: border-box; }
 
 /* ---- category palette (themeable: future themes re-declare these blocks) ---- */
 .ma-box[data-category="git"]  { --cat: #fab387; }
@@ -82,12 +84,15 @@ body { padding: 16px; box-sizing: border-box; }
   background: color-mix(in srgb, var(--ma-danger) 16%, transparent);
   padding: 5px 9px; border-radius: 7px;
 }
+/* Close button: the last item in the header band (after the chip), not an overlay —
+   keeps it clear of the project name and category chip. */
 .ma-close {
-  position: absolute; top: 6px; right: 9px; width: 18px; height: 18px; padding: 0;
-  line-height: 16px; border: 0; border-radius: 50%; background: transparent;
-  color: var(--ma-fg); opacity: .45; font-size: 15px; cursor: pointer; z-index: 3;
+  flex: none; margin-left: 2px; width: 20px; height: 20px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 50%;
+  background: transparent; color: var(--ma-fg); opacity: .45;
+  font-size: 16px; line-height: 1; cursor: pointer;
 }
-.ma-close:hover { opacity: 1; }
+.ma-close:hover { opacity: 1; background: color-mix(in srgb, var(--ma-fg) 14%, transparent); }
 
 /* ---- actions: Approve (left) always first, big tap targets ---- */
 .ma-actions { display: flex; gap: 9px; margin: 11px 14px 13px; }

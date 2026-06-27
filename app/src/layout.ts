@@ -4,7 +4,7 @@
  * window edge. MUST stay in sync with the `body` padding in theme.css and with the
  * box window's initial width in tauri.conf.json (width = BOX_WIDTH + 2*STAGE).
  */
-export const STAGE = 16;
+export const STAGE = 40;
 
 /** Fixed box content width (px). The box fills the window minus the stage padding. */
 export const BOX_WIDTH = 340;

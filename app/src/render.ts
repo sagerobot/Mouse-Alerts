@@ -66,14 +66,13 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   box.dataset.category = meta.icon; // always a known key; unknown cats map to "tool"
   if (p.peacockColor) box.style.setProperty("--peacock", p.peacockColor);
 
-  // Close (safety hatch) — defers to terminal.
+  // Close (safety hatch) — defers to terminal. Lives at the far right of the header band.
   const close = document.createElement("button");
   close.className = "ma-close"; close.dataset.action = "ask";
   close.textContent = "×"; close.setAttribute("aria-label", "Close");
   close.addEventListener("click", () => onDecision("ask"));
-  box.appendChild(close);
 
-  // Header band: project + category chip.
+  // Header band: project + category chip + close.
   const band = document.createElement("div");
   band.className = "ma-band";
   const project = document.createElement("div");
@@ -82,7 +81,7 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   const chip = document.createElement("div");
   chip.className = "ma-chip";
   chip.innerHTML = `<span class="ma-chip-icon">${svgIcon(meta.icon)}</span>${meta.label}`;
-  band.appendChild(project); band.appendChild(chip);
+  band.appendChild(project); band.appendChild(chip); band.appendChild(close);
   box.appendChild(band);
 
   // Danger reason chip (above the glance line).
