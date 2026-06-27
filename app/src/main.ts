@@ -11,13 +11,16 @@ function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: b
   const root = document.documentElement;
   if (s.theme) root.dataset.theme = s.theme;
   if (typeof s.textScale === "number") root.style.setProperty("--ma-text-scale", String(s.textScale));
-  if (s.reduceMotion) root.dataset.reduceMotion = "1"; else delete root.dataset.reduceMotion;
+  // Only touch the attribute when reduceMotion is explicitly present, so a partial-key
+  // ma://settings update (e.g. just a theme change) doesn't clear an unrelated setting.
+  if (s.reduceMotion === true) root.dataset.reduceMotion = "1";
+  else if (s.reduceMotion === false) delete root.dataset.reduceMotion;
 }
 listen<{ theme?: string; textScale?: number; reduceMotion?: boolean }>("ma://settings", (e) => applySettings(e.payload));
 
 listen<Payload>("ma://show", async (e) => {
   const box = renderBox(e.payload, (d) => invoke("submit_decision", { decision: d }));
-  applySettings({ theme: e.payload.theme || "default", textScale: (e.payload as any).textScale, reduceMotion: (e.payload as any).reduceMotion });
+  applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion });
   root.replaceChildren(box);
   // Size the window to the content, then show it. We measure synchronously:
   // getBoundingClientRect forces a layout reflow, which works even when the window has

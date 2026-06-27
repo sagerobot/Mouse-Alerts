@@ -111,7 +111,9 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "text_scale"          => { if let Some(n) = value.as_f64()  { cfg.text_scale = n; } }
         "sound_enabled"       => { if let Some(b) = value.as_bool() { cfg.sound_enabled = b; } }
         "sound_only_when_away"=> { if let Some(b) = value.as_bool() { cfg.sound_only_when_away = b; } }
-        "launch_at_login"     => { if let Some(b) = value.as_bool() { cfg.launch_at_login = b; } }
+        // "launch_at_login" is intentionally NOT handled here: it must go through
+        // set_launch_at_login, which also toggles the OS autostart. Routing it through the
+        // generic set_setting would persist the flag while leaving autostart out of sync.
         _ => return false,
     }
     true

@@ -9,6 +9,8 @@ export type Payload = {
   category?: string;
   peacockColor?: string | null;
   theme?: string;
+  textScale?: number;
+  reduceMotion?: boolean;
 };
 
 export function basename(p: string): string {
