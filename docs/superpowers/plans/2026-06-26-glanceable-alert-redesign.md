@@ -173,7 +173,7 @@ mod tests {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `cargo test -p app --bin app peacock` (from repo root) — or `cargo test` in `app/src-tauri`.
+Run: `cargo test -p app peacock` (from repo root) — or `cargo test` in `app/src-tauri`.
 Expected: FAIL — `cannot find function parse_peacock_color` / module not compiled in yet (it is compiled once `mod peacock;` is added in Step 3 of Task 3; to fail-test now, temporarily add `mod peacock;` to `lib.rs` — Task 3 Step 3 makes it permanent).
 
 > Note: if the module is not yet referenced, add `mod peacock;` to `app/src-tauri/src/lib.rs` now (Task 3 also lists it; adding it once is enough).
@@ -234,7 +234,7 @@ git commit -m "feat(daemon): resolve project Peacock color from .vscode/settings
 
 - [ ] **Step 1: Implement (no new unit test — covered by frontend + existing build)**
 
-In `app/src-tauri/src/presenter.rs`, add near the top with the other `use`:
+In `app/src-tauri/src/presenter.rs`, **replace** the existing `use classify::Classification;` (line 1) with:
 
 ```rust
 use classify::{Classification, category};
@@ -609,7 +609,7 @@ describe("theme.css category palette", () => {
 describe("theme.css structure + legibility", () => {
   it("has a header band and a large glance line", () => {
     expect(css).toMatch(/\.ma-band\s*\{/);
-    expect(css).toMatch(/\.ma-glance\s*\{[^}]*font-size:\s*2[0-9]px/); // >= 20px
+    expect(css).toMatch(/\.ma-glance\s*\{[^}]*font-size:[^;]*2[0-9]px/); // >= 20px (calc form)
   });
   it("buttons are tall enough to tap", () => {
     expect(css).toMatch(/\.ma-btn\s*\{[^}]*min-height:\s*4[4-9]px|\.ma-btn\s*\{[^}]*padding:\s*1[3-9]px/);
