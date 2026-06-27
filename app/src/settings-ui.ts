@@ -48,9 +48,11 @@ export function buildPanel(): HTMLElement {
         `<div class="sp-tile" data-action="quit">Quit</div>` +
       `</div>` +
     `</div>` +
+    `<div class="sp-drawers">` +
     DRAWERS.map((d) =>
       `<div class="sp-drawer"><div class="sp-drawer-head"><span class="sp-drawer-title">${d.name}</span><span class="sp-chevron">›</span></div>` +
       `<div class="sp-drawer-body">${d.body}</div></div>`
-    ).join("");
+    ).join("") +
+    `</div>`;
   return panel;
 }

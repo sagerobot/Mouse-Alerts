@@ -160,7 +160,6 @@ pub fn run() {
             presenter::box_ready,
             presenter::warm_done,
             settings_window::get_theme,
-            settings_window::resize_settings,
             settings_window::get_settings,
             settings_window::set_setting,
             settings_window::set_paused,

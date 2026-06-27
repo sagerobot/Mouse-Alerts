@@ -29,7 +29,7 @@
         "label": "settings",
         "url": "settings.html",
         "width": 380,
-        "height": 560,
+        "height": 520,
         "decorations": false,
         "transparent": true,
         "shadow": false,

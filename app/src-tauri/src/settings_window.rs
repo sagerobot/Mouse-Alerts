@@ -4,10 +4,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use serde_json::{json, Value};
-use tauri::{Emitter, LogicalSize, Manager, PhysicalPosition};
-
-/// Fixed panel width (CSS px), in sync with the settings window in tauri.conf.json.
-const PANEL_W: f64 = 380.0;
+use tauri::{Emitter, Manager, PhysicalPosition};
 
 /// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
 /// clicking the tray while the panel is open first deactivates it (Windows fires
@@ -101,22 +98,6 @@ pub fn show_settings(app: &tauri::AppHandle) {
         let _ = win.set_position(PhysicalPosition::new(x, y));
         let _ = win.show();
         let _ = win.set_focus();
-    }
-}
-
-/// Resize the panel window to the content height the frontend measured (CSS px), capped to the
-/// work area, and re-anchor bottom-right so it grows UPWARD from the tray (the bottom stays put).
-#[tauri::command]
-pub fn resize_settings(app: tauri::AppHandle, height: f64) {
-    if let Some(win) = app.get_webview_window("settings") {
-        let work = cursor_work_area(&app);
-        let max_h = ((work.3 - work.1) as f64 - 24.0).max(200.0);
-        let h = height.min(max_h).max(160.0);
-        let _ = win.set_size(LogicalSize::new(PANEL_W, h));
-        if let Ok(size) = win.outer_size() {
-            let (x, y) = anchor_top_left(work, (size.width, size.height), 12);
-            let _ = win.set_position(PhysicalPosition::new(x, y));
-        }
     }
 }
 

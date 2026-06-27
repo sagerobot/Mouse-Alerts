@@ -11,13 +11,15 @@
 }
 
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: var(--sp-font); }
-/* The window resizes to fit the panel. The panel is pinned to the BOTTOM of the window so that,
-   as the window animates taller (growing upward from the tray), the new content is revealed at
-   the top instead of the whole panel sliding. body clips the overflow during that reveal. */
-body { box-sizing: border-box; color: var(--sp-fg); position: relative; overflow: hidden; }
-#panel-root { position: absolute; left: 14px; right: 14px; bottom: 14px; }
+/* Fixed-size window (no resizing — a transparent WebView2 window flashes on every resize). The
+   panel fills the window; the head + command center are pinned and the drawers scroll inside. */
+body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
+#panel-root { height: 100%; }
 
-.sp-panel { position: relative; background: var(--sp-bg); border: 1px solid var(--sp-border); border-radius: var(--sp-radius); box-shadow: 0 14px 40px rgba(0,0,0,.55); }
+.sp-panel { position: relative; height: 100%; display: flex; flex-direction: column; background: var(--sp-bg); border: 1px solid var(--sp-border); border-radius: var(--sp-radius); box-shadow: 0 14px 40px rgba(0,0,0,.55); }
+.sp-head, .sp-cc { flex: none; }
+/* The drawers area scrolls when the expanded drawers overflow; min-height:0 lets a flex child shrink. */
+.sp-drawers { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; border-bottom-left-radius: var(--sp-radius); border-bottom-right-radius: var(--sp-radius); }
 .sp-tail { position: absolute; bottom: -8px; right: 34px; width: 18px; height: 18px; background: var(--sp-bg); border-right: 1px solid var(--sp-border); border-bottom: 1px solid var(--sp-border); transform: rotate(45deg); }
 .sp-head { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border-bottom: 1px solid var(--sp-border); }
 .sp-logo { width: 26px; height: 26px; border-radius: 8px; background: conic-gradient(from 0deg, #89b4fa, #cba6f7, #fab387, #89b4fa); }
@@ -36,8 +38,8 @@ body { box-sizing: border-box; color: var(--sp-fg); position: relative; overflow
 .sp-drawer-title { font-size: 13.5px; font-weight: 600; flex: 1; }
 .sp-chevron { color: var(--sp-fg-dim); transition: transform .15s; }
 
-/* drawer bodies collapse by default; .open reveals them */
-.sp-drawer-body { max-height: 0; overflow: hidden; }
+/* drawer bodies collapse by default; .open reveals them — animated smoothly (no window resize). */
+.sp-drawer-body { max-height: 0; overflow: hidden; transition: max-height .22s ease; }
 .sp-drawer.open .sp-drawer-body { max-height: 600px; padding: 2px 14px 10px; }
 .sp-drawer.open .sp-chevron { transform: rotate(90deg); }
 .sp-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; }

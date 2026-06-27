@@ -38,11 +38,8 @@ invoke<Settings>("get_settings").then(reflect).catch(() => {
   document.documentElement.dataset.theme = "default";
 });
 
-// Resize the window to fit the panel (so expanded drawers aren't clipped). A single coordinated
-// resize per toggle — animating the OS window per-frame stutters on a transparent WebView2.
-const measure = () => Math.ceil(panel.getBoundingClientRect().height) + 28; // 14px top + 14px bottom margin
-function fit() { invoke("resize_settings", { height: measure() }).catch(() => {}); }
-fit();
+// The window is fixed-size (resizing a transparent WebView2 window flashes); the drawers scroll
+// inside it and animate open via CSS — no window resize, so no flash.
 
 async function setSetting(key: string, value: unknown) {
   if (key === "launch_at_login") await invoke("set_launch_at_login", { on: value });
@@ -53,7 +50,13 @@ async function setSetting(key: string, value: unknown) {
 panel.addEventListener("click", async (e) => {
   const el = e.target as HTMLElement;
   const head = el.closest(".sp-drawer-head");
-  if (head) { head.parentElement!.classList.toggle("open"); fit(); return; }
+  if (head) {
+    const drawer = head.parentElement!;
+    const opened = drawer.classList.toggle("open");
+    // Scroll the opened drawer into view after the expand animation settles.
+    if (opened) setTimeout(() => drawer.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+    return;
+  }
 
   const toggle = el.closest<HTMLButtonElement>(".sp-toggle");
   if (toggle) {
