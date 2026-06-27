@@ -237,9 +237,11 @@ pub fn engage_alert(app: AppHandle) {
     if game {
         return;
     }
-    if pause {
-        foreground::send_media_play_pause();
-    }
+    // Exit fullscreen FIRST — it steals foreground to the watched window so its Esc lands.
+    // The pause MUST come after: a media key injected *before* this foreground change races
+    // it and gets dropped/misrouted (the box was still foreground when it was queued). Sending
+    // the pause last, against the now-stable foreground, makes it reliable — and by then the
+    // video is already windowed, so the media key pauses it cleanly either way.
     if exit_fs {
         let hwnd = {
             let st = app.state::<crate::settings_window::AppState>();
@@ -251,6 +253,9 @@ pub fn engage_alert(app: AppHandle) {
                 foreground::exit_fullscreen(h);
             }
         }
+    }
+    if pause {
+        foreground::send_media_play_pause();
     }
 }
 
