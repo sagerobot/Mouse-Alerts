@@ -3,8 +3,90 @@ import "./settings.css";
 import { buildPanel } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 
-invoke<string>("get_theme")
-  .then((t) => { document.documentElement.dataset.theme = t || "default"; })
-  .catch(() => { document.documentElement.dataset.theme = "default"; });
+type Settings = {
+  theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
+  soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
+};
 
-document.getElementById("panel-root")!.replaceChildren(buildPanel());
+const CAMEL: Record<string, keyof Settings> = {
+  theme: "theme", suppress_in_vscode: "suppressInVscode", reduce_motion: "reduceMotion",
+  text_scale: "textScale", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
+  launch_at_login: "launchAtLogin",
+};
+
+const panel = buildPanel();
+document.getElementById("panel-root")!.replaceChildren(panel);
+
+function reflect(s: Settings) {
+  document.documentElement.dataset.theme = s.theme || "default";
+  panel.querySelectorAll<HTMLButtonElement>(".sp-toggle").forEach((t) => {
+    const key = t.dataset.setting!;
+    t.setAttribute("aria-checked", String(!!s[CAMEL[key]]));
+  });
+  const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="text_scale"]');
+  if (slider) slider.value = String(s.textScale ?? 1);
+  panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
+    sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
+  });
+  const mute = panel.querySelector<HTMLElement>('.sp-tile[data-action="mute"]');
+  if (mute) mute.dataset.on = String(s.soundEnabled);
+  const master = panel.querySelector<HTMLElement>(".sp-master");
+  if (master) master.dataset.paused = String(s.paused);
+}
+
+invoke<Settings>("get_settings").then(reflect).catch(() => {
+  document.documentElement.dataset.theme = "default";
+});
+
+async function setSetting(key: string, value: unknown) {
+  if (key === "launch_at_login") await invoke("set_launch_at_login", { on: value });
+  else await invoke("set_setting", { key, value });
+}
+
+// One delegated click handler for the whole panel.
+panel.addEventListener("click", async (e) => {
+  const el = e.target as HTMLElement;
+  const head = el.closest(".sp-drawer-head");
+  if (head) { head.parentElement!.classList.toggle("open"); return; }
+
+  const toggle = el.closest<HTMLButtonElement>(".sp-toggle");
+  if (toggle) {
+    const on = toggle.getAttribute("aria-checked") !== "true";
+    toggle.setAttribute("aria-checked", String(on));
+    await setSetting(toggle.dataset.setting!, on);
+    return;
+  }
+
+  const swatch = el.closest<HTMLButtonElement>(".sp-swatch");
+  if (swatch) {
+    panel.querySelectorAll(".sp-swatch").forEach((s) => s.setAttribute("aria-pressed", "false"));
+    swatch.setAttribute("aria-pressed", "true");
+    const theme = swatch.dataset.value!;
+    document.documentElement.dataset.theme = theme; // re-skin the panel live
+    await setSetting("theme", theme);
+    return;
+  }
+
+  const action = el.closest<HTMLElement>("[data-action]")?.dataset.action;
+  if (action === "pause") {
+    const master = panel.querySelector<HTMLElement>(".sp-master")!;
+    const paused = master.dataset.paused !== "true";
+    master.dataset.paused = String(paused);
+    await invoke("set_paused", { paused });
+  } else if (action === "test") { await invoke("trigger_test"); }
+  else if (action === "quit") { await invoke("quit_app"); }
+  else if (action === "mute") {
+    const tile = el.closest<HTMLElement>('.sp-tile[data-action="mute"]')!;
+    const on = tile.dataset.on !== "true"; // toggling sound_enabled
+    tile.dataset.on = String(on);
+    await setSetting("sound_enabled", on);
+    const t = panel.querySelector<HTMLButtonElement>('.sp-toggle[data-setting="sound_enabled"]');
+    if (t) t.setAttribute("aria-checked", String(on));
+  } else if (action === "open_config") { await invoke("open_config"); }
+});
+
+// Slider is an input event, not click.
+panel.addEventListener("input", async (e) => {
+  const slider = (e.target as HTMLElement).closest<HTMLInputElement>(".sp-slider");
+  if (slider) await setSetting("text_scale", Number(slider.value));
+});
