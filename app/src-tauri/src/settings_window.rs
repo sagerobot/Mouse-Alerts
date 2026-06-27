@@ -1,6 +1,28 @@
 //! Tray-anchored settings panel: positioning + show/hide/toggle.
 
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{Manager, PhysicalPosition};
+
+/// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
+/// clicking the tray while the panel is open first deactivates it (Windows fires
+/// `Focused(false)` → `hide()` on mouse-down), and only then does the tray `Click`/`Up`
+/// event arrive — without this guard, `toggle_settings` would see a hidden window and
+/// immediately reopen it, so the tray could never close the panel.
+static LAST_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
+const REOPEN_GUARD: Duration = Duration::from_millis(250);
+
+/// Record that the panel was just hidden (call from the focus-loss handler).
+pub fn mark_hidden() {
+    *LAST_HIDE.lock().unwrap() = Some(Instant::now());
+}
+
+fn hidden_recently() -> bool {
+    LAST_HIDE
+        .lock()
+        .unwrap()
+        .map_or(false, |t| t.elapsed() < REOPEN_GUARD)
+}
 
 /// The configured theme, stored at startup so the settings webview can read it.
 pub struct ThemeName(pub String);
@@ -61,8 +83,11 @@ pub fn show_settings(app: &tauri::AppHandle) {
 pub fn toggle_settings(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("settings") {
         if win.is_visible().unwrap_or(false) {
+            mark_hidden();
             let _ = win.hide();
-        } else {
+        } else if !hidden_recently() {
+            // Skip the reopen if a focus-loss hide just fired (the tray click that's
+            // closing the panel); a genuine open-from-closed has no recent hide.
             show_settings(app);
         }
     }
@@ -71,6 +96,13 @@ pub fn toggle_settings(app: &tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mark_hidden_makes_a_reopen_recent() {
+        // After a focus-loss hide, the tray-click reopen guard should consider it recent.
+        mark_hidden();
+        assert!(hidden_recently());
+    }
 
     #[test]
     fn anchors_bottom_right_with_margin() {

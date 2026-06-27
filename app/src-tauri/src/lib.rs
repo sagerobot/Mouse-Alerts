@@ -167,6 +167,9 @@ pub fn run() {
                 let s = settings.clone();
                 settings.on_window_event(move |event| {
                     if let tauri::WindowEvent::Focused(false) = event {
+                        // Record the hide so a tray click that's closing the panel doesn't
+                        // immediately reopen it (see toggle_settings).
+                        settings_window::mark_hidden();
                         let _ = s.hide();
                     }
                 });
