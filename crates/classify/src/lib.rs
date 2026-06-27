@@ -1,5 +1,39 @@
 use serde::Deserialize;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category { Git, Run, Edit, Read, Web, Ask, Wait, Tool }
+
+impl Category {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Category::Git => "git",
+            Category::Run => "run",
+            Category::Edit => "edit",
+            Category::Read => "read",
+            Category::Web => "web",
+            Category::Ask => "ask",
+            Category::Wait => "wait",
+            Category::Tool => "tool",
+        }
+    }
+}
+
+/// Map a tool (and, for Bash, its command text) to a display category.
+pub fn category(tool: &str, detail: &str) -> Category {
+    match tool {
+        "Bash" => {
+            let c = detail.trim_start().to_lowercase();
+            if c == "git" || c.starts_with("git ") { Category::Git } else { Category::Run }
+        }
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => Category::Edit,
+        "Read" | "Glob" | "Grep" => Category::Read,
+        "WebFetch" | "WebSearch" => Category::Web,
+        "AskUserQuestion" => Category::Ask,
+        "" => Category::Wait,
+        _ => Category::Tool,
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     #[serde(default = "default_destructive")]
@@ -199,5 +233,20 @@ mod tests {
         let cfg = Config::from_toml(toml).unwrap();
         assert_eq!(cfg.destructive_patterns, vec!["boom".to_string()]);
         assert!(cfg.git_patterns.is_empty());
+    }
+
+    #[test]
+    fn category_maps_tools_and_git() {
+        assert_eq!(category("Bash", "git push origin main").as_str(), "git");
+        assert_eq!(category("Bash", "  GIT status ").as_str(), "git");
+        assert_eq!(category("Bash", "npm test").as_str(), "run");
+        assert_eq!(category("Write", "/p/a.rs").as_str(), "edit");
+        assert_eq!(category("MultiEdit", "/p/a.rs").as_str(), "edit");
+        assert_eq!(category("Read", "/p/a.rs").as_str(), "read");
+        assert_eq!(category("Grep", "foo").as_str(), "read");
+        assert_eq!(category("WebFetch", "https://x.com").as_str(), "web");
+        assert_eq!(category("AskUserQuestion", "").as_str(), "ask");
+        assert_eq!(category("", "").as_str(), "wait");
+        assert_eq!(category("SomeMcpTool", "x").as_str(), "tool");
     }
 }
