@@ -39,3 +39,10 @@ describe("theme.css motion", () => {
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });
 });
+
+describe("theme.css glass theme", () => {
+  it("frosts the box and keeps a translucent background", () => {
+    expect(css).toMatch(/\[data-theme="glass"\]\s+\.ma-box[^{]*\{[^}]*backdrop-filter/);
+    expect(css).toMatch(/\[data-theme="glass"\][^{]*\{[^}]*--ma-bg:\s*rgba/);
+  });
+});

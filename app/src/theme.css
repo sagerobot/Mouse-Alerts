@@ -145,3 +145,22 @@ body { padding: 40px; box-sizing: border-box; }
   .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 16px color-mix(in srgb, var(--ma-danger) 70%, transparent), 0 6px 22px rgba(0,0,0,.45); }
   @keyframes ma-fade { from { opacity: 0; } to { opacity: 1; } }
 }
+
+/* ===================== THEME: Glass HUD ===================== */
+[data-theme="glass"] {
+  --ma-bg: rgba(30, 30, 46, .45);
+  --ma-radius: 16px;
+}
+[data-theme="glass"] .ma-box {
+  border-width: 1.5px;
+  border-color: color-mix(in srgb, var(--cat) 70%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+[data-theme="glass"] .ma-band {
+  background: color-mix(in srgb, var(--peacock) 26%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--peacock) 30%, transparent);
+}
+[data-theme="glass"] .ma-detail {
+  background: rgba(0, 0, 0, .25);
+}
