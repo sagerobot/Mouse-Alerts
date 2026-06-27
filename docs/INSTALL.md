@@ -45,13 +45,25 @@ Open `C:\Users\sager\.claude\settings.json` and add (or merge into) the `hooks` 
 ```json
 {
   "hooks": {
-    "PreToolUse": [
+    "PermissionRequest": [
       {
         "matcher": "Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
-            "command": "C:\\Users\\sager\\Git Repos\\Mouse Alerts\\target\\release\\mouse-alerts-hook.exe"
+            "command": "C:\\Users\\sager\\Git Repos\\Mouse-Alerts\\target\\release\\mouse-alerts-hook.exe",
+            "args": []
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:\\Users\\sager\\Git Repos\\Mouse-Alerts\\target\\release\\mouse-alerts-hook.exe",
+            "args": []
           }
         ]
       }
@@ -60,8 +72,32 @@ Open `C:\Users\sager\.claude\settings.json` and add (or merge into) the `hooks` 
 }
 ```
 
-The matcher covers every tool that can modify files, run shell commands, fetch the network,
-or prompt you directly. Adjust the path if you built to a different location.
+Two events drive the tool:
+
+- **`PermissionRequest`** — fires when Claude Code would otherwise show a permission prompt;
+  this is what pops the approve/deny box. The matcher covers every tool that can modify files,
+  run shell commands, fetch the network, or prompt you directly. Adjust the path if you built
+  to a different location.
+- **`Stop`** — fires when Claude finishes a turn; the hook uses it to show the *"Claude is
+  waiting for you"* nudge. `Stop` takes no matcher (it always fires), so it's registered with
+  a bare `hooks` array.
+
+> **Important — use `PermissionRequest`, not `PreToolUse`.** The hook emits
+> `PermissionRequest`-shaped decision JSON (`decision.behavior` = `allow`/`deny`). Registered
+> under `PreToolUse` the decision is ignored and **no box appears**. `PermissionRequest` only
+> fires when a tool would actually prompt you — tools already auto-allowed by your
+> `permissions` rules never reach the hook (and so never show a box), which is by design.
+
+> **Critical on Windows — keep `"args": []`.** Without it, Claude Code runs the command in
+> *shell form* through Git Bash (`git-bash.exe -c "<command>"`). Because the path contains a
+> space (`Git Repos`) and backslashes, Git Bash mangles it into `C:UserssagerGit: command not
+> found` and the hook exits 127 — Claude Code then shows a **hook error** (most visible on the
+> `Stop` hook, which fires every turn) and **no box ever appears**. Adding `"args": []` switches
+> to *exec form*, spawning the `.exe` directly with no shell, which handles the spaced path
+> correctly. (Equivalent alternative: wrap the whole path in escaped quotes inside `command`.)
+>
+> **Path note:** the example uses this repo's folder name. If you cloned to a path with a
+> space (e.g. `Git Repos\Mouse Alerts`) rather than a hyphen, match the actual location.
 
 **The daemon (tray app) must be running** for the approval box to appear. If the daemon is
 not reachable the hook fails safe: it exits with the `ask` decision so Claude Code shows its

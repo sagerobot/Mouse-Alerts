@@ -23,10 +23,11 @@ When you vibe-code with Claude Code on a second monitor and watch something on y
 
 ## How it works
 
-Mouse Alerts has two pieces and hooks into Claude Code's built-in `PreToolUse` hook:
+Mouse Alerts has two pieces and hooks into Claude Code's built-in `PermissionRequest` hook
+(plus `Stop` for the "Claude is waiting" nudge):
 
 ```
-Claude wants to run a tool (Bash, Write, Edit, ...)
+Claude needs approval for a tool (Bash, Write, Edit, ...)
    │
    ▼
 Claude Code runs  mouse-alerts-hook.exe   ← tiny, registered in settings.json

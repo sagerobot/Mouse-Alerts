@@ -57,15 +57,25 @@ Work through these in order:
    monitor and trigger again to see it. If you didn't set this, skip to the next item.
 
 3. **Hook not registered (or session too old).** The hook lives in
-   `C:\Users\<you>\.claude\settings.json` under `hooks.PreToolUse`. Hook changes only apply
-   to **new or resumed** sessions — a session that was already running when you added the hook
-   keeps its old config. Restart Claude Code (or `/resume`) and try again.
+   `C:\Users\<you>\.claude\settings.json` under `hooks.PermissionRequest` (the box) and
+   `hooks.Stop` (the "waiting" nudge). Hook changes only apply to **new or resumed** sessions —
+   a session that was already running when you added the hook keeps its old config. Restart
+   Claude Code (or `/resume`) and try again.
 
-4. **Tool isn't in the matcher.** The hook only fires for tools listed in the matcher
+   > Registered under `PreToolUse` instead of `PermissionRequest`? Then no box ever appears —
+   > the hook's `decision.behavior` output is only honored for `PermissionRequest`. This is the
+   > single most common setup mistake; check the event name first.
+
+4. **The tool was auto-allowed, so no prompt was needed.** `PermissionRequest` only fires when
+   Claude Code *would* show a permission prompt. If a tool is already allowed by your
+   `permissions` rules (allowlist), or you're in a bypass/accept-edits mode, the hook never
+   runs and no box appears — by design. To force a box, trigger a tool that isn't pre-approved.
+
+5. **Tool isn't in the matcher.** The hook only fires for tools listed in the matcher
    (`Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion`). A tool outside that list won't
    trigger a box. Add it to the matcher in `settings.json` if you want coverage.
 
-5. **Pipe is stale.** If `app.exe` shows in Task Manager but the pipe check above prints
+6. **Pipe is stale.** If `app.exe` shows in Task Manager but the pipe check above prints
    nothing, the process is wedged — quit it from the tray (or `Stop-Process -Name app`) and
    start it again.
 
