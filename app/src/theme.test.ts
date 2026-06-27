@@ -46,3 +46,10 @@ describe("theme.css glass theme", () => {
     expect(css).toMatch(/\[data-theme="glass"\][^{]*\{[^}]*--ma-bg:\s*rgba/);
   });
 });
+
+describe("theme.css brutalist theme", () => {
+  it("uses a solid color header bar and squared, uppercase styling", () => {
+    expect(css).toMatch(/\[data-theme="brutal"\]\s+\.ma-band[^{]*\{[^}]*background:\s*var\(--cat\)/);
+    expect(css).toMatch(/\[data-theme="brutal"\]\s+\.ma-glance[^{]*\{[^}]*text-transform:\s*uppercase/);
+  });
+});
