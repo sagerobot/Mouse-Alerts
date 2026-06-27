@@ -2,12 +2,15 @@ import { describe, it, expect } from "vitest";
 import { buildPanel } from "./settings-ui";
 
 describe("buildPanel", () => {
-  it("renders the command center actions", () => {
+  it("has a lean command center (alerts pause + sound) and test/quit actions", () => {
     const el = buildPanel();
     expect(el.querySelector('.sp-master[data-action="pause"]')).toBeTruthy();
-    for (const a of ["test", "mute", "quit"]) {
-      expect(el.querySelector(`.sp-tile[data-action="${a}"]`)).toBeTruthy();
-    }
+    expect(el.querySelector('.sp-cc .sp-toggle[data-setting="sound_enabled"]')).toBeTruthy();
+    // Test moved next to the theme picker; Quit moved to the footer.
+    expect(el.querySelector('.sp-action[data-action="test"]')).toBeTruthy();
+    expect(el.querySelector('.sp-foot [data-action="quit"]')).toBeTruthy();
+    // No standalone tiles anymore.
+    expect(el.querySelector(".sp-tile")).toBeNull();
   });
   it("renders every setting control with its data-setting key", () => {
     const el = buildPanel();

@@ -18,12 +18,12 @@ const DRAWERS: { name: string; body: string }[] = [
       `<div class="sp-swatches" data-setting="theme" data-type="swatches">` +
       THEMES.map((t) => `<button class="sp-swatch" data-value="${t}" title="${THEME_LABEL[t]}"><span class="sp-swatch-prev sp-prev-${t}"></span><span class="sp-swatch-name">${THEME_LABEL[t]}</span></button>`).join("") +
       `</div></div>` +
+      `<button class="sp-action" data-action="test">▶ Preview a test alert</button>` +
       row("Text size", `<input type="range" class="sp-slider" data-setting="text_scale" data-type="slider" min="0.9" max="1.4" step="0.05">`) +
       row("Reduce motion", toggle("reduce_motion")),
   },
   { name: "Attention", body:
-      row("Sound on alert", toggle("sound_enabled")) +
-      row("Only when I'm away", toggle("sound_only_when_away")),
+      row("Only play when I'm away", toggle("sound_only_when_away")),
   },
   { name: "General", body:
       row("Launch at login", toggle("launch_at_login")),
@@ -40,19 +40,18 @@ export function buildPanel(): HTMLElement {
   panel.innerHTML =
     `<div class="sp-tail"></div>` +
     `<div class="sp-head"><span class="sp-logo"></span><span class="sp-title">Mouse Alerts</span><span class="sp-status">Listening</span></div>` +
+    // Command center: just the two everyday controls — alerts on/off and sound on/off.
     `<div class="sp-cc">` +
       `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active</span><span class="sp-master-tog"></span></div>` +
-      `<div class="sp-tiles">` +
-        `<div class="sp-tile" data-action="test">Test</div>` +
-        `<div class="sp-tile" data-action="mute">Mute</div>` +
-        `<div class="sp-tile" data-action="quit">Quit</div>` +
-      `</div>` +
+      `<div class="sp-master sp-master-sound"><span class="sp-master-label">Sound</span>` +
+        `<button class="sp-toggle" role="switch" data-setting="sound_enabled" data-type="toggle"></button></div>` +
     `</div>` +
     `<div class="sp-drawers">` +
     DRAWERS.map((d) =>
       `<div class="sp-drawer"><div class="sp-drawer-head"><span class="sp-drawer-title">${d.name}</span><span class="sp-chevron">›</span></div>` +
       `<div class="sp-drawer-body">${d.body}</div></div>`
     ).join("") +
-    `</div>`;
+    `</div>` +
+    `<div class="sp-foot"><button class="sp-foot-btn" data-action="quit">Quit Mouse Alerts</button></div>`;
   return panel;
 }

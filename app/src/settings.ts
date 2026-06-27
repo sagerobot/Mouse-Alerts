@@ -28,9 +28,7 @@ function reflect(s: Settings) {
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
-  const mute = panel.querySelector<HTMLElement>('.sp-tile[data-action="mute"]');
-  if (mute) mute.dataset.on = String(s.soundEnabled);
-  const master = panel.querySelector<HTMLElement>(".sp-master");
+  const master = panel.querySelector<HTMLElement>('.sp-master[data-action="pause"]');
   if (master) master.dataset.paused = String(s.paused);
 }
 
@@ -62,11 +60,6 @@ panel.addEventListener("click", async (e) => {
   if (toggle) {
     const on = toggle.getAttribute("aria-checked") !== "true";
     toggle.setAttribute("aria-checked", String(on));
-    // Keep the command-center Mute tile in sync with the Attention "Sound on alert" toggle.
-    if (toggle.dataset.setting === "sound_enabled") {
-      const mute = panel.querySelector<HTMLElement>('.sp-tile[data-action="mute"]');
-      if (mute) mute.dataset.on = String(on);
-    }
     await setSetting(toggle.dataset.setting!, on);
     return;
   }
@@ -83,20 +76,14 @@ panel.addEventListener("click", async (e) => {
 
   const action = el.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === "pause") {
-    const master = panel.querySelector<HTMLElement>(".sp-master")!;
+    const master = panel.querySelector<HTMLElement>('.sp-master[data-action="pause"]');
+    if (!master) return;
     const paused = master.dataset.paused !== "true";
     master.dataset.paused = String(paused);
     await invoke("set_paused", { paused });
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
-  else if (action === "mute") {
-    const tile = el.closest<HTMLElement>('.sp-tile[data-action="mute"]')!;
-    const on = tile.dataset.on !== "true"; // toggling sound_enabled
-    tile.dataset.on = String(on);
-    await setSetting("sound_enabled", on);
-    const t = panel.querySelector<HTMLButtonElement>('.sp-toggle[data-setting="sound_enabled"]');
-    if (t) t.setAttribute("aria-checked", String(on));
-  } else if (action === "open_config") { await invoke("open_config"); }
+  else if (action === "open_config") { await invoke("open_config"); }
 });
 
 // Slider is an input event, not click.
