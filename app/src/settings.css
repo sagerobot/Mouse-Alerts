@@ -27,7 +27,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-drawers::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--sp-fg) 30%, transparent); background-clip: padding-box; }
 .sp-tail { position: absolute; bottom: -8px; right: 34px; width: 18px; height: 18px; background: var(--sp-bg); border-right: 1px solid var(--sp-border); border-bottom: 1px solid var(--sp-border); transform: rotate(45deg); }
 .sp-head { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border-bottom: 1px solid var(--sp-border); }
-.sp-logo { width: 26px; height: 26px; border-radius: 8px; background: conic-gradient(from 0deg, #89b4fa, #cba6f7, #fab387, #89b4fa); }
+.sp-logo { width: 28px; height: 28px; flex: none; background: url("./assets/logo.png") center/contain no-repeat; }
 .sp-title { font-size: 15px; font-weight: 700; flex: 1; }
 .sp-status { font-size: 11px; color: #a6e3a1; }
 .sp-cc { margin: 10px 13px; background: var(--sp-bg-2); border: 1px solid var(--sp-border); border-radius: calc(var(--sp-radius) - 3px); padding: 12px; }
