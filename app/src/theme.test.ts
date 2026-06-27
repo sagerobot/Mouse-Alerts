@@ -61,3 +61,11 @@ describe("theme.css terminal theme", () => {
     expect(css).toMatch(/\[data-theme="terminal"\]\s+\.ma-detail::before[^{]*\{[^}]*content:\s*"\$ "/);
   });
 });
+
+describe("theme.css panel theme", () => {
+  it("makes the box a grid and reveals the big icon in a colored left column", () => {
+    expect(css).toMatch(/\[data-theme="panel"\]\s+\.ma-box[^{]*\{[^}]*display:\s*grid/);
+    expect(css).toMatch(/\[data-theme="panel"\]\s+\.ma-bigicon[^{]*\{[^}]*display:\s*grid/);
+    expect(css).toMatch(/\[data-theme="panel"\]\s+\.ma-bigicon[^{]*\{[^}]*background:\s*var\(--cat\)/);
+  });
+});

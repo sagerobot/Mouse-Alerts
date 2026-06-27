@@ -215,3 +215,22 @@ body { padding: 40px; box-sizing: border-box; }
   border: 1px solid #2c5c30; background: transparent; color: #b9f5c0;
 }
 [data-theme="terminal"] .ma-btn-allow { background: var(--cat); color: #0b0e0b; border-color: var(--cat); }
+
+/* ===================== THEME: Big-icon panel ===================== */
+/* overflow:hidden clips the big icon to the rounded corners; the gradient-border danger
+   beacon paints inside the border box, so it is NOT clipped (and box-shadow glow renders
+   outside regardless), so the pulse and beacon still show. */
+[data-theme="panel"] .ma-box {
+  display: grid; grid-template-columns: 64px 1fr; align-items: stretch; overflow: hidden;
+}
+[data-theme="panel"] .ma-bigicon {
+  display: grid; place-items: center; grid-column: 1; grid-row: 1 / -1;
+  background: var(--cat); color: #11111b;
+}
+[data-theme="panel"] .ma-bigicon svg { width: 30px; height: 30px; }
+[data-theme="panel"] .ma-band,
+[data-theme="panel"] .ma-reasons,
+[data-theme="panel"] .ma-glance,
+[data-theme="panel"] .ma-detail,
+[data-theme="panel"] .ma-actions { grid-column: 2; }
+[data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--peacock) 30%, transparent); }
