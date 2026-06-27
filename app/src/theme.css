@@ -189,3 +189,29 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="brutal"] .ma-btn-allow { background: var(--cat); color: #111111; }
 [data-theme="brutal"] .ma-btn-deny,
 [data-theme="brutal"] .ma-btn-ask { background: #111111; color: #ffffff; }
+
+/* ===================== THEME: Terminal / CRT ===================== */
+[data-theme="terminal"] {
+  --ma-bg: #0b0e0b; --ma-fg: #b9f5c0; --ma-radius: 7px;
+  --ma-font: var(--ma-mono);
+  --ma-neutral-bg: transparent; --ma-neutral-fg: #b9f5c0;
+}
+[data-theme="terminal"] .ma-box { border-color: #1d3a1d; }
+[data-theme="terminal"] .ma-box::after {            /* scanline overlay */
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: repeating-linear-gradient(rgba(0,0,0,0) 0 2px, rgba(0,0,0,.22) 2px 3px);
+}
+[data-theme="terminal"] .ma-band {
+  background: #0d130d; border-bottom-color: #1d3a1d;
+}
+[data-theme="terminal"] .ma-band::before {          /* window traffic-light dots */
+  content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%;
+  background: #ff5f56; box-shadow: 15px 0 #ffbd2e, 30px 0 #27c93f; margin-right: 34px;
+}
+[data-theme="terminal"] .ma-project { color: #7fcf86; }
+[data-theme="terminal"] .ma-detail { background: rgba(0,0,0,.35); color: #9be9a6; }
+[data-theme="terminal"] .ma-detail::before { content: "$ "; color: var(--cat); }
+[data-theme="terminal"] .ma-btn {
+  border: 1px solid #2c5c30; background: transparent; color: #b9f5c0;
+}
+[data-theme="terminal"] .ma-btn-allow { background: var(--cat); color: #0b0e0b; border-color: var(--cat); }

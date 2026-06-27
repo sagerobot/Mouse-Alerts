@@ -53,3 +53,11 @@ describe("theme.css brutalist theme", () => {
     expect(css).toMatch(/\[data-theme="brutal"\]\s+\.ma-glance[^{]*\{[^}]*text-transform:\s*uppercase/);
   });
 });
+
+describe("theme.css terminal theme", () => {
+  it("adds scanlines and window dots and a prompt", () => {
+    expect(css).toMatch(/\[data-theme="terminal"\]\s+\.ma-box::after[^{]*\{[^}]*repeating-linear-gradient/);
+    expect(css).toMatch(/\[data-theme="terminal"\]\s+\.ma-band::before/);
+    expect(css).toMatch(/\[data-theme="terminal"\]\s+\.ma-detail::before[^{]*\{[^}]*content:\s*"\$ "/);
+  });
+});
