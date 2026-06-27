@@ -1,4 +1,4 @@
-use classify::Classification;
+use classify::{Classification, category};
 use protocol::{Decision, Request, RequestKind};
 use serde_json::json;
 use server::Presenter;
@@ -57,14 +57,18 @@ impl Presenter for TauriPresenter {
                 RequestKind::Approval => "approval",
                 RequestKind::Notification => "notification",
             };
+            let cat = category(&req.tool, &req.detail).as_str();
+            let peacock = crate::peacock::resolve(&req.project_dir);
             let payload = json!({
-                "kind":      kind,
-                "project":   req.project,
-                "tool":      req.tool,
-                "summary":   req.summary,
-                "detail":    req.detail,
-                "dangerous": class.dangerous,
-                "reasons":   class.reasons,
+                "kind":         kind,
+                "project":      req.project,
+                "tool":         req.tool,
+                "summary":      req.summary,
+                "detail":       req.detail,
+                "dangerous":    class.dangerous,
+                "reasons":      class.reasons,
+                "category":     cat,
+                "peacockColor": peacock,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window
