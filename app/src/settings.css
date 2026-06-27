@@ -11,7 +11,9 @@
 }
 
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--sp-font); }
-body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
+/* The window resizes to fit the panel; overflow-y:auto only scrolls in the rare case the
+   content is taller than the screen (the resize is capped to the work area). */
+body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); overflow-y: auto; overflow-x: hidden; }
 
 .sp-panel { position: relative; background: var(--sp-bg); border: 1px solid var(--sp-border); border-radius: var(--sp-radius); box-shadow: 0 14px 40px rgba(0,0,0,.55); }
 .sp-tail { position: absolute; bottom: -8px; right: 34px; width: 18px; height: 18px; background: var(--sp-bg); border-right: 1px solid var(--sp-border); border-bottom: 1px solid var(--sp-border); transform: rotate(45deg); }

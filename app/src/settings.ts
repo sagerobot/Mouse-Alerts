@@ -38,6 +38,15 @@ invoke<Settings>("get_settings").then(reflect).catch(() => {
   document.documentElement.dataset.theme = "default";
 });
 
+// Resize the window to fit the panel's current height (so expanded drawers aren't clipped).
+// `delay` lets the drawer max-height transition (~150ms) settle before we measure.
+async function fit(delay = 0): Promise<void> {
+  if (delay) await new Promise((r) => setTimeout(r, delay));
+  const h = Math.ceil(panel.getBoundingClientRect().height) + 36; // 28px body padding + ~8px tail
+  await invoke("resize_settings", { height: h }).catch(() => {});
+}
+fit(); // size to the collapsed panel on load
+
 async function setSetting(key: string, value: unknown) {
   if (key === "launch_at_login") await invoke("set_launch_at_login", { on: value });
   else await invoke("set_setting", { key, value });
@@ -47,7 +56,7 @@ async function setSetting(key: string, value: unknown) {
 panel.addEventListener("click", async (e) => {
   const el = e.target as HTMLElement;
   const head = el.closest(".sp-drawer-head");
-  if (head) { head.parentElement!.classList.toggle("open"); return; }
+  if (head) { head.parentElement!.classList.toggle("open"); fit(180); return; }
 
   const toggle = el.closest<HTMLButtonElement>(".sp-toggle");
   if (toggle) {
