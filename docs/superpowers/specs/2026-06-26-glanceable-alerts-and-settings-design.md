@@ -45,7 +45,7 @@ Top to bottom, by visual weight:
 Applied from WCAG 2.2 / Apple HIG / Material:
 
 - **Contrast:** body text ≥ 4.5:1; large text (≥24px or ≥18.66px bold) ≥ 3:1; buttons/borders ≥ 3:1. Target AAA (7:1) for the glance line where practical. (Current `#e6e6f0` on `#1e1e2e` ≈ 13:1.)
-- **Minimum sizes:** nothing below **14px**; glance line **~22–26px**; project name **~15–17px**; buttons **~16px** text, **≥44px** tall (Apple touch-target floor).
+- **Minimum sizes (primary/body text):** glance line **~22–26px**; project name **~15–17px**; buttons **~16px** text, **≥44px** tall (Apple touch-target floor). Caption/label elements — the category chip, the mono detail block, the danger reason chip — may be smaller (**11–13px**), consistent with the approved mockups and standard caption type scales; the global **text-scale** setting (Phase 2, via `--ma-text-scale`) multiplies all of them for low-vision use.
 - **Never color alone** (WCAG 1.4.1): every category carries **icon + color + label**; danger carries **icon + word + motion**, not just red.
 - **Hierarchy by size + weight**, not color.
 
