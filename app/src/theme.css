@@ -252,3 +252,8 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="panel"] .ma-detail,
 [data-theme="panel"] .ma-actions { grid-column: 2; }
 [data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--peacock) 30%, transparent); }
+
+/* Settings-driven reduce-motion (mirrors the prefers-reduced-motion media query). */
+[data-reduce-motion="1"] .ma-box,
+[data-reduce-motion="1"] .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; }
+[data-reduce-motion="1"] .ma-box.ma-danger::after { animation: none; }

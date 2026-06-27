@@ -37,11 +37,11 @@ impl Presenter for TauriPresenter {
         let app = self.app.clone();
         Box::pin(async move {
             // Read live settings up front (clone out, drop the lock before any await).
-            let (theme, suppress_in_vscode, paused) = {
+            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused) = {
                 let st = app.state::<crate::settings_window::AppState>();
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.suppress_in_vscode, paused)
+                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused)
             };
             if crate::settings_window::should_defer(paused) {
                 return Decision::Ask; // global mute: defer without showing
@@ -73,7 +73,9 @@ impl Presenter for TauriPresenter {
                 "reasons":      class.reasons,
                 "category":     cat,
                 "peacockColor": peacock,
-                "theme": theme,
+                "theme":        theme,
+                "textScale":    text_scale,
+                "reduceMotion": reduce_motion,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window

@@ -7,9 +7,17 @@ import { windowSizeForBox } from "./layout";
 
 const root = document.getElementById("app")!;
 
+function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: boolean }) {
+  const root = document.documentElement;
+  if (s.theme) root.dataset.theme = s.theme;
+  if (typeof s.textScale === "number") root.style.setProperty("--ma-text-scale", String(s.textScale));
+  if (s.reduceMotion) root.dataset.reduceMotion = "1"; else delete root.dataset.reduceMotion;
+}
+listen<{ theme?: string; textScale?: number; reduceMotion?: boolean }>("ma://settings", (e) => applySettings(e.payload));
+
 listen<Payload>("ma://show", async (e) => {
   const box = renderBox(e.payload, (d) => invoke("submit_decision", { decision: d }));
-  document.documentElement.dataset.theme = e.payload.theme || "default";
+  applySettings({ theme: e.payload.theme || "default", textScale: (e.payload as any).textScale, reduceMotion: (e.payload as any).reduceMotion });
   root.replaceChildren(box);
   // Size the window to the content, then show it. We measure synchronously:
   // getBoundingClientRect forces a layout reflow, which works even when the window has

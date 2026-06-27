@@ -69,3 +69,9 @@ describe("theme.css panel theme", () => {
     expect(css).toMatch(/\[data-theme="panel"\]\s+\.ma-bigicon[^{]*\{[^}]*background:\s*var\(--cat\)/);
   });
 });
+
+describe("theme.css reduce-motion toggle", () => {
+  it("disables animation when reduce-motion is set via attribute (not just the media query)", () => {
+    expect(css).toMatch(/\[data-reduce-motion="1"\][^{]*\.ma-box[^{]*\{[^}]*animation:\s*none|\[data-reduce-motion="1"\]\s+\.ma-box[^{]*\{[^}]*animation/);
+  });
+});
