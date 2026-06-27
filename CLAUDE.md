@@ -1,0 +1,142 @@
+# CLAUDE.md
+
+Operational reference for working on **Mouse Alerts** — a Windows 11 system-tray
+daemon (Tauri v2: Rust + WebView2 + TypeScript) that replaces Claude Code's
+terminal approval prompt with a box at the mouse cursor, even over fullscreen
+video. User-facing overview lives in `README.md`; this file is the build/deploy
+and behavior reference for an agent working in the repo.
+
+## Architecture
+
+Cargo workspace + a Tauri app. One alert is shown at a time (serialized on a
+semaphore); the daemon never auto-decides — on any failure it falls back to the
+terminal prompt.
+
+- `crates/protocol` — wire types + named-pipe framing. Pipe `\\.\pipe\mouse-alerts`;
+  each frame is a 4-byte little-endian length + JSON. One request → one response
+  per connection.
+- `crates/classify` — risk classifier **and** the `Config` settings struct
+  (serialized to `config.toml`).
+- `crates/foreground` — Win32 helpers: foreground window + handle, fullscreen
+  detection (`rect_is_fullscreen`/`is_fullscreen`), input synthesis
+  (`send_media_play_pause`, `exit_fullscreen` = SetForegroundWindow + Esc), and
+  the "matching VS Code window?" suppression logic. Pure predicates are always
+  compiled & unit-tested; the Win32 glue is `#[cfg(windows)]`.
+- `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain).
+- `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code runs; reads the
+  hook JSON on stdin and sends a `Request` over the pipe.
+- `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
+  `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
+- `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
+  (the panel), tested with Vitest.
+
+Flow: Claude Code hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` →
+box at cursor → user clicks → decision back through the pipe → hook → Claude Code.
+
+## Build / deploy — IMPORTANT
+
+The daily daemon runs from the **optimized release** binary
+`target/release/app.exe`, autostarted at login (HKCU `...\Run` value
+"Mouse Alerts"). It runs from the repo's `target/release`, so the repo must stay
+put (a `cargo clean` or moving the folder breaks autostart — rebuild/relaunch to
+re-register).
+
+**Rebuild the daemon with the Tauri CLI, never plain `cargo`:**
+
+```sh
+cd app && npx tauri build --no-bundle      # or: npm run tauri build -- --no-bundle
+```
+
+- **Do NOT use `cargo build --release`** for the app. It produces a *dev-mode*
+  binary that loads the frontend from the Vite dev server (`localhost:1420`)
+  instead of the embedded assets, so the panel/box show a blank
+  *"Hmmm… can't reach this page / localhost refused to connect"* page. Only the
+  Tauri CLI embeds the prod assets. (Tell-tale: the CLI recompiles the `app`
+  crate even right after a `cargo build --release`, because it sets a different
+  build cfg.)
+- **Stop the running daemon before building** — it locks `target/release/app.exe`
+  (otherwise the link step fails with `Access is denied (os error 5)`):
+  `Get-Process app | Stop-Process -Force` (PowerShell).
+- **Relaunch:** `Start-Process "target\release\app.exe"` — on startup it
+  re-registers autostart to its own path and claims the named pipe.
+- The **hook** binary is a normal (non-Tauri) crate, so plain cargo is fine:
+  `cargo build --release -p hook` → `target/release/mouse-alerts-hook.exe`.
+
+## Tests
+
+```sh
+cargo test                       # all Rust crates (from repo root)
+cd app && npx vitest run         # frontend (or: npm test)
+cd app && npx tsc --noEmit       # typecheck
+```
+
+Win32 input synthesis and the real pause / exit-fullscreen behavior cannot be
+unit-tested — verify by running the app (see "Testing alerts manually").
+
+## Claude Code hook integration
+
+Configured in the **user's global** `~/.claude/settings.json` (per-machine, NOT in
+this repo), under `hooks`:
+
+- `PermissionRequest`, matcher
+  `"Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion"` →
+  `mouse-alerts-hook.exe`. The matcher lists which tools fire an alert; add a tool
+  name to cover it. (`PowerShell` was added 2026-06 — this Claude Code harness
+  exposes a separate `PowerShell` tool distinct from `Bash`, so PowerShell
+  commands need it explicitly or they never reach the daemon.)
+- `Stop` → `mouse-alerts-hook.exe` (the "Claude is waiting" nudge — fires at the
+  end of every turn).
+
+Hook config changes apply to **new/resumed** Claude Code sessions only.
+
+## Alert kinds & the pause / exit-fullscreen feature
+
+Three `RequestKind`s: **Approval** (Approve/Deny in the box), **Question**
+(`AskUserQuestion`), **Notification** (the Stop-hook "Claude is waiting").
+
+Settings live in `classify::Config` → persisted to
+`%APPDATA%\mouse-alerts\config.toml`, edited in the tray panel.
+
+Pause / exit-fullscreen (tray panel → **Media** drawer):
+
+- `pause_on_alert` (default `true`), `exit_fullscreen_on_alert` (default `false`),
+  `game_mode` (default `false`; a master switch that suppresses the other two and
+  greys them out).
+- Fires **only on the user's OK click** of a **Notification or Question** alert
+  (the qualifying kinds) — never on Approval, the × close, or auto-dismiss. So
+  intentionally ignoring an alert stays silent (and the OK click also grants the
+  `SetForegroundWindow` privilege the Esc needs).
+- The watched foreground window handle is captured in `present()` when the box
+  appears (before the box steals focus) and stored in `AppState.engage_hwnd`. On
+  OK, `engage_alert` runs: exit-fullscreen = `SetForegroundWindow(target)` +
+  `SendInput(Esc)`, only if the window is still fullscreen; pause =
+  `SendInput(VK_MEDIA_PLAY_PAUSE)` (system-wide).
+- **Ordering matters — `engage_alert` runs exit-fullscreen FIRST, pause LAST.**
+  The media key is injected while the alert box is foreground; if pause ran first
+  and exit-fullscreen then stole foreground, the foreground change raced and
+  dropped the queued media key (fullscreen videos exited but kept playing).
+  Exit-first / pause-last keeps the pause reliable (the video is windowed and the
+  foreground is stable by the time pause is sent).
+
+Config-key casing: snake_case in `config.toml` / `set_setting`; camelCase in
+`get_settings` JSON / the frontend.
+
+## Testing alerts manually
+
+Real alerts need a hook event. To fire one on demand, inject a framed `Request`
+into the pipe with the committed helper:
+
+```sh
+powershell -File scripts/trigger-alert.ps1 -Kind notification -Delay 7
+# -Kind notification|question|approval ; -Delay = seconds before sending,
+#   so you can focus a fullscreen video before the box pops.
+```
+
+Frame = 4-byte LE length + JSON `{kind, project, project_dir, tool, summary,
+detail}`; the daemon replies `{decision}` once you click (allow/deny/ask).
+
+## Conventions
+
+- Windows-only. The default shell is **PowerShell 5.1** — keep `.ps1` files
+  ASCII-only (non-ASCII like em-dashes break the 5.1 parser).
+- Branch for changes; commit/push only when asked.

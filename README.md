@@ -16,6 +16,7 @@ When you vibe-code with Claude Code on a second monitor and watch something on y
 - **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
 - **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're focused on that project's own VS Code window.)
 - **Queues, never collides.** If two projects need approval at once, the boxes show one at a time.
+- **Pauses your video when you come back.** When Claude finishes a turn or asks a question and you click **OK** on the box, it can pause whatever's playing and drop it out of fullscreen — so you land back at the terminal without fumbling. The exit-fullscreen part is off by default, and a one-switch **Game Mode** disables both while you game. Ignoring an alert leaves your video untouched, and tool approvals never pause it.
 - **Never auto-approves.** The tool itself makes no decisions. If anything goes wrong (daemon down, etc.) it safely falls back to the normal terminal prompt — you're never stuck and never silently approved.
 - **Autostarts at login.** Runs quietly in your system tray.
 
@@ -61,6 +62,8 @@ See **[docs/INSTALL.md](docs/INSTALL.md)** for full steps. In short:
 2. Register the hook in `C:\Users\<you>\.claude\settings.json` (see INSTALL.md for the exact block).
 3. The daemon autostarts at login; or run it now from `target\release\app.exe`, or install via `target\release\bundle\`.
 
+> **Rebuilding the daemon later:** always use the Tauri CLI — `cd app && npx tauri build --no-bundle` — and **stop the running daemon first** (it locks `target\release\app.exe`). Plain `cargo build --release` produces a broken *dev-mode* binary whose UI can't load (a blank "can't reach localhost" page). See [CLAUDE.md](CLAUDE.md) for the full build/deploy notes.
+
 Hook changes take effect in **new and resumed** Claude Code sessions (a session already running before you added the hook keeps its old config until you restart it).
 
 ---
@@ -103,6 +106,15 @@ Matching is case-insensitive substring search. Example:
 git_patterns = ["push --force", "push -f", "reset --hard", "filter-branch"]
 # other categories keep their defaults
 ```
+
+### Settings panel
+
+Appearance and behavior are edited live from the **tray panel** (left-click the tray icon); changes persist to the same `config.toml`:
+
+- **Appearance** — theme, text size, reduce motion.
+- **Attention** — alert sound on/off, and only-when-away.
+- **Media** — *Pause media on alert* (default on), *Exit fullscreen on alert* (default off), and *Game mode* (suppresses both while you game). These fire only when you click **OK** on a *waiting* or *question* alert — tool approvals are unaffected.
+- **General** — launch at login, and a shortcut to the advanced config file.
 
 ---
 
