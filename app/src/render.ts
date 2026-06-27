@@ -125,11 +125,14 @@ export function renderBox(
   if (p.kind === "notification" || p.kind === "question") {
     const ok = button("ask", "OK");
     ok.addEventListener("click", async () => {
+      // Engage (pause / exit-fullscreen) is best-effort: if it rejects, swallow it so the
+      // deferral below always runs. The user's decision must never hang on a side-effect.
       try {
         await onEngage?.();
-      } finally {
-        onDecision("ask");
+      } catch {
+        /* best-effort: ignore engage failures */
       }
+      onDecision("ask");
     });
     box.appendChild(actions([ok]));
     return box;
