@@ -53,6 +53,16 @@ impl Presenter for TauriPresenter {
             let sem = app.state::<Pending>().sem.clone();
             let _permit = sem.acquire_owned().await.expect("semaphore closed");
 
+            // Capture the window the user is on (e.g. a fullscreen video) *before* our box can
+            // steal focus, for a later Esc on engage. Only for qualifying kinds (the ones with an
+            // OK button that can engage); clear it otherwise so a stale handle isn't reused.
+            {
+                let st = app.state::<crate::settings_window::AppState>();
+                let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
+                *st.engage_hwnd.lock().unwrap() =
+                    if qualifying { foreground::foreground_window_handle() } else { None };
+            }
+
             let (tx, rx) = oneshot::channel();
             *app.state::<Pending>().slot.lock().unwrap() = Some(tx);
 
@@ -206,6 +216,37 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
         }
         let _ = win.show();
         let _ = win.set_always_on_top(true);
+    }
+}
+
+/// Called by the frontend when the user clicks OK on a qualifying (waiting/question) alert —
+/// the affirmative "I'm dealing with it now" action. Pauses media and/or exits fullscreen per
+/// the live settings. A no-op when `game_mode` is on. Ignoring the box (× / auto-dismiss) does
+/// not call this, so it never fires for ignored alerts.
+#[tauri::command]
+pub fn engage_alert(app: AppHandle) {
+    let (pause, exit_fs, game) = {
+        let st = app.state::<crate::settings_window::AppState>();
+        let cfg = st.config.lock().unwrap();
+        (cfg.pause_on_alert, cfg.exit_fullscreen_on_alert, cfg.game_mode)
+    };
+    if game {
+        return;
+    }
+    if pause {
+        foreground::send_media_play_pause();
+    }
+    if exit_fs {
+        let hwnd = {
+            let st = app.state::<crate::settings_window::AppState>();
+            let x = *st.engage_hwnd.lock().unwrap();
+            x
+        };
+        if let Some(h) = hwnd {
+            if foreground::is_fullscreen(h) {
+                foreground::exit_fullscreen(h);
+            }
+        }
     }
 }
 

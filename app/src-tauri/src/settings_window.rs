@@ -34,6 +34,9 @@ pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
     pub sessions: Mutex<std::collections::HashMap<String, Instant>>,
+    /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
+    /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
+    pub engage_hwnd: Mutex<Option<isize>>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.
@@ -158,6 +161,9 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "text_scale"          => { if let Some(n) = value.as_f64()  { cfg.text_scale = n; } }
         "sound_enabled"       => { if let Some(b) = value.as_bool() { cfg.sound_enabled = b; } }
         "sound_only_when_away"=> { if let Some(b) = value.as_bool() { cfg.sound_only_when_away = b; } }
+        "pause_on_alert"          => { if let Some(b) = value.as_bool() { cfg.pause_on_alert = b; } }
+        "exit_fullscreen_on_alert"=> { if let Some(b) = value.as_bool() { cfg.exit_fullscreen_on_alert = b; } }
+        "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         // "launch_at_login" is intentionally NOT handled here: it must go through
         // set_launch_at_login, which also toggles the OS autostart. Routing it through the
         // generic set_setting would persist the flag while leaving autostart out of sync.
@@ -188,6 +194,9 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "soundEnabled": cfg.sound_enabled,
         "soundOnlyWhenAway": cfg.sound_only_when_away,
         "launchAtLogin": cfg.launch_at_login,
+        "pauseOnAlert": cfg.pause_on_alert,
+        "exitFullscreenOnAlert": cfg.exit_fullscreen_on_alert,
+        "gameMode": cfg.game_mode,
         "paused": state.paused.load(Ordering::Relaxed),
     })
 }
@@ -254,6 +263,17 @@ mod tests {
         assert!(should_play_sound(true, false, true));     // enabled, not away-gated
         assert!(!should_play_sound(true, true, true));     // away-only, but at terminal
         assert!(should_play_sound(true, true, false));     // away-only, and away
+    }
+
+    #[test]
+    fn apply_setting_updates_media_action_keys() {
+        let mut c = classify::Config::default();
+        assert!(apply_setting(&mut c, "pause_on_alert", &serde_json::json!(false)));
+        assert_eq!(c.pause_on_alert, false);
+        assert!(apply_setting(&mut c, "exit_fullscreen_on_alert", &serde_json::json!(true)));
+        assert_eq!(c.exit_fullscreen_on_alert, true);
+        assert!(apply_setting(&mut c, "game_mode", &serde_json::json!(true)));
+        assert_eq!(c.game_mode, true);
     }
 
     #[test]
