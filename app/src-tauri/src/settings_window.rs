@@ -1,9 +1,10 @@
 //! Tray-anchored settings panel: positioning + show/hide/toggle.
 
 use std::sync::Mutex;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tauri::{Manager, PhysicalPosition};
+use serde_json::{json, Value};
+use tauri::{Emitter, Manager, PhysicalPosition};
 
 /// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
 /// clicking the tray while the panel is open first deactivates it (Windows fires
@@ -101,9 +102,114 @@ pub fn toggle_settings(app: &tauri::AppHandle) {
     }
 }
 
+/// Apply one key/value to the config; returns false for unknown keys.
+pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bool {
+    match key {
+        "theme"               => { if let Some(s) = value.as_str()  { cfg.theme = s.to_string(); } }
+        "suppress_in_vscode"  => { if let Some(b) = value.as_bool() { cfg.suppress_in_vscode = b; } }
+        "reduce_motion"       => { if let Some(b) = value.as_bool() { cfg.reduce_motion = b; } }
+        "text_scale"          => { if let Some(n) = value.as_f64()  { cfg.text_scale = n; } }
+        "sound_enabled"       => { if let Some(b) = value.as_bool() { cfg.sound_enabled = b; } }
+        "sound_only_when_away"=> { if let Some(b) = value.as_bool() { cfg.sound_only_when_away = b; } }
+        "launch_at_login"     => { if let Some(b) = value.as_bool() { cfg.launch_at_login = b; } }
+        _ => return false,
+    }
+    true
+}
+
+/// Persist the current config to %APPDATA%\mouse-alerts\config.toml (best-effort).
+fn persist(cfg: &classify::Config) {
+    if let Some(dir) = dirs::config_dir() {
+        let dir = dir.join("mouse-alerts");
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(s) = cfg.to_toml() {
+            let _ = std::fs::write(dir.join("config.toml"), s);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_settings(state: tauri::State<AppState>) -> Value {
+    let cfg = state.config.lock().unwrap();
+    json!({
+        "theme": cfg.theme,
+        "suppressInVscode": cfg.suppress_in_vscode,
+        "reduceMotion": cfg.reduce_motion,
+        "textScale": cfg.text_scale,
+        "soundEnabled": cfg.sound_enabled,
+        "soundOnlyWhenAway": cfg.sound_only_when_away,
+        "launchAtLogin": cfg.launch_at_login,
+        "paused": state.paused.load(Ordering::Relaxed),
+    })
+}
+
+#[tauri::command]
+pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: String, value: Value) {
+    let (theme, text_scale, reduce_motion) = {
+        let mut cfg = state.config.lock().unwrap();
+        if !apply_setting(&mut cfg, &key, &value) { return; }
+        persist(&cfg);
+        (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion)
+    };
+    // Live-apply to the alert window.
+    if let Some(box_win) = app.get_webview_window("box") {
+        let _ = box_win.emit("ma://settings", json!({
+            "theme": theme, "textScale": text_scale, "reduceMotion": reduce_motion,
+        }));
+    }
+}
+
+#[tauri::command]
+pub fn set_paused(state: tauri::State<AppState>, paused: bool) {
+    state.paused.store(paused, Ordering::Relaxed);
+}
+
+#[tauri::command]
+pub fn set_launch_at_login(app: tauri::AppHandle, state: tauri::State<AppState>, on: bool) {
+    use tauri_plugin_autostart::ManagerExt;
+    if on { let _ = app.autolaunch().enable(); } else { let _ = app.autolaunch().disable(); }
+    let mut cfg = state.config.lock().unwrap();
+    cfg.launch_at_login = on;
+    persist(&cfg);
+}
+
+#[tauri::command]
+pub fn open_config() {
+    if let Some(dir) = dirs::config_dir() {
+        let path = dir.join("mouse-alerts").join("config.toml");
+        let _ = std::fs::create_dir_all(path.parent().unwrap());
+        if !path.exists() {
+            let _ = std::fs::write(&path, classify::Config::default().to_toml().unwrap_or_default());
+        }
+        let _ = open::that(path);
+    }
+}
+
+#[tauri::command]
+pub fn trigger_test(app: tauri::AppHandle) {
+    crate::show_test_box(&app);
+}
+
+#[tauri::command]
+pub fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_setting_updates_known_keys() {
+        let mut c = classify::Config::default();
+        assert!(apply_setting(&mut c, "theme", &serde_json::json!("terminal")));
+        assert_eq!(c.theme, "terminal");
+        assert!(apply_setting(&mut c, "text_scale", &serde_json::json!(1.25)));
+        assert_eq!(c.text_scale, 1.25);
+        assert!(apply_setting(&mut c, "reduce_motion", &serde_json::json!(true)));
+        assert!(c.reduce_motion);
+        assert!(!apply_setting(&mut c, "bogus_key", &serde_json::json!(1)));
+    }
 
     #[test]
     fn paused_defers() {

@@ -75,7 +75,7 @@ pub fn position_box_at_cursor(
 /// real alert (the frontend sizes it and calls `box_ready`, which drops it at the cursor).
 /// Cycles through one sample per click so every variant — git, danger, edit, question,
 /// notification — can be previewed. (Previously this just showed an empty box window.)
-fn show_test_box(app: &tauri::AppHandle) {
+pub(crate) fn show_test_box(app: &tauri::AppHandle) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static IDX: AtomicUsize = AtomicUsize::new(0);
     let samples = [
@@ -123,7 +123,19 @@ pub fn run() {
             None::<Vec<&str>>,
         ))
         .manage(Pending::default())
-        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready, presenter::warm_done, settings_window::get_theme])
+        .invoke_handler(tauri::generate_handler![
+            presenter::submit_decision,
+            presenter::box_ready,
+            presenter::warm_done,
+            settings_window::get_theme,
+            settings_window::get_settings,
+            settings_window::set_setting,
+            settings_window::set_paused,
+            settings_window::set_launch_at_login,
+            settings_window::open_config,
+            settings_window::trigger_test,
+            settings_window::quit_app,
+        ])
         .setup(|app| {
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;
