@@ -53,6 +53,11 @@ panel.addEventListener("click", async (e) => {
   if (toggle) {
     const on = toggle.getAttribute("aria-checked") !== "true";
     toggle.setAttribute("aria-checked", String(on));
+    // Keep the command-center Mute tile in sync with the Attention "Sound on alert" toggle.
+    if (toggle.dataset.setting === "sound_enabled") {
+      const mute = panel.querySelector<HTMLElement>('.sp-tile[data-action="mute"]');
+      if (mute) mute.dataset.on = String(on);
+    }
     await setSetting(toggle.dataset.setting!, on);
     return;
   }
