@@ -2,10 +2,11 @@ import { describe, it, expect } from "vitest";
 import { buildPanel } from "./settings-ui";
 
 describe("buildPanel", () => {
-  it("has a lean command center (alerts pause + sound) and test/quit actions", () => {
+  it("has a lean command center (alerts pause + sound + vscode) and test/quit actions", () => {
     const el = buildPanel();
     expect(el.querySelector('.sp-master[data-action="pause"]')).toBeTruthy();
     expect(el.querySelector('.sp-cc .sp-toggle[data-setting="sound_enabled"]')).toBeTruthy();
+    expect(el.querySelector('.sp-cc .sp-toggle[data-setting="suppress_in_vscode"]')).toBeTruthy();
     // Test moved next to the theme picker; Quit moved to the footer.
     expect(el.querySelector('.sp-action[data-action="test"]')).toBeTruthy();
     expect(el.querySelector('.sp-foot [data-action="quit"]')).toBeTruthy();

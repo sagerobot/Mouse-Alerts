@@ -33,7 +33,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-cc { margin: 10px 13px; background: var(--sp-bg-2); border: 1px solid var(--sp-border); border-radius: calc(var(--sp-radius) - 3px); padding: 12px; }
 .sp-master { display: flex; align-items: center; cursor: pointer; }
 .sp-master + .sp-master { margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--sp-border); }
-.sp-master-sound { cursor: default; }
+.sp-master-toggle { cursor: default; }
 .sp-master-label { font-size: 15px; font-weight: 700; flex: 1; }
 .sp-master-tog { width: 42px; height: 24px; border-radius: 14px; background: #a6e3a1; position: relative; }
 .sp-master-tog::after { content: ""; position: absolute; top: 3px; left: 21px; width: 18px; height: 18px; border-radius: 50%; background: #10241a; }

@@ -26,10 +26,7 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Only play when I'm away", toggle("sound_only_when_away")),
   },
   { name: "General", body:
-      row("Launch at login", toggle("launch_at_login")),
-  },
-  { name: "Safety & scope", body:
-      row("Hide while in VS Code", toggle("suppress_in_vscode")) +
+      row("Launch at login", toggle("launch_at_login")) +
       row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`),
   },
 ];
@@ -40,11 +37,13 @@ export function buildPanel(): HTMLElement {
   panel.innerHTML =
     `<div class="sp-tail"></div>` +
     `<div class="sp-head"><span class="sp-logo"></span><span class="sp-title">Mouse Alerts</span><span class="sp-status">Listening</span></div>` +
-    // Command center: just the two everyday controls — alerts on/off and sound on/off.
+    // Command center: the everyday controls — alerts on/off, sound, and hide-in-VS-Code.
     `<div class="sp-cc">` +
       `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active</span><span class="sp-master-tog"></span></div>` +
-      `<div class="sp-master sp-master-sound"><span class="sp-master-label">Sound</span>` +
+      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Sound</span>` +
         `<button class="sp-toggle" role="switch" data-setting="sound_enabled" data-type="toggle"></button></div>` +
+      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Hide in VS Code</span>` +
+        `<button class="sp-toggle" role="switch" data-setting="suppress_in_vscode" data-type="toggle"></button></div>` +
     `</div>` +
     `<div class="sp-drawers">` +
     DRAWERS.map((d) =>
