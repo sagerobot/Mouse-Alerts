@@ -127,4 +127,7 @@ describe("helpers", () => {
     expect(categoryMeta("git")).toEqual({ label: "Git", icon: "git" });
     expect(categoryMeta("run")).toEqual({ label: "Run", icon: "run" });
   });
+  it("categoryMeta maps unknown categories to tool", () => {
+    expect(categoryMeta("totally-unknown")).toEqual({ label: "Tool", icon: "tool" });
+  });
 });

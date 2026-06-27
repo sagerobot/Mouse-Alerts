@@ -60,9 +60,10 @@ function svgIcon(key: string): string {
 
 export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") => void): HTMLElement {
   const cat = p.category || (p.kind === "notification" ? "wait" : p.kind === "question" ? "ask" : "run");
+  const meta = categoryMeta(cat); // normalise before setting data-attribute
   const box = document.createElement("div");
   box.className = "ma-box" + (p.dangerous ? " ma-danger" : "");
-  box.dataset.category = cat;
+  box.dataset.category = meta.icon; // always a known key; unknown cats map to "tool"
   if (p.peacockColor) box.style.setProperty("--peacock", p.peacockColor);
 
   // Close (safety hatch) — defers to terminal.
@@ -73,7 +74,6 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   box.appendChild(close);
 
   // Header band: project + category chip.
-  const meta = categoryMeta(cat);
   const band = document.createElement("div");
   band.className = "ma-band";
   const project = document.createElement("div");

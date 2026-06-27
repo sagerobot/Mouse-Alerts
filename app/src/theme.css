@@ -7,6 +7,7 @@
   --ma-border-w: 2.5px;
   --ma-text-scale: 1;            /* settings window will drive this later */
   --peacock: #585b70;           /* default band tint; overridden inline per project */
+  --cat: #9399b2;               /* neutral fallback; overridden by [data-category] blocks */
 }
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
