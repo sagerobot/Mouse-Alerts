@@ -30,7 +30,8 @@ describe("theme.css motion", () => {
     expect(css).toMatch(/conic-gradient/);
   });
   it("pulses non-danger and runs a danger beacon", () => {
-    expect(css).toMatch(/@keyframes\s+ma-pulse/);
+    expect(css).toMatch(/@keyframes\s+ma-pulse[^-]/);
+    expect(css).toMatch(/@keyframes\s+ma-pulse-danger/);
     expect(css).toMatch(/@keyframes\s+ma-rotate/);
     expect(css).toMatch(/\.ma-danger/);
   });

@@ -27,7 +27,7 @@ body { padding: 16px; box-sizing: border-box; }
 .ma-box {
   position: relative; background: var(--ma-bg); color: var(--ma-fg);
   border: var(--ma-border-w) solid var(--cat); border-radius: var(--ma-radius);
-  box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none; overflow: hidden;
+  box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
   transform-origin: center;
   animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s ease-in-out infinite;
 }
@@ -47,6 +47,7 @@ body { padding: 16px; box-sizing: border-box; }
   display: flex; align-items: center; gap: 9px; padding: 10px 13px;
   background: color-mix(in srgb, var(--peacock) 18%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--peacock) 35%, transparent);
+  border-radius: calc(var(--ma-radius) - var(--ma-border-w)) calc(var(--ma-radius) - var(--ma-border-w)) 0 0;
 }
 .ma-project {
   font-size: calc(16px * var(--ma-text-scale)); font-weight: 700;
