@@ -42,79 +42,77 @@ export function categoryMeta(cat: string): { label: string; icon: string } {
   return { label: CATEGORY_LABELS[key], icon: key };
 }
 
+const ICONS: Record<string, string> = {
+  git: '<line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>',
+  run: '<polyline points="5 7 10 12 5 17"/><line x1="13" y1="17" x2="19" y2="17"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  read: '<path d="M4 4h11l5 5v11a0 0 0 0 1 0 0H4z"/><polyline points="14 4 14 9 19 9"/>',
+  web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
+  ask: '<path d="M9.1 9a3 3 0 1 1 4.5 2.6c-.9.5-1.6 1.2-1.6 2.4"/><line x1="12" y1="18" x2="12" y2="18.01"/>',
+  wait: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  tool: '<circle cx="12" cy="12" r="3"/>',
+};
+
+function svgIcon(key: string): string {
+  const body = ICONS[key] ?? ICONS.tool;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+}
+
 export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") => void): HTMLElement {
+  const cat = p.category || (p.kind === "notification" ? "wait" : p.kind === "question" ? "ask" : "run");
   const box = document.createElement("div");
   box.className = "ma-box" + (p.dangerous ? " ma-danger" : "");
+  box.dataset.category = cat;
+  if (p.peacockColor) box.style.setProperty("--peacock", p.peacockColor);
 
-  // Manual close (safety hatch): defers to the terminal, same as an auto-dismiss.
+  // Close (safety hatch) — defers to terminal.
   const close = document.createElement("button");
-  close.className = "ma-close";
-  close.dataset.action = "ask";
-  close.textContent = "×"; // ×
-  close.setAttribute("aria-label", "Close");
+  close.className = "ma-close"; close.dataset.action = "ask";
+  close.textContent = "×"; close.setAttribute("aria-label", "Close");
   close.addEventListener("click", () => onDecision("ask"));
   box.appendChild(close);
 
+  // Header band: project + category chip.
+  const meta = categoryMeta(cat);
+  const band = document.createElement("div");
+  band.className = "ma-band";
   const project = document.createElement("div");
   project.className = "ma-project";
   project.textContent = p.project;
-  box.appendChild(project);
+  const chip = document.createElement("div");
+  chip.className = "ma-chip";
+  chip.innerHTML = `<span class="ma-chip-icon">${svgIcon(meta.icon)}</span>${meta.label}`;
+  band.appendChild(project); band.appendChild(chip);
+  box.appendChild(band);
 
-  if (p.kind === "notification") {
-    // Fire-and-forget "Claude is waiting for you" alert — no decision, just acknowledge.
-    const msg = document.createElement("div");
-    msg.className = "ma-summary";
-    msg.textContent = p.summary || "Claude is waiting for you";
-    box.appendChild(msg);
-
-    const ok = button("ask", "OK");
-    ok.addEventListener("click", () => onDecision("ask"));
-    box.appendChild(actions([ok]));
-    return box;
+  // Danger reason chip (above the glance line).
+  if (p.dangerous && p.reasons.length) {
+    const why = document.createElement("div");
+    why.className = "ma-reasons";
+    why.textContent = "⚠ " + p.reasons.join(", ");
+    box.appendChild(why);
   }
 
-  if (p.kind === "question") {
-    const msg = document.createElement("div");
-    msg.className = "ma-summary";
-    msg.textContent = p.summary || "Claude has a question for you";
-    box.appendChild(msg);
+  // Glance line.
+  const glance = document.createElement("div");
+  glance.className = "ma-glance";
+  glance.textContent = glanceLine(p);
+  box.appendChild(glance);
 
-    // Show the option labels (read-only) so you know what's being asked at a glance.
-    if (p.detail) {
-      const opts = document.createElement("pre");
-      opts.className = "ma-detail";
-      opts.textContent = p.detail;
-      box.appendChild(opts);
-    }
-
-    const hint = document.createElement("div");
-    hint.className = "ma-reasons";
-    hint.textContent = "Answer in the terminal";
-    box.appendChild(hint);
-
-    // OK must DEFER to the terminal ("ask"), not "allow" — allowing an AskUserQuestion
-    // auto-answers it (picks a default) so you never get to choose.
-    const ok = button("ask", "OK");
-    ok.addEventListener("click", () => onDecision("ask"));
-    box.appendChild(actions([ok]));
-    return box;
-  }
-
-  const summary = document.createElement("div");
-  summary.className = "ma-summary";
-  summary.textContent = `${p.tool}: ${p.summary || p.detail}`;
-  box.appendChild(summary);
-
-  if (p.dangerous) {
+  // Detail block: command / path / options (skip for bare notification).
+  if (p.detail) {
     const detail = document.createElement("pre");
     detail.className = "ma-detail";
     detail.textContent = p.detail;
     box.appendChild(detail);
+  }
 
-    const why = document.createElement("div");
-    why.className = "ma-reasons";
-    why.textContent = p.reasons.join(", ");
-    box.appendChild(why);
+  // Actions. Notification + question get a single OK that defers ("ask").
+  if (p.kind === "notification" || p.kind === "question") {
+    const ok = button("ask", "OK");
+    ok.addEventListener("click", () => onDecision("ask"));
+    box.appendChild(actions([ok]));
+    return box;
   }
 
   const approve = button("allow", "Approve");
@@ -125,14 +123,13 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   }
   approve.addEventListener("click", () => onDecision("allow"));
   deny.addEventListener("click", () => onDecision("deny"));
-  box.appendChild(actions([approve, deny]));
+  box.appendChild(actions([approve, deny])); // Approve always first.
   return box;
 }
 
 function button(action: string, label: string): HTMLButtonElement {
   const b = document.createElement("button");
-  b.dataset.action = action;
-  b.textContent = label;
+  b.dataset.action = action; b.textContent = label;
   b.className = "ma-btn ma-btn-" + action;
   return b;
 }

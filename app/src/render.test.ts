@@ -10,7 +10,7 @@ describe("renderBox", () => {
   it("shows project, summary and Approve/Deny for a normal approval", () => {
     const el = renderBox(base, () => {});
     expect(el.querySelector(".ma-project")?.textContent).toContain("Mouse Alerts");
-    expect(el.querySelector(".ma-summary")?.textContent).toContain("Run the test suite");
+    expect(el.querySelector(".ma-glance")?.textContent).toContain("Run the test suite");
     expect(el.querySelector('[data-action="allow"]')).toBeTruthy();
     expect(el.querySelector('[data-action="deny"]')).toBeTruthy();
     expect(el.classList.contains("ma-danger")).toBe(false);
@@ -25,6 +25,28 @@ describe("renderBox", () => {
     expect(el.querySelector(".ma-reasons")?.textContent).toContain("Destructive file operation");
   });
 
+  it("renders a header band with project and a category chip", () => {
+    const el = renderBox({ ...base, category: "git", peacockColor: "#2aa889",
+      summary: "Push to origin/main", detail: "git push origin main" }, () => {});
+    expect(el.dataset.category).toBe("git");
+    expect(el.querySelector(".ma-band .ma-project")?.textContent).toContain("Mouse Alerts");
+    expect(el.querySelector(".ma-chip")?.textContent).toContain("Git");
+    expect(el.querySelector(".ma-glance")?.textContent).toBe("Push to origin/main");
+    expect(el.querySelector(".ma-detail")?.textContent).toContain("git push origin main");
+    expect(el.style.getPropertyValue("--peacock")).toBe("#2aa889");
+  });
+
+  it("keeps Approve before Deny and marks danger", () => {
+    const el = renderBox({ ...base, category: "run", dangerous: true,
+      detail: "rm -rf build", reasons: ["Destructive file operation"] }, () => {});
+    expect(el.classList.contains("ma-danger")).toBe(true);
+    expect(el.querySelector(".ma-reasons")?.textContent).toContain("Destructive");
+    const btns = [...el.querySelectorAll(".ma-actions .ma-btn")];
+    expect((btns[0] as HTMLElement).dataset.action).toBe("allow");
+    expect((btns[1] as HTMLElement).dataset.action).toBe("deny");
+    expect((el.querySelector('[data-action="allow"]') as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("renders a question showing its text and options, with an OK that defers to the terminal", () => {
     const onDecision = vi.fn();
     const el = renderBox(
@@ -32,7 +54,7 @@ describe("renderBox", () => {
       onDecision,
     );
     // Shows the actual question and option labels so the user can read it.
-    expect(el.querySelector(".ma-summary")?.textContent).toContain("Which database?");
+    expect(el.querySelector(".ma-glance")?.textContent).toContain("Which database?");
     expect(el.querySelector(".ma-detail")?.textContent).toContain("Postgres");
     expect(el.querySelector(".ma-detail")?.textContent).toContain("SQLite");
     // Single OK button in the actions row (the × close button also uses "ask").
@@ -47,7 +69,7 @@ describe("renderBox", () => {
   it("renders a notification as a 'Claude is waiting' alert with an OK that closes", () => {
     const spy = vi.fn();
     const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, spy);
-    expect(el.querySelector(".ma-summary")?.textContent).toContain("Claude is waiting for you");
+    expect(el.querySelector(".ma-glance")?.textContent).toContain("Claude is waiting for you");
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
     const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
     expect(ok?.textContent).toContain("OK");
