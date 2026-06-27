@@ -1,48 +1,56 @@
-// Pure builder for the settings panel shell. Controls are inert here (wired in Phase 2B).
-const DRAWERS = ["General", "Appearance", "Attention", "Safety"];
-const TILES = ["Pause", "Mute", "Test"];
+// Pure builder for the settings panel. Controls carry data-setting/data-type/data-action;
+// settings.ts binds them generically. No behavior here.
+const THEMES = ["default", "glass", "brutal", "terminal", "panel"];
+const THEME_LABEL: Record<string, string> = {
+  default: "Default", glass: "Glass", brutal: "Brutalist", terminal: "Terminal", panel: "Panel",
+};
+
+function toggle(setting: string): string {
+  return `<button class="sp-toggle" role="switch" data-setting="${setting}" data-type="toggle"></button>`;
+}
+function row(label: string, control: string): string {
+  return `<div class="sp-row"><span class="sp-row-label">${label}</span>${control}</div>`;
+}
+
+const DRAWERS: { name: string; body: string }[] = [
+  { name: "Appearance", body:
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">Theme</span>` +
+      `<div class="sp-swatches" data-setting="theme" data-type="swatches">` +
+      THEMES.map((t) => `<button class="sp-swatch" data-value="${t}" title="${THEME_LABEL[t]}"><span class="sp-swatch-prev sp-prev-${t}"></span><span class="sp-swatch-name">${THEME_LABEL[t]}</span></button>`).join("") +
+      `</div></div>` +
+      row("Text size", `<input type="range" class="sp-slider" data-setting="text_scale" data-type="slider" min="0.9" max="1.4" step="0.05">`) +
+      row("Reduce motion", toggle("reduce_motion")),
+  },
+  { name: "Attention", body:
+      row("Sound on alert", toggle("sound_enabled")) +
+      row("Only when I'm away", toggle("sound_only_when_away")),
+  },
+  { name: "General", body:
+      row("Launch at login", toggle("launch_at_login")),
+  },
+  { name: "Safety & scope", body:
+      row("Hide while in VS Code", toggle("suppress_in_vscode")) +
+      row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`),
+  },
+];
 
 export function buildPanel(): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "sp-panel";
-
-  const tail = document.createElement("div");
-  tail.className = "sp-tail";
-  panel.appendChild(tail);
-
-  const head = document.createElement("div");
-  head.className = "sp-head";
-  head.innerHTML =
-    `<span class="sp-logo"></span>` +
-    `<span class="sp-title">Mouse Alerts</span>` +
-    `<span class="sp-status">Listening</span>`;
-  panel.appendChild(head);
-
-  const cc = document.createElement("div");
-  cc.className = "sp-cc";
-  const master = document.createElement("div");
-  master.className = "sp-master";
-  master.innerHTML = `<span class="sp-master-label">Alerts Active</span><span class="sp-master-tog"></span>`;
-  cc.appendChild(master);
-  const tiles = document.createElement("div");
-  tiles.className = "sp-tiles";
-  for (const t of TILES) {
-    const tile = document.createElement("div");
-    tile.className = "sp-tile";
-    tile.textContent = t;
-    tiles.appendChild(tile);
-  }
-  cc.appendChild(tiles);
-  panel.appendChild(cc);
-
-  for (const name of DRAWERS) {
-    const d = document.createElement("div");
-    d.className = "sp-drawer";
-    const h = document.createElement("div");
-    h.className = "sp-drawer-head";
-    h.innerHTML = `<span class="sp-drawer-title">${name}</span><span class="sp-chevron">›</span>`;
-    d.appendChild(h);
-    panel.appendChild(d);
-  }
+  panel.innerHTML =
+    `<div class="sp-tail"></div>` +
+    `<div class="sp-head"><span class="sp-logo"></span><span class="sp-title">Mouse Alerts</span><span class="sp-status">Listening</span></div>` +
+    `<div class="sp-cc">` +
+      `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active</span><span class="sp-master-tog"></span></div>` +
+      `<div class="sp-tiles">` +
+        `<div class="sp-tile" data-action="test">Test</div>` +
+        `<div class="sp-tile" data-action="mute">Mute</div>` +
+        `<div class="sp-tile" data-action="quit">Quit</div>` +
+      `</div>` +
+    `</div>` +
+    DRAWERS.map((d) =>
+      `<div class="sp-drawer"><div class="sp-drawer-head"><span class="sp-drawer-title">${d.name}</span><span class="sp-chevron">›</span></div>` +
+      `<div class="sp-drawer-body">${d.body}</div></div>`
+    ).join("");
   return panel;
 }
