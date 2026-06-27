@@ -117,6 +117,16 @@ describe("renderBox", () => {
     expect(onDecision).toHaveBeenCalledWith("ask");
   });
 
+  it("still defers to the terminal even if onEngage rejects", async () => {
+    const onDecision = vi.fn();
+    const onEngage = vi.fn().mockRejectedValue(new Error("engage failed"));
+    const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, onDecision, onEngage);
+    (el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onEngage).toHaveBeenCalledTimes(1);
+    expect(onDecision).toHaveBeenCalledWith("ask");
+  });
+
   it("does NOT call onEngage when the alert is ignored via the X close", () => {
     const onDecision = vi.fn();
     const onEngage = vi.fn();

@@ -123,6 +123,10 @@ impl Presenter for TauriPresenter {
                 }
             });
 
+            // The captured handle is only valid while this box is up; clear it on hide so a
+            // stale handle can never be consumed by a later engage.
+            *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap() = None;
+
             decision
         })
     }

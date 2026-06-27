@@ -125,8 +125,11 @@ export function renderBox(
   if (p.kind === "notification" || p.kind === "question") {
     const ok = button("ask", "OK");
     ok.addEventListener("click", async () => {
-      await onEngage?.();
-      onDecision("ask");
+      try {
+        await onEngage?.();
+      } finally {
+        onDecision("ask");
+      }
     });
     box.appendChild(actions([ok]));
     return box;
