@@ -43,6 +43,16 @@ pub fn cursor_outside(cx: i32, cy: i32, rect: Rect, buffer: i32) -> bool {
         || cy > rect.bottom + buffer
 }
 
+/// True when `window` covers `monitor`'s full bounds (real fullscreen). A merely *maximized*
+/// window stops at the work area (taskbar still visible), so its bottom/right fall short and it
+/// returns false. `<=`/`>=` (not `==`) so windows that overshoot the monitor edge still count.
+pub fn rect_is_fullscreen(window: Rect, monitor: Rect) -> bool {
+    window.left <= monitor.left
+        && window.top <= monitor.top
+        && window.right >= monitor.right
+        && window.bottom >= monitor.bottom
+}
+
 /// Current mouse position in virtual-screen pixels. Thread-safe (`GetCursorPos`).
 #[cfg(windows)]
 pub fn cursor_position() -> Option<(i32, i32)> {
@@ -150,5 +160,18 @@ mod tests {
         assert!(cursor_outside(100 - 41, 150, r, 40)); // left
         assert!(cursor_outside(150, 100 - 41, r, 40)); // top
         assert!(cursor_outside(150, 200 + 41, r, 40)); // bottom
+    }
+
+    #[test]
+    fn fullscreen_means_window_covers_the_whole_monitor() {
+        let monitor = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        // Exact monitor coverage → fullscreen.
+        assert!(rect_is_fullscreen(Rect { left: 0, top: 0, right: 1920, bottom: 1080 }, monitor));
+        // Slight overshoot (some fullscreen windows extend past edges) → still fullscreen.
+        assert!(rect_is_fullscreen(Rect { left: -1, top: -1, right: 1921, bottom: 1081 }, monitor));
+        // Maximized: taskbar (48px) still visible, so bottom stops short → NOT fullscreen.
+        assert!(!rect_is_fullscreen(Rect { left: 0, top: 0, right: 1920, bottom: 1032 }, monitor));
+        // A small windowed video → NOT fullscreen.
+        assert!(!rect_is_fullscreen(Rect { left: 100, top: 100, right: 900, bottom: 600 }, monitor));
     }
 }
