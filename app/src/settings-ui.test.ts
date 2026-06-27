@@ -22,4 +22,11 @@ describe("buildPanel", () => {
     expect(el.querySelectorAll('.sp-swatch').length).toBe(5);
     expect(el.querySelector('.sp-action[data-action="open_config"]')).toBeTruthy();
   });
+  it("adds plain-language hover tooltips for new users", () => {
+    const el = buildPanel();
+    // an info marker on several settings, each carrying real explanatory text
+    const infos = [...el.querySelectorAll<HTMLElement>(".sp-info[title]")];
+    expect(infos.length).toBeGreaterThanOrEqual(6);
+    expect(infos.every((i) => (i.getAttribute("title")?.length ?? 0) > 20)).toBe(true);
+  });
 });

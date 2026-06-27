@@ -8,26 +8,48 @@ const THEME_LABEL: Record<string, string> = {
 function toggle(setting: string): string {
   return `<button class="sp-toggle" role="switch" data-setting="${setting}" data-type="toggle"></button>`;
 }
-function row(label: string, control: string): string {
-  return `<div class="sp-row"><span class="sp-row-label">${label}</span>${control}</div>`;
+// A small hover-info marker. Uses the native title tooltip so it is never clipped by the
+// (small, scrollable) panel window. All text is hard-coded here — no untrusted input — and
+// deliberately avoids " and < > so it is safe inside the attribute.
+function info(text: string): string {
+  return ` <span class="sp-info" title="${text}" aria-label="${text}">&#9432;</span>`;
 }
+function row(label: string, control: string, tip?: string): string {
+  return `<div class="sp-row"><span class="sp-row-label">${label}${tip ? info(tip) : ""}</span>${control}</div>`;
+}
+
+const TIPS = {
+  app: "Mouse Alerts pops a small box near your cursor when Claude Code needs you — to approve a command, answer a question, or because it finished and is waiting.",
+  status: "How many Claude Code sessions have asked for your attention in the last few minutes.",
+  alerts: "The master switch. When off, no alert boxes appear at all and Mouse Alerts stays quiet until you turn it back on.",
+  sound: "Play a short chime when an alert appears, so you notice even if you have looked away from the screen.",
+  vscode: "When you are already working in this project's VS Code window, skip the pop-up — you will see the request in the terminal instead. Leave this off to always get the box.",
+  theme: "Pick how the alert boxes and this panel look. Click a swatch to apply it instantly.",
+  test: "Pop a sample alert so you can check the current theme, colours and text size.",
+  textSize: "Make the text in the alert boxes bigger or smaller — handy if the default is hard to read.",
+  reduceMotion: "Turn off the pulsing glow and spinning border on alerts. It also turns off automatically if your system has reduce-motion enabled.",
+  onlyAway: "Only chime when you are not already focused on the project's window, so it stays quiet when you are right there watching.",
+  launch: "Start Mouse Alerts automatically each time you sign in to Windows, so it is always ready.",
+  patterns: "Opens the config file where you can customise which commands get flagged as risky. For advanced users.",
+  quit: "Close Mouse Alerts completely. You will not get any alerts until you start it again.",
+};
 
 const DRAWERS: { name: string; body: string }[] = [
   { name: "Appearance", body:
-      `<div class="sp-row sp-row-col"><span class="sp-row-label">Theme</span>` +
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">Theme${info(TIPS.theme)}</span>` +
       `<div class="sp-swatches" data-setting="theme" data-type="swatches">` +
       THEMES.map((t) => `<button class="sp-swatch" data-value="${t}" title="${THEME_LABEL[t]}"><span class="sp-swatch-prev sp-prev-${t}"></span><span class="sp-swatch-name">${THEME_LABEL[t]}</span></button>`).join("") +
       `</div></div>` +
-      `<button class="sp-action" data-action="test">▶ Preview a test alert</button>` +
-      row("Text size", `<input type="range" class="sp-slider" data-setting="text_scale" data-type="slider" min="0.9" max="1.4" step="0.05">`) +
-      row("Reduce motion", toggle("reduce_motion")),
+      `<button class="sp-action" data-action="test" title="${TIPS.test}">▶ Preview a test alert</button>` +
+      row("Text size", `<input type="range" class="sp-slider" data-setting="text_scale" data-type="slider" min="0.9" max="1.4" step="0.05">`, TIPS.textSize) +
+      row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion),
   },
   { name: "Attention", body:
-      row("Only play when I'm away", toggle("sound_only_when_away")),
+      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),
   },
   { name: "General", body:
-      row("Launch at login", toggle("launch_at_login")) +
-      row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`),
+      row("Launch at login", toggle("launch_at_login"), TIPS.launch) +
+      row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`, TIPS.patterns),
   },
 ];
 
@@ -36,13 +58,13 @@ export function buildPanel(): HTMLElement {
   panel.className = "sp-panel";
   panel.innerHTML =
     `<div class="sp-tail"></div>` +
-    `<div class="sp-head"><span class="sp-logo"></span><span class="sp-title">Mouse Alerts</span><span class="sp-status">Listening</span></div>` +
+    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-status" title="${TIPS.status}">Listening</span></div>` +
     // Command center: the everyday controls — alerts on/off, sound, and hide-in-VS-Code.
     `<div class="sp-cc">` +
-      `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active</span><span class="sp-master-tog"></span></div>` +
-      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Sound</span>` +
+      `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active${info(TIPS.alerts)}</span><span class="sp-master-tog"></span></div>` +
+      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Sound${info(TIPS.sound)}</span>` +
         `<button class="sp-toggle" role="switch" data-setting="sound_enabled" data-type="toggle"></button></div>` +
-      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Hide in VS Code</span>` +
+      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Hide in VS Code${info(TIPS.vscode)}</span>` +
         `<button class="sp-toggle" role="switch" data-setting="suppress_in_vscode" data-type="toggle"></button></div>` +
     `</div>` +
     `<div class="sp-drawers">` +
@@ -51,6 +73,6 @@ export function buildPanel(): HTMLElement {
       `<div class="sp-drawer-body">${d.body}</div></div>`
     ).join("") +
     `</div>` +
-    `<div class="sp-foot"><button class="sp-foot-btn" data-action="quit">Quit Mouse Alerts</button></div>`;
+    `<div class="sp-foot"><button class="sp-foot-btn" data-action="quit" title="${TIPS.quit}">Quit Mouse Alerts</button></div>`;
   return panel;
 }

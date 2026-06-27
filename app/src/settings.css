@@ -52,6 +52,10 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-drawer.open .sp-chevron { transform: rotate(90deg); }
 .sp-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; }
 .sp-row-label { font-size: 13px; flex: 1; }
+/* hover-info marker (native title tooltip — never clipped by the small panel window) */
+.sp-info { font-size: 11px; line-height: 1; color: var(--sp-fg-dim); cursor: help; opacity: .55; }
+.sp-info:hover { opacity: 1; color: var(--sp-accent); }
+.sp-master-label .sp-info, .sp-row-label .sp-info { margin-left: 4px; }
 .sp-row-col { flex-direction: column; align-items: stretch; gap: 8px; }
 /* toggle */
 .sp-toggle { flex: none; width: 38px; height: 22px; border: 0; border-radius: 13px; background: #3a3a4d; position: relative; cursor: pointer; }
