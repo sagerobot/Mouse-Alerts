@@ -1,75 +1,130 @@
 :root {
-  --ma-bg: #1e1e2e; --ma-fg: #e6e6f0; --ma-accent: #89b4fa;
-  --ma-danger: #f38ba8; --ma-radius: 12px; --ma-font: "Segoe UI", system-ui, sans-serif;
-  --ma-approve-bg: var(--ma-accent);
-  --ma-approve-fg: #11111b;
-  --ma-neutral-bg: #585b70; --ma-neutral-fg: #e6e6f0; /* shared by Deny + OK/ask */
-  --ma-border-w: 2px;
-  --ma-grad-1: var(--ma-accent); --ma-grad-2: #b4befe;
-  --ma-grad-danger-1: var(--ma-danger); --ma-grad-danger-2: #fab387;
-  /* Glow colors mirror --ma-accent / --ma-danger at lower alpha — keep in sync if those change. */
-  --ma-glow: rgba(137,180,250,.45); --ma-glow-danger: rgba(243,139,168,.55);
-  --ma-spin: 4s; --ma-spin-danger: 1.6s;
+  --ma-bg: #1e1e2e; --ma-fg: #e6e6f0; --ma-radius: 12px;
+  --ma-font: "Segoe UI", system-ui, sans-serif;
+  --ma-mono: "Cascadia Code", ui-monospace, monospace;
+  --ma-neutral-bg: #585b70; --ma-neutral-fg: #e6e6f0;
+  --ma-danger: #f38ba8; --ma-danger-2: #fab387;
+  --ma-border-w: 2.5px;
+  --ma-text-scale: 1;            /* settings window will drive this later */
+  --peacock: #585b70;           /* default band tint; overridden inline per project */
 }
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
-/* Stage margin: keep 16px in sync with STAGE in layout.ts and tauri.conf.json box width (= 340 + 2×16 = 372). */
+/* Stage margin: keep 16px in sync with STAGE in layout.ts and the box width in tauri.conf.json. */
 body { padding: 16px; box-sizing: border-box; }
+
+/* ---- category palette (themeable: future themes re-declare these blocks) ---- */
+.ma-box[data-category="git"]  { --cat: #fab387; }
+.ma-box[data-category="run"]  { --cat: #74c7ec; }
+.ma-box[data-category="edit"] { --cat: #cba6f7; }
+.ma-box[data-category="read"] { --cat: #89dceb; }
+.ma-box[data-category="web"]  { --cat: #94e2d5; }
+.ma-box[data-category="ask"]  { --cat: #89b4fa; }
+.ma-box[data-category="wait"] { --cat: #a6e3a1; }
+.ma-box[data-category="tool"] { --cat: #9399b2; }
+
 .ma-box {
-  position: relative;
-  background: var(--ma-bg); color: var(--ma-fg); border-radius: var(--ma-radius);
-  padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
+  position: relative; background: var(--ma-bg); color: var(--ma-fg);
+  border: var(--ma-border-w) solid var(--cat); border-radius: var(--ma-radius);
+  box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none; overflow: hidden;
   transform-origin: center;
-  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both;
+  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s ease-in-out infinite;
 }
 @keyframes ma-pop {
   0%   { opacity: 0; transform: scale(.85) translateY(8px); }
   70%  { opacity: 1; transform: scale(1.04) translateY(0); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
-.ma-box::before {
-  content: ""; position: absolute; z-index: -1;
-  inset: calc(var(--ma-border-w) * -1);
-  border-radius: calc(var(--ma-radius) + var(--ma-border-w));
-  background: conic-gradient(from var(--ma-angle),
-    var(--ma-grad-1), var(--ma-grad-2), var(--ma-grad-1));
-  filter: drop-shadow(0 0 10px var(--ma-glow));
-  animation: ma-rotate var(--ma-spin) linear infinite;
+/* strong pulse on every alert (glow breathes in the category color) */
+@keyframes ma-pulse {
+  0%,100% { box-shadow: 0 0 8px  color-mix(in srgb, var(--cat) 40%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  50%     { box-shadow: 0 0 32px color-mix(in srgb, var(--cat) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
 }
-@keyframes ma-rotate { to { --ma-angle: 360deg; } }
-.ma-box.ma-danger::before {
-  background: conic-gradient(from var(--ma-angle),
-    var(--ma-grad-danger-1), var(--ma-grad-danger-2), var(--ma-grad-danger-1));
-  filter: drop-shadow(0 0 14px var(--ma-glow-danger));
-  animation-duration: var(--ma-spin-danger);
+
+/* ---- header band: project (peacock) + category chip ---- */
+.ma-band {
+  display: flex; align-items: center; gap: 9px; padding: 10px 13px;
+  background: color-mix(in srgb, var(--peacock) 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--peacock) 35%, transparent);
 }
-.ma-close {
-  position: absolute; top: 5px; right: 7px; width: 18px; height: 18px;
-  padding: 0; line-height: 16px; border: 0; border-radius: 50%;
-  background: transparent; color: var(--ma-fg); opacity: .45;
-  font-size: 15px; cursor: pointer;
+.ma-project {
+  font-size: calc(16px * var(--ma-text-scale)); font-weight: 700;
+  color: color-mix(in srgb, var(--peacock) 70%, var(--ma-fg));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.ma-close:hover { opacity: 1; }
-.ma-project { font-size: 11px; opacity: .7; margin-bottom: 4px; }
-.ma-summary { font-size: 14px; margin-bottom: 8px; }
-/* Cap the command/detail block and let it scroll internally, so a long command can't grow the
-   box past the screen and clip the action buttons off the bottom (esp. on a single laptop
-   monitor). Keeps Approve/Deny always visible. overflow-wrap breaks very long unbroken tokens. */
+.ma-chip {
+  margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px;
+  font-size: calc(11px * var(--ma-text-scale)); font-weight: 700; letter-spacing: .5px;
+  text-transform: uppercase; color: var(--cat);
+  background: color-mix(in srgb, var(--cat) 18%, transparent);
+  padding: 4px 9px; border-radius: 20px;
+}
+.ma-chip-icon { display: inline-flex; }
+.ma-chip-icon svg { width: 14px; height: 14px; }
+
+/* ---- body ---- */
+.ma-glance {
+  font-size: calc(24px * var(--ma-text-scale)); line-height: 1.15; font-weight: 700;
+  margin: 11px 14px 8px;
+}
 .ma-detail {
-  font-size: 12px; background: rgba(0,0,0,.3); padding: 6px; border-radius: 6px;
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--ma-mono); font-size: calc(13px * var(--ma-text-scale));
+  background: rgba(0,0,0,.3); padding: 7px 9px; border-radius: 6px;
+  margin: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 200px; overflow-y: auto;
 }
-.ma-reasons { color: var(--ma-danger); font-size: 11px; margin: 6px 0; }
-.ma-actions { display: flex; gap: 8px; margin-top: 8px; }
-.ma-btn { flex: 1; border: 0; border-radius: 8px; padding: 8px; color: var(--ma-fg); font-size: 13px; cursor: pointer; }
-.ma-btn-allow { background: var(--ma-approve-bg); color: var(--ma-approve-fg); }
+.ma-reasons {
+  display: flex; gap: 6px; align-items: center; margin: 10px 14px 0;
+  font-size: calc(12px * var(--ma-text-scale)); font-weight: 700; color: var(--ma-danger);
+  background: color-mix(in srgb, var(--ma-danger) 16%, transparent);
+  padding: 5px 9px; border-radius: 7px;
+}
+.ma-close {
+  position: absolute; top: 6px; right: 9px; width: 18px; height: 18px; padding: 0;
+  line-height: 16px; border: 0; border-radius: 50%; background: transparent;
+  color: var(--ma-fg); opacity: .45; font-size: 15px; cursor: pointer; z-index: 3;
+}
+.ma-close:hover { opacity: 1; }
+
+/* ---- actions: Approve (left) always first, big tap targets ---- */
+.ma-actions { display: flex; gap: 9px; margin: 11px 14px 13px; }
+.ma-btn {
+  flex: 1; border: 0; border-radius: 9px; padding: 13px; min-height: 44px;
+  font-size: calc(16px * var(--ma-text-scale)); font-weight: 600; cursor: pointer;
+  color: var(--ma-fg);
+}
+.ma-btn-allow { background: var(--cat); color: #11111b; }
 .ma-btn-deny, .ma-btn-ask { background: var(--ma-neutral-bg); color: var(--ma-neutral-fg); }
 .ma-btn:hover:not(:disabled) { filter: brightness(1.12); }
 .ma-btn:active:not(:disabled) { transform: translateY(1px); }
 .ma-btn:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
+
+/* ---- danger: rotating red/amber alarm beacon (edge ring only) + armed Approve ---- */
+.ma-box.ma-danger { border-color: var(--ma-danger); animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse-danger 1.15s ease-in-out infinite; }
+.ma-box.ma-danger::before {
+  content: ""; position: absolute; z-index: -1; inset: calc(var(--ma-border-w) * -1);
+  border-radius: calc(var(--ma-radius) + var(--ma-border-w));
+  background: conic-gradient(from var(--ma-angle), var(--ma-danger), var(--ma-danger-2), var(--ma-danger), var(--ma-danger-2), var(--ma-danger));
+  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--ma-danger) 70%, transparent));
+  animation: ma-rotate 1.15s linear infinite;
+}
+@keyframes ma-rotate { to { --ma-angle: 360deg; } }
+@keyframes ma-pulse-danger {
+  0%,100% { box-shadow: 0 0 12px color-mix(in srgb, var(--ma-danger) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  50%     { box-shadow: 0 0 30px color-mix(in srgb, var(--ma-danger) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+}
+/* On danger, Approve is the deliberate armed action: dim red outline (positions unchanged). */
+.ma-box.ma-danger .ma-btn-allow {
+  background: transparent; color: var(--ma-danger);
+  border: 2px solid var(--ma-danger); opacity: .55;
+}
+.ma-box.ma-danger .ma-btn-allow:disabled { opacity: .35; }
+
+/* ---- reduced motion: no pulse / spin, static glow only ---- */
 @media (prefers-reduced-motion: reduce) {
-  .ma-box { animation: ma-fade 160ms ease-out both; }
+  .ma-box { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 14px color-mix(in srgb, var(--cat) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 16px color-mix(in srgb, var(--ma-danger) 70%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  .ma-box.ma-danger::before { animation: none; }
   @keyframes ma-fade { from { opacity: 0; } to { opacity: 1; } }
-  .ma-box::before { animation: none; }
 }
