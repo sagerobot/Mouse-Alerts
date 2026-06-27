@@ -103,13 +103,19 @@ body { padding: 16px; box-sizing: border-box; }
 .ma-btn:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
 
 /* ---- danger: rotating red/amber alarm beacon (edge ring only) + armed Approve ---- */
-.ma-box.ma-danger { border-color: var(--ma-danger); animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse-danger 1.15s ease-in-out infinite; }
-.ma-box.ma-danger::before {
-  content: ""; position: absolute; z-index: -1; inset: calc(var(--ma-border-w) * -1);
-  border-radius: calc(var(--ma-radius) + var(--ma-border-w));
-  background: conic-gradient(from var(--ma-angle), var(--ma-danger), var(--ma-danger-2), var(--ma-danger), var(--ma-danger-2), var(--ma-danger));
-  filter: drop-shadow(0 0 9px color-mix(in srgb, var(--ma-danger) 70%, transparent));
-  animation: ma-rotate 1.15s linear infinite;
+/* Gradient-border technique: an OPAQUE fill clipped to the padding box keeps the interior
+   solid, while the conic gradient clipped to the border box shows ONLY in the border ring.
+   This is what confines the rotation to the edge — a z-index:-1 ::before would paint over
+   the box's own background and bleed the gradient through the (semi-transparent) band,
+   chip and armed-Approve, which is the "rotates the inside, not the edge" bug. */
+.ma-box.ma-danger {
+  border-color: transparent;
+  background:
+    linear-gradient(var(--ma-bg), var(--ma-bg)) padding-box,
+    conic-gradient(from var(--ma-angle), var(--ma-danger), var(--ma-danger-2), var(--ma-danger), var(--ma-danger-2), var(--ma-danger)) border-box;
+  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both,
+             ma-pulse-danger 1.15s ease-in-out infinite,
+             ma-rotate 1.15s linear infinite;
 }
 @keyframes ma-rotate { to { --ma-angle: 360deg; } }
 @keyframes ma-pulse-danger {
@@ -126,7 +132,8 @@ body { padding: 16px; box-sizing: border-box; }
 /* ---- reduced motion: no pulse / spin, static glow only ---- */
 @media (prefers-reduced-motion: reduce) {
   .ma-box { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 14px color-mix(in srgb, var(--cat) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  /* Static red/amber ring (no rotation): ma-fade replaces the animation list, so --ma-angle
+     stays at its initial 0deg and the gradient-border stops spinning. */
   .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 16px color-mix(in srgb, var(--ma-danger) 70%, transparent), 0 6px 22px rgba(0,0,0,.45); }
-  .ma-box.ma-danger::before { animation: none; }
   @keyframes ma-fade { from { opacity: 0; } to { opacity: 1; } }
 }
