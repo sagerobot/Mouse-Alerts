@@ -62,7 +62,11 @@ function svgIcon(key: string): string {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 }
 
-export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") => void): HTMLElement {
+export function renderBox(
+  p: Payload,
+  onDecision: (d: "allow" | "deny" | "ask") => void,
+  onEngage?: () => void | Promise<void>,
+): HTMLElement {
   const cat = p.category || (p.kind === "notification" ? "wait" : p.kind === "question" ? "ask" : "run");
   const meta = categoryMeta(cat); // normalise before setting data-attribute
   const box = document.createElement("div");
@@ -117,10 +121,13 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
     box.appendChild(detail);
   }
 
-  // Actions. Notification + question get a single OK that defers ("ask").
+  // Actions. Notification + question get a single OK that engages then defers ("ask").
   if (p.kind === "notification" || p.kind === "question") {
     const ok = button("ask", "OK");
-    ok.addEventListener("click", () => onDecision("ask"));
+    ok.addEventListener("click", async () => {
+      await onEngage?.();
+      onDecision("ask");
+    });
     box.appendChild(actions([ok]));
     return box;
   }

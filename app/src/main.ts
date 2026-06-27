@@ -20,7 +20,11 @@ function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: b
 listen<{ theme?: string; textScale?: number; reduceMotion?: boolean }>("ma://settings", (e) => applySettings(e.payload));
 
 listen<Payload>("ma://show", async (e) => {
-  const box = renderBox(e.payload, (d) => invoke("submit_decision", { decision: d }));
+  const box = renderBox(
+    e.payload,
+    (d) => invoke("submit_decision", { decision: d }),
+    () => invoke("engage_alert"),
+  );
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion });
   if (e.payload.playSound) playChime();
   root.replaceChildren(box);

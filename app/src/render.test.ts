@@ -47,7 +47,7 @@ describe("renderBox", () => {
     expect((el.querySelector('[data-action="allow"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("renders a question showing its text and options, with an OK that defers to the terminal", () => {
+  it("renders a question showing its text and options, with an OK that defers to the terminal", async () => {
     const onDecision = vi.fn();
     const el = renderBox(
       { ...base, kind: "question", summary: "Which database?", detail: "Postgres\nSQLite" },
@@ -63,10 +63,11 @@ describe("renderBox", () => {
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
     // OK defers to the terminal ("ask") instead of auto-answering ("allow").
     ok.click();
+    await new Promise(r => setTimeout(r, 0));
     expect(onDecision).toHaveBeenCalledWith("ask");
   });
 
-  it("renders a notification as a 'Claude is waiting' alert with an OK that closes", () => {
+  it("renders a notification as a 'Claude is waiting' alert with an OK that closes", async () => {
     const spy = vi.fn();
     const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, spy);
     expect(el.querySelector(".ma-glance")?.textContent).toContain("Claude is waiting for you");
@@ -74,6 +75,7 @@ describe("renderBox", () => {
     const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
     expect(ok?.textContent).toContain("OK");
     ok.click();
+    await new Promise(r => setTimeout(r, 0));
     expect(spy).toHaveBeenCalledWith("ask");
   });
 
@@ -103,6 +105,33 @@ describe("renderBox", () => {
     const allowEl = renderBox(base, allowSpy);
     (allowEl.querySelector('[data-action="allow"]') as HTMLButtonElement).click();
     expect(allowSpy).toHaveBeenCalledWith("allow");
+  });
+
+  it("calls onEngage then defers when OK is clicked on a waiting alert", async () => {
+    const onDecision = vi.fn();
+    const onEngage = vi.fn();
+    const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, onDecision, onEngage);
+    (el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement).click();
+    await new Promise(r => setTimeout(r, 0));
+    expect(onEngage).toHaveBeenCalledTimes(1);
+    expect(onDecision).toHaveBeenCalledWith("ask");
+  });
+
+  it("does NOT call onEngage when the alert is ignored via the X close", () => {
+    const onDecision = vi.fn();
+    const onEngage = vi.fn();
+    const el = renderBox({ ...base, kind: "question", summary: "Which DB?", detail: "A\nB" }, onDecision, onEngage);
+    (el.querySelector(".ma-close") as HTMLButtonElement).click();
+    expect(onEngage).not.toHaveBeenCalled();
+    expect(onDecision).toHaveBeenCalledWith("ask");
+  });
+
+  it("does NOT call onEngage for an approval's Approve/Deny", () => {
+    const onEngage = vi.fn();
+    const el = renderBox(base, () => {}, onEngage);
+    (el.querySelector('[data-action="allow"]') as HTMLButtonElement).click();
+    (el.querySelector('[data-action="deny"]') as HTMLButtonElement).click();
+    expect(onEngage).not.toHaveBeenCalled();
   });
 });
 
