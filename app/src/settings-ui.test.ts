@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPanel } from "./settings-ui";
+import { buildPanel, setGameModeLock } from "./settings-ui";
 
 describe("buildPanel", () => {
   it("has a lean command center (alerts pause + sound + vscode) and test/quit actions", () => {
@@ -28,5 +28,26 @@ describe("buildPanel", () => {
     const infos = [...el.querySelectorAll<HTMLElement>(".sp-info[title]")];
     expect(infos.length).toBeGreaterThanOrEqual(6);
     expect(infos.every((i) => (i.getAttribute("title")?.length ?? 0) > 20)).toBe(true);
+  });
+});
+
+describe("media action settings", () => {
+  it("renders the three media-action toggles", () => {
+    const el = buildPanel();
+    for (const key of ["pause_on_alert", "exit_fullscreen_on_alert", "game_mode"]) {
+      expect(el.querySelector(`.sp-toggle[data-setting="${key}"]`), key).toBeTruthy();
+    }
+  });
+
+  it("setGameModeLock disables the two media toggles while game mode is on", () => {
+    const el = buildPanel();
+    setGameModeLock(el, true);
+    for (const key of ["pause_on_alert", "exit_fullscreen_on_alert"]) {
+      expect(el.querySelector<HTMLElement>(`.sp-toggle[data-setting="${key}"]`)!.hasAttribute("disabled")).toBe(true);
+    }
+    setGameModeLock(el, false);
+    for (const key of ["pause_on_alert", "exit_fullscreen_on_alert"]) {
+      expect(el.querySelector<HTMLElement>(`.sp-toggle[data-setting="${key}"]`)!.hasAttribute("disabled")).toBe(false);
+    }
   });
 });

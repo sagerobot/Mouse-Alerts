@@ -1,17 +1,19 @@
 import "./theme.css";
 import "./settings.css";
-import { buildPanel } from "./settings-ui";
+import { buildPanel, setGameModeLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
+  pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean;
 };
 
 const CAMEL: Record<string, keyof Settings> = {
   theme: "theme", suppress_in_vscode: "suppressInVscode", reduce_motion: "reduceMotion",
   text_scale: "textScale", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
   launch_at_login: "launchAtLogin",
+  pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode",
 };
 
 const panel = buildPanel();
@@ -23,6 +25,7 @@ function reflect(s: Settings) {
     const key = t.dataset.setting!;
     t.setAttribute("aria-checked", String(!!s[CAMEL[key]]));
   });
+  setGameModeLock(panel, !!s.gameMode);
   const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="text_scale"]');
   if (slider) slider.value = String(s.textScale ?? 1);
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
@@ -69,9 +72,11 @@ panel.addEventListener("click", async (e) => {
 
   const toggle = el.closest<HTMLButtonElement>(".sp-toggle");
   if (toggle) {
+    if (toggle.hasAttribute("disabled")) return;
     const on = toggle.getAttribute("aria-checked") !== "true";
     toggle.setAttribute("aria-checked", String(on));
     await setSetting(toggle.dataset.setting!, on);
+    if (toggle.dataset.setting === "game_mode") setGameModeLock(panel, on);
     return;
   }
 

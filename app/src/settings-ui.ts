@@ -32,6 +32,9 @@ const TIPS = {
   launch: "Start Mouse Alerts automatically each time you sign in to Windows, so it is always ready.",
   patterns: "Opens the config file where you can customise which commands get flagged as risky. For advanced users.",
   quit: "Close Mouse Alerts completely. You will not get any alerts until you start it again.",
+  pauseOnAlert: "When you click OK on a waiting or question alert, pause whatever video or music is playing so you can focus on Claude.",
+  exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
+  gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -47,11 +50,27 @@ const DRAWERS: { name: string; body: string }[] = [
   { name: "Attention", body:
       row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),
   },
+  { name: "Media", body:
+      row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
+      row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
+      row("Game mode", toggle("game_mode"), TIPS.gameMode),
+  },
   { name: "General", body:
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +
       row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`, TIPS.patterns),
   },
 ];
+
+// Game mode overrides the two media-action toggles, so grey them out (and block clicks) while
+// it is on. Pure DOM mutation over the given panel so it can be unit-tested.
+export function setGameModeLock(panel: HTMLElement, on: boolean): void {
+  for (const key of ["pause_on_alert", "exit_fullscreen_on_alert"]) {
+    const t = panel.querySelector<HTMLElement>(`.sp-toggle[data-setting="${key}"]`);
+    if (t) t.toggleAttribute("disabled", on);
+    const rowEl = t?.closest<HTMLElement>(".sp-row");
+    if (rowEl) rowEl.classList.toggle("sp-row-disabled", on);
+  }
+}
 
 export function buildPanel(): HTMLElement {
   const panel = document.createElement("div");
