@@ -36,9 +36,11 @@ impl Presenter for TauriPresenter {
     ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            // Read live settings up front (clone out, drop the lock before any await).
+            // Read live settings up front (clone out, drop the lock before any await), and record
+            // this project as an active Claude Code session (for the panel's instance count).
             let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away) = {
                 let st = app.state::<crate::settings_window::AppState>();
+                crate::settings_window::record_session(&st, &req.project_dir);
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
                 (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away)

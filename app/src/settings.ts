@@ -36,6 +36,17 @@ invoke<Settings>("get_settings").then(reflect).catch(() => {
   document.documentElement.dataset.theme = "default";
 });
 
+// Show the live count of active Claude Code sessions in the status line; refresh periodically.
+async function refreshStatus() {
+  try {
+    const label = await invoke<string>("get_status");
+    const s = panel.querySelector(".sp-status");
+    if (s) s.textContent = label;
+  } catch { /* ignore */ }
+}
+refreshStatus();
+setInterval(refreshStatus, 5000);
+
 // The window is fixed-size (resizing a transparent WebView2 window flashes); the drawers scroll
 // inside it and animate open via CSS — no window resize, so no flash.
 

@@ -28,9 +28,44 @@ fn hidden_recently() -> bool {
 
 /// Live, app-wide settings. `config` mirrors the persisted Config (the panel-editable subset
 /// is what matters here); `paused` is runtime-only (a global mute, reset on restart).
+/// `sessions` maps each project dir seen via a hook to when it was last active, so the panel
+/// can show how many Claude Code sessions are currently active.
 pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
+    pub sessions: Mutex<std::collections::HashMap<String, Instant>>,
+}
+
+/// How recently a project must have fired a hook to count as an active session.
+const SESSION_WINDOW: Duration = Duration::from_secs(300);
+
+/// Record that `project_dir` is active right now (called per hook request).
+pub fn record_session(state: &AppState, project_dir: &str) {
+    if !project_dir.is_empty() {
+        state.sessions.lock().unwrap().insert(project_dir.to_string(), Instant::now());
+    }
+}
+
+/// The status-line text for the given number of active Claude Code sessions.
+pub fn status_label(instances: usize) -> String {
+    match instances {
+        0 => "Listening".to_string(),
+        1 => "1 Claude Code instance".to_string(),
+        n => format!("{n} Claude Code instances"),
+    }
+}
+
+#[tauri::command]
+pub fn get_status(state: tauri::State<AppState>) -> String {
+    let now = Instant::now();
+    let n = state
+        .sessions
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|t| now.duration_since(**t) < SESSION_WINDOW)
+        .count();
+    status_label(n)
 }
 
 /// Whether a request should defer (Ask) without showing a box.
@@ -237,6 +272,13 @@ mod tests {
     fn paused_defers() {
         assert!(should_defer(true));
         assert!(!should_defer(false));
+    }
+
+    #[test]
+    fn status_label_pluralizes() {
+        assert_eq!(status_label(0), "Listening");
+        assert_eq!(status_label(1), "1 Claude Code instance");
+        assert_eq!(status_label(3), "3 Claude Code instances");
     }
 
     #[test]

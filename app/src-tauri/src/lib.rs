@@ -160,6 +160,7 @@ pub fn run() {
             presenter::box_ready,
             presenter::warm_done,
             settings_window::get_theme,
+            settings_window::get_status,
             settings_window::get_settings,
             settings_window::set_setting,
             settings_window::set_paused,
@@ -231,6 +232,7 @@ pub fn run() {
             app.manage(settings_window::AppState {
                 config: std::sync::Mutex::new(cfg.clone()),
                 paused: std::sync::atomic::AtomicBool::new(false),
+                sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
             });
             let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {
