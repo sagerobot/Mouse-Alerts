@@ -2,6 +2,14 @@
 
 use tauri::{Manager, PhysicalPosition};
 
+/// The configured theme, stored at startup so the settings webview can read it.
+pub struct ThemeName(pub String);
+
+#[tauri::command]
+pub fn get_theme(theme: tauri::State<ThemeName>) -> String {
+    theme.0.clone()
+}
+
 /// Top-left for the panel window so it sits in the work area's bottom-right corner.
 pub fn anchor_top_left(work: (i32, i32, i32, i32), panel: (u32, u32), margin: i32) -> (i32, i32) {
     let (left, top, right, bottom) = work;

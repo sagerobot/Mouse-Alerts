@@ -123,7 +123,7 @@ pub fn run() {
             None::<Vec<&str>>,
         ))
         .manage(Pending::default())
-        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready, presenter::warm_done])
+        .invoke_handler(tauri::generate_handler![presenter::submit_decision, presenter::box_ready, presenter::warm_done, settings_window::get_theme])
         .setup(|app| {
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;
@@ -175,6 +175,7 @@ pub fn run() {
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();
             let cfg = load_config();
+            app.manage(settings_window::ThemeName(cfg.theme.clone()));
             let presenter = Arc::new(TauriPresenter {
                 app: handle,
                 suppress_in_vscode: cfg.suppress_in_vscode,

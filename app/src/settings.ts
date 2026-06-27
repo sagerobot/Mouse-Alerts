@@ -1,4 +1,10 @@
 import "./theme.css";
 import "./settings.css";
-// Phase 2A shell — panel UI is added in Task 4.
-document.getElementById("panel-root")!.textContent = "settings";
+import { buildPanel } from "./settings-ui";
+import { invoke } from "@tauri-apps/api/core";
+
+invoke<string>("get_theme")
+  .then((t) => { document.documentElement.dataset.theme = t || "default"; })
+  .catch(() => { document.documentElement.dataset.theme = "default"; });
+
+document.getElementById("panel-root")!.replaceChildren(buildPanel());

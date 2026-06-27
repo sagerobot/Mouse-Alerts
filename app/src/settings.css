@@ -1,1 +1,20 @@
-html, body { margin: 0; background: transparent; overflow: hidden; }
+html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font, "Segoe UI", system-ui, sans-serif); }
+body { padding: 14px; box-sizing: border-box; color: var(--ma-fg, #e6e6f0); }
+.sp-panel { position: relative; background: #191925; border: 1px solid #2c2c3e; border-radius: 16px; box-shadow: 0 14px 40px rgba(0,0,0,.55); overflow: hidden; }
+.sp-tail { position: absolute; bottom: -8px; right: 34px; width: 18px; height: 18px; background: #191925; border-right: 1px solid #2c2c3e; border-bottom: 1px solid #2c2c3e; transform: rotate(45deg); }
+.sp-head { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border-bottom: 1px solid #2c2c3e; }
+.sp-logo { width: 26px; height: 26px; border-radius: 8px; background: conic-gradient(from 0deg, #89b4fa, #cba6f7, #fab387, #89b4fa); }
+.sp-title { font-size: 15px; font-weight: 700; flex: 1; }
+.sp-status { font-size: 11px; color: #a6e3a1; }
+.sp-cc { margin: 10px 13px; background: #1d1d2b; border: 1px solid #2c2c3e; border-radius: 13px; padding: 12px; }
+.sp-master { display: flex; align-items: center; }
+.sp-master-label { font-size: 15px; font-weight: 700; flex: 1; }
+.sp-master-tog { width: 42px; height: 24px; border-radius: 14px; background: #a6e3a1; position: relative; }
+.sp-master-tog::after { content: ""; position: absolute; top: 3px; left: 21px; width: 18px; height: 18px; border-radius: 50%; background: #10241a; }
+.sp-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 11px; }
+.sp-tile { background: #21212f; border: 1px solid #2c2c3e; border-radius: 10px; padding: 10px 4px; text-align: center; font-size: 11px; color: #cdd0e6; cursor: pointer; }
+.sp-tile:hover { background: #272738; }
+.sp-drawer { border-top: 1px solid #23232f; }
+.sp-drawer-head { display: flex; align-items: center; padding: 13px 16px; cursor: pointer; }
+.sp-drawer-title { font-size: 13.5px; font-weight: 600; flex: 1; }
+.sp-chevron { color: #8a8a9a; }
