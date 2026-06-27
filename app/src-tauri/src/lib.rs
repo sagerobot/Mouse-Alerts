@@ -3,6 +3,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{Manager, PhysicalPosition};
 
+mod peacock;
 mod presenter;
 use presenter::{Pending, TauriPresenter};
 
