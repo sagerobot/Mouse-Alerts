@@ -32,6 +32,8 @@ pub struct TauriPresenter {
     /// that window, which is only true while suppression is on. The mouse-away and absolute
     /// backstops still apply either way.
     pub suppress_in_vscode: bool,
+    /// Mirror of `Config::theme` — emitted with each payload so the webview can set data-theme.
+    pub theme: String,
 }
 
 impl Presenter for TauriPresenter {
@@ -42,6 +44,7 @@ impl Presenter for TauriPresenter {
     ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
         let app = self.app.clone();
         let suppress_in_vscode = self.suppress_in_vscode;
+        let theme = self.theme.clone();
         Box::pin(async move {
             // Serialize: only one box is shown at a time. Concurrent requests queue here.
             let sem = app.state::<Pending>().sem.clone();
@@ -69,6 +72,7 @@ impl Presenter for TauriPresenter {
                 "reasons":      class.reasons,
                 "category":     cat,
                 "peacockColor": peacock,
+                "theme": theme,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window

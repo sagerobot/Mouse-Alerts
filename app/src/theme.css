@@ -27,6 +27,9 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-box[data-category="wait"] { --cat: #a6e3a1; }
 .ma-box[data-category="tool"] { --cat: #9399b2; }
 
+/* Shared large category icon — only the "panel" theme shows it. */
+.ma-bigicon { display: none; }
+
 .ma-box {
   position: relative; background: var(--ma-bg); color: var(--ma-fg);
   border: var(--ma-border-w) solid var(--cat); border-radius: var(--ma-radius);

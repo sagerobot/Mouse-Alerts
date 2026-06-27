@@ -8,6 +8,7 @@ export type Payload = {
   reasons: string[];
   category?: string;
   peacockColor?: string | null;
+  theme?: string;
 };
 
 export function basename(p: string): string {
@@ -64,6 +65,13 @@ export function renderBox(p: Payload, onDecision: (d: "allow" | "deny" | "ask") 
   const box = document.createElement("div");
   box.className = "ma-box" + (p.dangerous ? " ma-danger" : "");
   box.dataset.category = meta.icon; // always a known key; unknown cats map to "tool"
+
+  // Shared large category icon — hidden by default; the "panel" theme reveals it.
+  const big = document.createElement("div");
+  big.className = "ma-bigicon";
+  big.innerHTML = svgIcon(meta.icon);
+  box.appendChild(big);
+
   if (p.peacockColor) box.style.setProperty("--peacock", p.peacockColor);
 
   // Close (safety hatch) — defers to terminal. Lives at the far right of the header band.

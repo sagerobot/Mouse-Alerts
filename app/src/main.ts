@@ -9,6 +9,7 @@ const root = document.getElementById("app")!;
 
 listen<Payload>("ma://show", async (e) => {
   const box = renderBox(e.payload, (d) => invoke("submit_decision", { decision: d }));
+  document.documentElement.dataset.theme = e.payload.theme || "default";
   root.replaceChildren(box);
   // Size the window to the content, then show it. We measure synchronously:
   // getBoundingClientRect forces a layout reflow, which works even when the window has

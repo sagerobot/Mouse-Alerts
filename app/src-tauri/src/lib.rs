@@ -162,6 +162,7 @@ pub fn run() {
             let presenter = Arc::new(TauriPresenter {
                 app: handle,
                 suppress_in_vscode: cfg.suppress_in_vscode,
+                theme: cfg.theme.clone(),
             });
             tauri::async_runtime::spawn(async move {
                 loop {

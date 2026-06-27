@@ -52,11 +52,16 @@ pub struct Config {
     /// so the at-cursor box is redundant. Set to false to always show the box.
     #[serde(default = "default_suppress_in_vscode")]
     pub suppress_in_vscode: bool,
+    /// Alert theme name: one of "default", "glass", "brutal", "terminal", "panel".
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 fn default_suppress_in_vscode() -> bool {
     false
 }
+
+fn default_theme() -> String { "default".to_string() }
 
 fn default_destructive() -> Vec<String> {
     ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
@@ -90,6 +95,7 @@ impl Default for Config {
             secret_patterns: default_secret(),
             path_tools: default_path_tools(),
             suppress_in_vscode: default_suppress_in_vscode(),
+            theme: default_theme(),
         }
     }
 }
@@ -233,6 +239,13 @@ mod tests {
         let cfg = Config::from_toml(toml).unwrap();
         assert_eq!(cfg.destructive_patterns, vec!["boom".to_string()]);
         assert!(cfg.git_patterns.is_empty());
+    }
+
+    #[test]
+    fn config_theme_defaults_and_parses() {
+        assert_eq!(Config::default().theme, "default");
+        let cfg = Config::from_toml("theme = \"glass\"").unwrap();
+        assert_eq!(cfg.theme, "glass");
     }
 
     #[test]

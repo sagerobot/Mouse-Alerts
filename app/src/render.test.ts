@@ -86,6 +86,13 @@ describe("renderBox", () => {
     expect(spy).toHaveBeenCalledWith("ask");
   });
 
+  it("includes a hidden big-icon element carrying the category icon", () => {
+    const el = renderBox({ ...base, category: "git" }, () => {});
+    const big = el.querySelector(".ma-bigicon");
+    expect(big).toBeTruthy();
+    expect(big!.querySelector("svg")).toBeTruthy(); // reuses the category icon
+  });
+
   it("calls onDecision with the clicked action", () => {
     const spy = vi.fn();
     const el = renderBox(base, spy);
