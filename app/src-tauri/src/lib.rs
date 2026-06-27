@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{Manager, PhysicalPosition};
+use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod peacock;
 mod presenter;
@@ -70,11 +70,33 @@ pub fn position_box_at_cursor(
     let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
 }
 
-fn show_box_at_cursor(app: &tauri::AppHandle) {
+/// Tray "Test box" handler: emit a representative `ma://show` payload so the box renders a
+/// real alert (the frontend sizes it and calls `box_ready`, which drops it at the cursor).
+/// Cycles through one sample per click so every variant — git, danger, edit, question,
+/// notification — can be previewed. (Previously this just showed an empty box window.)
+fn show_test_box(app: &tauri::AppHandle) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static IDX: AtomicUsize = AtomicUsize::new(0);
+    let samples = [
+        serde_json::json!({ "kind":"approval","project":"Mouse-Alerts","tool":"Bash",
+            "summary":"Push to origin/main","detail":"git push origin main",
+            "dangerous":false,"reasons":[],"category":"git","peacockColor":"#2aa889" }),
+        serde_json::json!({ "kind":"approval","project":"infra-terraform","tool":"Bash",
+            "summary":"Remove build folder","detail":"rm -rf build",
+            "dangerous":true,"reasons":["Destructive file operation"],"category":"run","peacockColor":"#e08a3c" }),
+        serde_json::json!({ "kind":"approval","project":"api","tool":"Write",
+            "summary":"","detail":"C:/proj/src/auth.rs",
+            "dangerous":false,"reasons":[],"category":"edit","peacockColor":serde_json::Value::Null }),
+        serde_json::json!({ "kind":"question","project":"my-portfolio-site","tool":"AskUserQuestion",
+            "summary":"Which database?","detail":"Postgres\nSQLite\nMySQL",
+            "dangerous":false,"reasons":[],"category":"ask","peacockColor":"#d4a72c" }),
+        serde_json::json!({ "kind":"notification","project":"dotfiles","tool":"",
+            "summary":"Claude is waiting for you","detail":"",
+            "dangerous":false,"reasons":[],"category":"wait","peacockColor":"#8b5cf6" }),
+    ];
+    let i = IDX.fetch_add(1, Ordering::Relaxed) % samples.len();
     if let Some(win) = app.get_webview_window("box") {
-        position_box_at_cursor(app, &win, None);
-        let _ = win.show();
-        let _ = win.set_always_on_top(true);
+        let _ = win.emit("ma://show", samples[i].clone());
     }
 }
 
@@ -116,7 +138,7 @@ pub fn run() {
                 .icon(app.default_window_icon().unwrap().clone())
                 .menu(&menu)
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "test" => show_box_at_cursor(app),
+                    "test" => show_test_box(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })

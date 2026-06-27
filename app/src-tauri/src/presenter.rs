@@ -201,5 +201,9 @@ pub fn submit_decision(app: AppHandle, decision: String) {
     };
     if let Some(tx) = app.state::<Pending>().slot.lock().unwrap().take() {
         let _ = tx.send(d);
+    } else if let Some(win) = app.get_webview_window("box") {
+        // No pending real request (e.g. the tray "Test box" preview) — nothing to decide,
+        // so just dismiss the box on any button/close click.
+        let _ = win.hide();
     }
 }
