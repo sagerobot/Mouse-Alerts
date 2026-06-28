@@ -71,6 +71,9 @@ pub struct Config {
     pub exit_fullscreen_on_alert: bool,
     #[serde(default = "default_game_mode")]
     pub game_mode: bool,
+    /// Leave Spotify playing when an alert pauses media (only video/other sessions get paused).
+    #[serde(default = "default_keep_spotify_playing")]
+    pub keep_spotify_playing: bool,
 }
 
 fn default_suppress_in_vscode() -> bool {
@@ -87,6 +90,7 @@ fn default_launch_at_login() -> bool { true }
 fn default_pause_on_alert() -> bool { true }
 fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
+fn default_keep_spotify_playing() -> bool { true }
 
 fn default_destructive() -> Vec<String> {
     ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
@@ -129,6 +133,7 @@ impl Default for Config {
             pause_on_alert: default_pause_on_alert(),
             exit_fullscreen_on_alert: default_exit_fullscreen_on_alert(),
             game_mode: default_game_mode(),
+            keep_spotify_playing: default_keep_spotify_playing(),
         }
     }
 }
@@ -338,5 +343,17 @@ mod tests {
         assert_eq!(back.pause_on_alert, false);
         assert_eq!(back.exit_fullscreen_on_alert, true);
         assert_eq!(back.game_mode, true);
+    }
+
+    #[test]
+    fn keep_spotify_playing_defaults_true_and_round_trips() {
+        assert_eq!(Config::default().keep_spotify_playing, true);
+        let from_empty = Config::from_toml("").unwrap();
+        assert_eq!(from_empty.keep_spotify_playing, true);
+        let mut c = Config::default();
+        c.keep_spotify_playing = false;
+        let s = c.to_toml().unwrap();
+        let back = Config::from_toml(&s).unwrap();
+        assert_eq!(back.keep_spotify_playing, false);
     }
 }
