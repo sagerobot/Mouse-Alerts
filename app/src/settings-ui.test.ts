@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPanel, setGameModeLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
 
 describe("buildPanel", () => {
   it("has a lean command center (alerts pause + sound + vscode) and test/quit actions", () => {
@@ -49,5 +49,19 @@ describe("media action settings", () => {
     for (const key of ["pause_on_alert", "exit_fullscreen_on_alert"]) {
       expect(el.querySelector<HTMLElement>(`.sp-toggle[data-setting="${key}"]`)!.hasAttribute("disabled")).toBe(false);
     }
+  });
+
+  it("renders the keep-Spotify-playing toggle in the Media drawer", () => {
+    const el = buildPanel();
+    expect(el.querySelector('.sp-toggle[data-setting="keep_spotify_playing"]')).toBeTruthy();
+  });
+
+  it("setSpotifyLock disables/enables the keep-Spotify toggle", () => {
+    const el = buildPanel();
+    const sel = '.sp-toggle[data-setting="keep_spotify_playing"]';
+    setSpotifyLock(el, true);
+    expect(el.querySelector<HTMLElement>(sel)!.hasAttribute("disabled")).toBe(true);
+    setSpotifyLock(el, false);
+    expect(el.querySelector<HTMLElement>(sel)!.hasAttribute("disabled")).toBe(false);
   });
 });

@@ -35,6 +35,7 @@ const TIPS = {
   pauseOnAlert: "When you click OK on a waiting or question alert, pause whatever video or music is playing so you can focus on Claude.",
   exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
   gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
+  keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -53,6 +54,7 @@ const DRAWERS: { name: string; body: string }[] = [
   { name: "Media", body:
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
       row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
+      row("Keep Spotify playing", toggle("keep_spotify_playing"), TIPS.keepSpotifyPlaying) +
       row("Game mode", toggle("game_mode"), TIPS.gameMode),
   },
   { name: "General", body:
@@ -70,6 +72,15 @@ export function setGameModeLock(panel: HTMLElement, on: boolean): void {
     const rowEl = t?.closest<HTMLElement>(".sp-row");
     if (rowEl) rowEl.classList.toggle("sp-row-disabled", on);
   }
+}
+
+// "Keep Spotify playing" only matters while we pause on alert and game mode is off; grey it out
+// (and block clicks) otherwise. Caller passes the combined condition. Pure DOM so it is testable.
+export function setSpotifyLock(panel: HTMLElement, disabled: boolean): void {
+  const t = panel.querySelector<HTMLElement>('.sp-toggle[data-setting="keep_spotify_playing"]');
+  if (t) t.toggleAttribute("disabled", disabled);
+  const rowEl = t?.closest<HTMLElement>(".sp-row");
+  if (rowEl) rowEl.classList.toggle("sp-row-disabled", disabled);
 }
 
 export function buildPanel(): HTMLElement {

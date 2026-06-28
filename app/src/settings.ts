@@ -1,19 +1,19 @@
 import "./theme.css";
 import "./settings.css";
-import { buildPanel, setGameModeLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
-  pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean;
+  pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
 };
 
 const CAMEL: Record<string, keyof Settings> = {
   theme: "theme", suppress_in_vscode: "suppressInVscode", reduce_motion: "reduceMotion",
   text_scale: "textScale", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
   launch_at_login: "launchAtLogin",
-  pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode",
+  pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
 };
 
 const panel = buildPanel();
@@ -26,6 +26,7 @@ function reflect(s: Settings) {
     t.setAttribute("aria-checked", String(!!s[CAMEL[key]]));
   });
   setGameModeLock(panel, !!s.gameMode);
+  setSpotifyLock(panel, !!s.gameMode || !s.pauseOnAlert);
   const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="text_scale"]');
   if (slider) slider.value = String(s.textScale ?? 1);
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
@@ -77,6 +78,11 @@ panel.addEventListener("click", async (e) => {
     toggle.setAttribute("aria-checked", String(on));
     await setSetting(toggle.dataset.setting!, on);
     if (toggle.dataset.setting === "game_mode") setGameModeLock(panel, on);
+    if (toggle.dataset.setting === "game_mode" || toggle.dataset.setting === "pause_on_alert") {
+      const gm = panel.querySelector('.sp-toggle[data-setting="game_mode"]')?.getAttribute("aria-checked") === "true";
+      const pa = panel.querySelector('.sp-toggle[data-setting="pause_on_alert"]')?.getAttribute("aria-checked") === "true";
+      setSpotifyLock(panel, gm || !pa);
+    }
     return;
   }
 
