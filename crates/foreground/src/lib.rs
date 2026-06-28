@@ -182,6 +182,35 @@ pub fn send_media_play_pause() {
     unsafe { tap_key(VK_MEDIA_PLAY_PAUSE) }
 }
 
+/// Pause the current media session, but only if it is actively `Playing`. Never starts playback
+/// (unlike the `VK_MEDIA_PLAY_PAUSE` toggle). Skips the session when `keep_spotify` is true and it
+/// belongs to Spotify. Best-effort: any WinRT failure (no session, denied, etc.) simply does
+/// nothing — we never fall back to a blind toggle, since that toggle is the bug this replaces.
+#[cfg(windows)]
+pub fn pause_active_media(keep_spotify: bool) {
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager as SessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
+    };
+    // Closure so `?` short-circuits to a swallowed error. `GetCurrentSession` yields no usable
+    // session when nothing is registered; that surfaces as an Err here and is ignored.
+    let _ = (|| -> windows::core::Result<()> {
+        let manager = SessionManager::RequestAsync()?.get()?;
+        let session = manager.GetCurrentSession()?;
+        if keep_spotify {
+            if let Ok(id) = session.SourceAppUserModelId() {
+                if is_spotify_app_id(&id.to_string()) {
+                    return Ok(());
+                }
+            }
+        }
+        if session.GetPlaybackInfo()?.PlaybackStatus()? == PlaybackStatus::Playing {
+            session.TryPauseAsync()?.get()?;
+        }
+        Ok(())
+    })();
+}
+
 /// Bring `hwnd` to the foreground and send it Esc, to drop a fullscreen video back to windowed.
 /// `SetForegroundWindow` is allowed here because the caller fires this right after the user
 /// clicked our box, so our process holds the last-input privilege Windows requires.

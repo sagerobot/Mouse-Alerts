@@ -12,4 +12,6 @@ features = [
     "Win32_System_ProcessStatus",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Graphics_Gdi",
+    "Media_Control",
+    "Foundation",
 ]
