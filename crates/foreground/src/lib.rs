@@ -167,6 +167,13 @@ unsafe fn tap_key(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) 
     SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
 }
 
+/// True if an SMTC session's `SourceAppUserModelId` belongs to Spotify — the desktop
+/// `Spotify.exe` or the Store `...SpotifyMusic...!Spotify` AUMID. Case-insensitive substring
+/// so it covers both without an exact-id table; pure so it is unit-tested on every platform.
+pub fn is_spotify_app_id(id: &str) -> bool {
+    id.to_lowercase().contains("spotify")
+}
+
 /// Tap the system media play/pause key. Routed system-wide to the active media session, so it
 /// pauses (or resumes) whatever is playing without needing a target window.
 #[cfg(windows)]
@@ -256,5 +263,15 @@ mod tests {
         assert!(!rect_is_fullscreen(Rect { left: 0, top: 0, right: 1920, bottom: 1032 }, monitor));
         // A small windowed video → NOT fullscreen.
         assert!(!rect_is_fullscreen(Rect { left: 100, top: 100, right: 900, bottom: 600 }, monitor));
+    }
+
+    #[test]
+    fn spotify_app_id_matches_desktop_and_store_case_insensitive() {
+        assert!(is_spotify_app_id("Spotify.exe"));
+        assert!(is_spotify_app_id("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
+        assert!(is_spotify_app_id("SPOTIFY.EXE"));
+        assert!(!is_spotify_app_id("chrome.exe"));
+        assert!(!is_spotify_app_id("msedge.exe"));
+        assert!(!is_spotify_app_id(""));
     }
 }
