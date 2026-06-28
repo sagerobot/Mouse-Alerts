@@ -164,6 +164,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "pause_on_alert"          => { if let Some(b) = value.as_bool() { cfg.pause_on_alert = b; } }
         "exit_fullscreen_on_alert"=> { if let Some(b) = value.as_bool() { cfg.exit_fullscreen_on_alert = b; } }
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
+        "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         // "launch_at_login" is intentionally NOT handled here: it must go through
         // set_launch_at_login, which also toggles the OS autostart. Routing it through the
         // generic set_setting would persist the flag while leaving autostart out of sync.
@@ -197,6 +198,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "pauseOnAlert": cfg.pause_on_alert,
         "exitFullscreenOnAlert": cfg.exit_fullscreen_on_alert,
         "gameMode": cfg.game_mode,
+        "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "paused": state.paused.load(Ordering::Relaxed),
     })
 }

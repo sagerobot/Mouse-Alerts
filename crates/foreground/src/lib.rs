@@ -174,14 +174,6 @@ pub fn is_spotify_app_id(id: &str) -> bool {
     id.to_lowercase().contains("spotify")
 }
 
-/// Tap the system media play/pause key. Routed system-wide to the active media session, so it
-/// pauses (or resumes) whatever is playing without needing a target window.
-#[cfg(windows)]
-pub fn send_media_play_pause() {
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_MEDIA_PLAY_PAUSE;
-    unsafe { tap_key(VK_MEDIA_PLAY_PAUSE) }
-}
-
 /// Pause the current media session, but only if it is actively `Playing`. Never starts playback
 /// (unlike the `VK_MEDIA_PLAY_PAUSE` toggle). Skips the session when `keep_spotify` is true and it
 /// belongs to Spotify. Best-effort: any WinRT failure (no session, denied, etc.) simply does

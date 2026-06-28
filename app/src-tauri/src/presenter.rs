@@ -229,10 +229,10 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
 /// not call this, so it never fires for ignored alerts.
 #[tauri::command]
 pub fn engage_alert(app: AppHandle) {
-    let (pause, exit_fs, game) = {
+    let (pause, exit_fs, game, keep_spotify) = {
         let st = app.state::<crate::settings_window::AppState>();
         let cfg = st.config.lock().unwrap();
-        (cfg.pause_on_alert, cfg.exit_fullscreen_on_alert, cfg.game_mode)
+        (cfg.pause_on_alert, cfg.exit_fullscreen_on_alert, cfg.game_mode, cfg.keep_spotify_playing)
     };
     if game {
         return;
@@ -255,7 +255,7 @@ pub fn engage_alert(app: AppHandle) {
         }
     }
     if pause {
-        foreground::send_media_play_pause();
+        foreground::pause_active_media(keep_spotify);
     }
 }
 
