@@ -17,11 +17,11 @@ terminal prompt.
   per connection.
 - `crates/classify` — risk classifier **and** the `Config` settings struct
   (serialized to `config.toml`).
-- `crates/foreground` — Win32 helpers: foreground window + handle, fullscreen
-  detection (`rect_is_fullscreen`/`is_fullscreen`), input synthesis
-  (`send_media_play_pause`, `exit_fullscreen` = SetForegroundWindow + Esc), and
-  the "matching VS Code window?" suppression logic. Pure predicates are always
-  compiled & unit-tested; the Win32 glue is `#[cfg(windows)]`.
+- `crates/foreground` — Win32/WinRT helpers: foreground window + handle, fullscreen
+  detection (`rect_is_fullscreen`/`is_fullscreen`), `exit_fullscreen`
+  (SetForegroundWindow + Esc), SMTC media pause (`pause_active_media` +
+  `is_spotify_app_id`), and the "matching VS Code window?" suppression logic. Pure
+  predicates are always compiled & unit-tested; the Win32/WinRT glue is `#[cfg(windows)]`.
 - `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain).
 - `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code runs; reads the
   hook JSON on stdin and sends a `Request` over the pipe.
@@ -110,12 +110,18 @@ Pause / exit-fullscreen (tray panel → **Media** drawer):
   appears (before the box steals focus) and stored in `AppState.engage_hwnd`. On
   OK, `engage_alert` runs: exit-fullscreen = `SetForegroundWindow(target)` +
   `SendInput(Esc)`, only if the window is still fullscreen; pause =
-  `SendInput(VK_MEDIA_PLAY_PAUSE)` (system-wide).
+  `pause_active_media(keep_spotify_playing)` — the **SMTC** path
+  (`GlobalSystemMediaTransportControlsSessionManager`). It pauses the **current**
+  media session **only if it is actively `Playing`** (so it never starts playback,
+  unlike the old `VK_MEDIA_PLAY_PAUSE` toggle), and skips the session when
+  `keep_spotify_playing` is on and it's Spotify (matched by `SourceAppUserModelId`).
+  Best-effort: any WinRT failure does nothing — never falls back to a key toggle.
 - **Ordering matters — `engage_alert` runs exit-fullscreen FIRST, pause LAST.**
-  The media key is injected while the alert box is foreground; if pause ran first
-  and exit-fullscreen then stole foreground, the foreground change raced and
-  dropped the queued media key (fullscreen videos exited but kept playing).
-  Exit-first / pause-last keeps the pause reliable (the video is windowed and the
+  Originally the pause was a system-wide media *key* injected while the alert box
+  was foreground; if pause ran first and exit-fullscreen then stole foreground, the
+  foreground change raced and dropped the queued key (fullscreen videos exited but
+  kept playing). The SMTC pause targets a specific session and is more robust, but
+  the exit-first / pause-last order is preserved (the video is windowed and the
   foreground is stable by the time pause is sent).
 
 Config-key casing: snake_case in `config.toml` / `set_setting`; camelCase in
