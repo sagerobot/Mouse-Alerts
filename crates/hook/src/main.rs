@@ -42,7 +42,7 @@ fn parse_hook_input(v: &Value) -> Request {
         (RequestKind::Approval, summary, detail)
     };
 
-    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail }
+    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail, last_message: String::new() }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -101,6 +101,53 @@ fn log_invocation(note: &str) {
     }
 }
 
+/// Pull the text of the LAST assistant message out of a Claude Code transcript (JSONL: one
+/// event per line). Each assistant event looks like
+/// `{"type":"assistant","message":{"content":[{"type":"text","text":"..."}]}}`.
+/// Concatenates all text blocks of that last assistant message. Pure → unit-tested.
+fn extract_last_assistant_message(jsonl: &str) -> Option<String> {
+    let mut last: Option<String> = None;
+    for line in jsonl.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        if v["type"].as_str() != Some("assistant") {
+            continue;
+        }
+        if let Some(content) = v["message"]["content"].as_array() {
+            let text: String = content
+                .iter()
+                .filter_map(|b| b["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("");
+            if !text.is_empty() {
+                last = Some(text);
+            }
+        }
+    }
+    last
+}
+
+/// Best-effort: read Claude's last message for the Stop payload — prefer the inline
+/// `last_assistant_message` field, else parse it from the transcript file.
+fn read_last_message(v: &Value) -> String {
+    if let Some(s) = v["last_assistant_message"].as_str() {
+        if !s.is_empty() {
+            return s.to_string();
+        }
+    }
+    if let Some(path) = v["transcript_path"].as_str() {
+        if let Ok(contents) = std::fs::read_to_string(path) {
+            if let Some(msg) = extract_last_assistant_message(&contents) {
+                return msg;
+            }
+        }
+    }
+    String::new()
+}
+
 /// Build the fire-and-forget "Claude is waiting for you" alert from a Stop payload.
 fn stop_notification(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
@@ -111,6 +158,7 @@ fn stop_notification(v: &Value) -> Request {
         tool: String::new(),
         summary: "Claude is waiting for you".to_string(),
         detail: String::new(),
+        last_message: read_last_message(v),
     }
 }
 
@@ -237,5 +285,33 @@ mod tests {
     fn ask_emits_no_output_so_terminal_prompt_shows() {
         // PermissionRequest has no "ask" behavior: deferring means writing nothing.
         assert!(decision_to_output(Decision::Ask).is_none());
+    }
+
+    #[test]
+    fn stop_uses_last_assistant_message_field_when_present() {
+        let v = json!({
+            "hook_event_name": "Stop",
+            "cwd": r"C:\proj\Mouse Alerts",
+            "last_assistant_message": "Choose: 1. Subagent-Driven development"
+        });
+        let req = stop_notification(&v);
+        assert_eq!(req.last_message, "Choose: 1. Subagent-Driven development");
+    }
+
+    #[test]
+    fn extract_last_assistant_message_reads_last_assistant_text() {
+        // Two assistant messages; the LAST one wins. User lines are ignored.
+        let jsonl = concat!(
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"first"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the last one"}]}}"#, "\n",
+        );
+        assert_eq!(extract_last_assistant_message(jsonl).as_deref(), Some("the last one"));
+    }
+
+    #[test]
+    fn extract_last_assistant_message_none_when_no_assistant() {
+        let jsonl = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#;
+        assert_eq!(extract_last_assistant_message(jsonl), None);
     }
 }
