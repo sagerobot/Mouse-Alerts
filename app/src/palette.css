@@ -1,4 +1,6 @@
 html, body { margin: 0; background: transparent; overflow: hidden; }
+/* Inset the content so the item drop-shadows have room (matches PAD in palette.ts). */
+body { padding: 10px; box-sizing: border-box; }
 .qr-palette {
   display: inline-flex; flex-direction: column; gap: 6px; padding: 8px;
   font-family: system-ui, sans-serif;
