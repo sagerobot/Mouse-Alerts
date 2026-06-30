@@ -127,6 +127,27 @@ Pause / exit-fullscreen (tray panel → **Media** drawer):
 Config-key casing: snake_case in `config.toml` / `set_setting`; camelCase in
 `get_settings` JSON / the frontend.
 
+## Quick Replies (mouse-driven canned responses)
+
+Press a side mouse button (default **MB5**; configurable to MB4) while **VS Code is the
+foreground window** to pop a small palette of canned replies at the cursor; clicking one
+restores focus to VS Code and types the reply + Enter (no keyboard). For replying to Claude
+Code without leaving the mouse.
+
+- A global `WH_MOUSE_LL` hook (`app/src-tauri/src/mouse_hook.rs`) swallows the configured
+  XBUTTON only when enabled AND foreground is `Code.exe`; elsewhere the button passes through.
+  It captures the foreground HWND on the press and signals the palette.
+- The palette (`app/src-tauri/src/palette.rs` + `app/src/palette.ts`) is its own focusable
+  window; click-away (blur) or Esc dismisses it. On pick, `foreground::type_text` does
+  `SetForegroundWindow(captured)` + Unicode `SendInput` + Enter (no clipboard).
+- Which replies show is decided by `classify::resolve_quick_replies`: case-insensitive
+  substring rules matched against **Claude's last message**, falling back to a Default set.
+  The last message is cached from the **Stop** hook (`last_assistant_message`, else parsed
+  from `transcript_path`) via `Presenter::observe` → `AppState.last_message`.
+- Edit replies/rules in the tray panel's **Quick Replies** drawer. Config lives in
+  `classify::Config.quick_reply` (`[quick_reply]` + `[[quick_reply.rule]]` in `config.toml`).
+- Tray **Test palette** shows the palette on demand (targets the current foreground window).
+
 ## Testing alerts manually
 
 Real alerts need a hook event. To fire one on demand, inject a framed `Request`
