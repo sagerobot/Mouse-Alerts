@@ -25,6 +25,21 @@ pub fn is_matching_vscode(fg: Option<&ForegroundInfo>, project: &str) -> bool {
     matches!(fg, Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project))
 }
 
+/// True when the foreground window belongs to VS Code (`Code.exe`), regardless of project.
+/// The quick-reply palette is not project-specific, so any VS Code window qualifies.
+pub fn is_vscode_foreground(fg: Option<&ForegroundInfo>) -> bool {
+    matches!(fg, Some(info) if is_vscode(&info.process_name))
+}
+
+/// Map a configured trigger-button name to its Win32 XBUTTON code: 1 = MB4 (XBUTTON1),
+/// 2 = MB5 (XBUTTON2). Unknown values default to MB5. Pure → unit-tested everywhere.
+pub fn trigger_button_code(name: &str) -> u16 {
+    match name.to_lowercase().as_str() {
+        "mb4" | "xbutton1" => 1,
+        _ => 2,
+    }
+}
+
 /// A pixel rectangle in virtual-screen coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -217,6 +232,45 @@ pub fn exit_fullscreen(hwnd: isize) {
     }
 }
 
+/// Restore focus to `hwnd`, type `text` as Unicode keystrokes, then optionally press Enter.
+/// Used by the quick-reply palette after the user clicks a response. Does NOT touch the
+/// clipboard. `SetForegroundWindow` is allowed because this fires right after our palette
+/// click (our process holds the last-input privilege). Best-effort: errors are swallowed.
+#[cfg(windows)]
+pub fn type_text(hwnd: isize, text: &str, press_enter: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_RETURN,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe {
+        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        for unit in text.encode_utf16() {
+            let inputs = [
+                INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE,
+                        ..Default::default()
+                    } },
+                },
+                INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                        wVk: VIRTUAL_KEY(0), wScan: unit,
+                        dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, ..Default::default()
+                    } },
+                },
+            ];
+            SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
+        }
+        if press_enter {
+            tap_key(VK_RETURN);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +348,22 @@ mod tests {
         assert!(!is_spotify_app_id("chrome.exe"));
         assert!(!is_spotify_app_id("msedge.exe"));
         assert!(!is_spotify_app_id(""));
+    }
+
+    #[test]
+    fn vscode_foreground_ignores_project() {
+        assert!(is_vscode_foreground(Some(&fg("Code.exe", "anything"))));
+        assert!(is_vscode_foreground(Some(&fg("code.exe", "Other Repo — Visual Studio Code"))));
+        assert!(!is_vscode_foreground(Some(&fg("chrome.exe", "YouTube"))));
+        assert!(!is_vscode_foreground(None));
+    }
+
+    #[test]
+    fn trigger_button_code_maps_names() {
+        assert_eq!(trigger_button_code("mb5"), 2);
+        assert_eq!(trigger_button_code("MB5"), 2);
+        assert_eq!(trigger_button_code("mb4"), 1);
+        assert_eq!(trigger_button_code("xbutton1"), 1);
+        assert_eq!(trigger_button_code("garbage"), 2); // default → MB5
     }
 }
