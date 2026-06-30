@@ -74,6 +74,66 @@ pub struct Config {
     /// Leave Spotify playing when an alert pauses media (only video/other sessions get paused).
     #[serde(default = "default_keep_spotify_playing")]
     pub keep_spotify_playing: bool,
+    #[serde(default)]
+    pub quick_reply: QuickReplyConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct QuickReplyRule {
+    /// Case-insensitive substring to look for in Claude's last message.
+    pub when_contains: String,
+    /// Responses to surface when `when_contains` matches.
+    pub responses: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct QuickReplyConfig {
+    #[serde(default = "default_qr_enabled")]
+    pub enabled: bool,
+    /// Which mouse side button triggers the palette: "mb4" or "mb5".
+    #[serde(default = "default_qr_button")]
+    pub button: String,
+    /// Shown when no rule matches.
+    #[serde(default = "default_qr_default")]
+    pub default: Vec<String>,
+    /// Trigger rules. (toml key is `[[quick_reply.rule]]`.)
+    #[serde(default)]
+    pub rule: Vec<QuickReplyRule>,
+}
+
+fn default_qr_enabled() -> bool { true }
+fn default_qr_button() -> String { "mb5".to_string() }
+fn default_qr_default() -> Vec<String> {
+    vec!["sounds good".to_string(), "approved".to_string()]
+}
+
+impl Default for QuickReplyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_qr_enabled(),
+            button: default_qr_button(),
+            default: default_qr_default(),
+            rule: Vec::new(),
+        }
+    }
+}
+
+/// Resolve which responses to show. Every rule whose `when_contains` is a case-insensitive
+/// substring of `last_message` contributes its `responses` (unioned in rule order, de-duped).
+/// If no rule matches, returns `qr.default`.
+pub fn resolve_quick_replies(last_message: &str, qr: &QuickReplyConfig) -> Vec<String> {
+    let hay = last_message.to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for rule in &qr.rule {
+        if !rule.when_contains.is_empty() && hay.contains(&rule.when_contains.to_lowercase()) {
+            for r in &rule.responses {
+                if !out.contains(r) {
+                    out.push(r.clone());
+                }
+            }
+        }
+    }
+    if out.is_empty() { qr.default.clone() } else { out }
 }
 
 fn default_suppress_in_vscode() -> bool {
@@ -134,6 +194,7 @@ impl Default for Config {
             exit_fullscreen_on_alert: default_exit_fullscreen_on_alert(),
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
+            quick_reply: QuickReplyConfig::default(),
         }
     }
 }
@@ -355,5 +416,61 @@ mod tests {
         let s = c.to_toml().unwrap();
         let back = Config::from_toml(&s).unwrap();
         assert_eq!(back.keep_spotify_playing, false);
+    }
+
+    fn qr() -> QuickReplyConfig {
+        QuickReplyConfig {
+            enabled: true,
+            button: "mb5".into(),
+            default: vec!["sounds good".into(), "approved".into()],
+            rule: vec![QuickReplyRule {
+                when_contains: "Subagent-Driven".into(),
+                responses: vec!["1. Subagent".into()],
+            }],
+        }
+    }
+
+    #[test]
+    fn resolve_falls_back_to_default_when_no_rule_matches() {
+        assert_eq!(
+            resolve_quick_replies("Here is a plain message", &qr()),
+            vec!["sounds good".to_string(), "approved".to_string()]
+        );
+    }
+
+    #[test]
+    fn resolve_matches_rule_case_insensitively() {
+        assert_eq!(
+            resolve_quick_replies("Choose: 1. subagent-driven development", &qr()),
+            vec!["1. Subagent".to_string()]
+        );
+    }
+
+    #[test]
+    fn resolve_unions_and_dedups_multiple_matching_rules() {
+        let mut q = qr();
+        q.rule.push(QuickReplyRule { when_contains: "development".into(), responses: vec!["1. Subagent".into(), "yes".into()] });
+        // "Subagent-Driven development" matches both rules; "1. Subagent" appears once.
+        assert_eq!(
+            resolve_quick_replies("Subagent-Driven development", &q),
+            vec!["1. Subagent".to_string(), "yes".to_string()]
+        );
+    }
+
+    #[test]
+    fn quick_reply_defaults_and_round_trip() {
+        let c = Config::default();
+        assert_eq!(c.quick_reply.enabled, true);
+        assert_eq!(c.quick_reply.button, "mb5");
+        assert_eq!(c.quick_reply.default, vec!["sounds good".to_string(), "approved".to_string()]);
+        // Absent from toml → defaults.
+        let from_empty = Config::from_toml("").unwrap();
+        assert_eq!(from_empty.quick_reply.enabled, true);
+        // Round trip a custom rule.
+        let mut c2 = Config::default();
+        c2.quick_reply.rule = vec![QuickReplyRule { when_contains: "X".into(), responses: vec!["y".into()] }];
+        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
+        assert_eq!(back.quick_reply.rule.len(), 1);
+        assert_eq!(back.quick_reply.rule[0].when_contains, "X");
     }
 }
