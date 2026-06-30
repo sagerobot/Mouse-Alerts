@@ -236,6 +236,7 @@ pub fn run() {
                 paused: std::sync::atomic::AtomicBool::new(false),
                 sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
                 engage_hwnd: std::sync::Mutex::new(None),
+                last_message: std::sync::Mutex::new(String::new()),
             });
             let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {

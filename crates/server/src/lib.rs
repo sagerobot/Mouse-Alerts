@@ -6,6 +6,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 pub trait Presenter: Send + Sync + 'static {
+    /// Called for every request before any suppression decision, so side-effects like caching
+    /// the last message happen even when the box is suppressed. Default: no-op.
+    fn observe(&self, _req: &Request) {}
     fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>>;
 }
 
@@ -15,6 +18,7 @@ pub async fn handle_request(
     fg: Option<ForegroundInfo>,
     presenter: &dyn Presenter,
 ) -> Decision {
+    presenter.observe(&req);
     if cfg.suppress_in_vscode && !decide_show(fg.as_ref(), &req.project) {
         return Decision::Ask; // suppressed: defer to Claude's normal prompt
     }
@@ -96,6 +100,7 @@ mod tests {
             tool: "Bash".into(),
             summary: "s".into(),
             detail: detail.into(),
+            last_message: String::new(),
         }
     }
 
@@ -160,5 +165,25 @@ mod tests {
         let d = handle_request(req("rm -rf build"), &Config::default(), fg, &fp).await;
         assert_eq!(d, Decision::Deny);
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(true)); // danger flowed to the box
+    }
+
+    #[tokio::test]
+    async fn observe_is_called_before_suppression() {
+        // Even when suppressed, observe() runs so the last message is cached.
+        struct ObservingPresenter { seen: std::sync::Mutex<Option<String>> }
+        impl Presenter for ObservingPresenter {
+            fn observe(&self, req: &Request) { *self.seen.lock().unwrap() = Some(req.last_message.clone()); }
+            fn present(&self, _req: Request, _c: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
+                Box::pin(async { Decision::Ask })
+            }
+        }
+        let p = ObservingPresenter { seen: Default::default() };
+        let mut r = req("npm test");
+        r.last_message = "hello".into();
+        let fg = Some(ForegroundInfo { process_name: "Code.exe".into(), title: "x — Mouse Alerts — Visual Studio Code".into() });
+        let mut cfg = Config::default();
+        cfg.suppress_in_vscode = true; // would suppress present(), but observe still runs
+        let _ = handle_request(r, &cfg, fg, &p).await;
+        assert_eq!(*p.seen.lock().unwrap(), Some("hello".to_string()));
     }
 }

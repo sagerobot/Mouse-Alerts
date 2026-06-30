@@ -29,6 +29,13 @@ pub struct TauriPresenter {
 }
 
 impl Presenter for TauriPresenter {
+    fn observe(&self, req: &Request) {
+        if !req.last_message.is_empty() {
+            let st = self.app.state::<crate::settings_window::AppState>();
+            *st.last_message.lock().unwrap() = req.last_message.clone();
+        }
+    }
+
     fn present(
         &self,
         req: Request,

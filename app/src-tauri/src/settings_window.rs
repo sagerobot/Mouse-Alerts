@@ -37,6 +37,9 @@ pub struct AppState {
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
     pub engage_hwnd: Mutex<Option<isize>>,
+    /// Claude's most recently seen last-assistant message (cached from the Stop hook),
+    /// used to pick which quick replies to show.
+    pub last_message: Mutex<String>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.
