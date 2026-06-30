@@ -128,4 +128,4 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .qr-del-response, .qr-del-rule { cursor: pointer; background: transparent; border: none; color: inherit; opacity: 0.7; }
 .qr-add-response, .qr-add-rule { cursor: pointer; align-self: flex-start; background: transparent; border: 1px dashed rgba(128,128,128,0.5); border-radius: 6px; padding: 4px 8px; color: inherit; }
 .qr-card-foot { display: flex; justify-content: space-between; align-items: center; }
-.sp-select { padding: 4px 6px; border-radius: 6px; }
+.sp-row .sp-select { padding: 4px 6px; border-radius: 6px; }

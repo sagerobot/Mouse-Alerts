@@ -24,6 +24,7 @@ function reflect(s: Settings) {
   document.documentElement.dataset.theme = s.theme || "default";
   panel.querySelectorAll<HTMLButtonElement>(".sp-toggle").forEach((t) => {
     const key = t.dataset.setting!;
+    if (!CAMEL[key]) return;   // skip toggles not backed by the Settings object (e.g. qr_enabled)
     t.setAttribute("aria-checked", String(!!s[CAMEL[key]]));
   });
   setGameModeLock(panel, !!s.gameMode);

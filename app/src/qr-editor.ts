@@ -42,6 +42,8 @@ function ruleCard(rule: QuickReplyRule): string {
 export function buildQuickReplyEditor(data: QuickReplyData): HTMLElement {
   const root = document.createElement("div");
   root.className = "qr-editor";
+  root.dataset.enabled = String(data.enabled);
+  root.dataset.button = data.button;
   root.innerHTML =
     defaultCard(data.default) +
     data.rules.map(ruleCard).join("") +
