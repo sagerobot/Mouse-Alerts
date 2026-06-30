@@ -3,6 +3,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
+mod mouse_hook;
 mod palette;
 mod peacock;
 mod presenter;
@@ -257,6 +258,11 @@ pub fn run() {
                 last_message: std::sync::Mutex::new(String::new()),
                 reply_hwnd: std::sync::Mutex::new(None),
             });
+            mouse_hook::install(
+                app.handle().clone(),
+                cfg.quick_reply.enabled,
+                foreground::trigger_button_code(&cfg.quick_reply.button),
+            );
             let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {
                 loop {

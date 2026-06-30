@@ -30,3 +30,11 @@ foreground = { path = "../../crates/foreground" }
 tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 open      = "5"
 
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_LibraryLoader",
+]
+

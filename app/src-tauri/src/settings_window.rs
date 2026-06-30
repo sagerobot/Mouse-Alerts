@@ -243,11 +243,8 @@ pub fn set_quick_replies(
         persist(&cfg);
         (cfg.quick_reply.enabled, foreground::trigger_button_code(&cfg.quick_reply.button))
     };
-    update_hook(enabled, button_code);
+    crate::mouse_hook::update(enabled, button_code);
 }
-
-/// Temporary shim — replaced by `crate::mouse_hook::update` in the mouse-hook task.
-fn update_hook(_enabled: bool, _button: u16) {}
 
 #[tauri::command]
 pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: String, value: Value) {
