@@ -22,6 +22,10 @@ pub struct Request {
     pub tool: String,
     pub summary: String,
     pub detail: String,
+    /// Claude's last assistant message (populated by the Stop hook; empty otherwise).
+    /// `#[serde(default)]` so frames written before this field still deserialize.
+    #[serde(default)]
+    pub last_message: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,12 +72,38 @@ mod tests {
             tool: "Bash".into(),
             summary: "Run the test suite".into(),
             detail: "npm test".into(),
+            last_message: String::new(),
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
         let mut cursor = Cursor::new(buf);
         let back: Request = read_frame(&mut cursor).unwrap();
         assert_eq!(req, back);
+    }
+
+    #[test]
+    fn request_defaults_last_message_when_absent() {
+        // A frame written without `last_message` (older hook) still parses.
+        let json = br#"{"kind":"notification","project":"p","project_dir":"d","tool":"","summary":"s","detail":""}"#;
+        let mut framed = Vec::new();
+        framed.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        framed.extend_from_slice(json);
+        let back: Request = read_frame(&mut Cursor::new(framed)).unwrap();
+        assert_eq!(back.last_message, "");
+    }
+
+    #[test]
+    fn request_round_trips_last_message() {
+        let mut req = Request {
+            kind: RequestKind::Notification, project: "p".into(), project_dir: "d".into(),
+            tool: String::new(), summary: "s".into(), detail: String::new(),
+            last_message: "Pick option 1. Subagent-Driven".into(),
+        };
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &req).unwrap();
+        let back: Request = read_frame(&mut Cursor::new(buf)).unwrap();
+        req.last_message = "Pick option 1. Subagent-Driven".into();
+        assert_eq!(back, req);
     }
 
     #[test]
