@@ -3,6 +3,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
+mod palette;
 mod peacock;
 mod presenter;
 mod settings_window;
@@ -171,6 +172,11 @@ pub fn run() {
             settings_window::quit_app,
             settings_window::get_quick_replies,
             settings_window::set_quick_replies,
+            palette::palette_ready,
+            palette::pick_reply,
+            palette::palette_dismiss,
+            palette::palette_warm_done,
+            palette::trigger_palette,
         ])
         .setup(|app| {
             // Register the daemon to launch at login.
@@ -180,8 +186,9 @@ pub fn run() {
             }
 
             let test_item = MenuItem::with_id(app, "test", "Test box", true, None::<&str>)?;
+            let palette_item = MenuItem::with_id(app, "test_palette", "Test palette", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&test_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&test_item, &palette_item, &quit_item])?;
 
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
@@ -195,6 +202,7 @@ pub fn run() {
                 })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "test" => show_test_box(app),
+                    "test_palette" => palette::trigger_palette(app.clone()),
                     "quit" => app.exit(0),
                     _ => {}
                 })
