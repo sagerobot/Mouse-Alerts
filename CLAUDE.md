@@ -137,9 +137,13 @@ Code without leaving the mouse.
 - A global `WH_MOUSE_LL` hook (`app/src-tauri/src/mouse_hook.rs`) swallows the configured
   XBUTTON only when enabled AND foreground is `Code.exe`; elsewhere the button passes through.
   It captures the foreground HWND on the press and signals the palette.
-- The palette (`app/src-tauri/src/palette.rs` + `app/src/palette.ts`) is its own focusable
-  window; click-away (blur) or Esc dismisses it. On pick, `foreground::type_text` does
-  `SetForegroundWindow(captured)` + Unicode `SendInput` + Enter (no clipboard).
+- The palette (`app/src-tauri/src/palette.rs` + `app/src/palette.ts`) is a **non-focusing**
+  window (`"focus": false`), so VS Code stays foreground while it's up. `request_show` is a
+  **toggle** driven by a `PALETTE_VISIBLE` atomic: pressing MB5 again dismisses it (the press
+  still reaches the hook because the palette never stole focus). It also auto-dismisses when the
+  cursor stays away (a mouse-away watcher, like the alert box) or on Esc (best-effort). On pick,
+  `foreground::type_text` does `SetForegroundWindow(captured)` + Unicode `SendInput` + Enter
+  (no clipboard).
 - Which replies show is decided by `classify::resolve_quick_replies`: case-insensitive
   substring rules matched against **Claude's last message**, falling back to a Default set.
   The last message is cached from the **Stop** hook (`last_assistant_message`, else parsed
