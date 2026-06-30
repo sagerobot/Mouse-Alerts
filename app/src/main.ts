@@ -54,6 +54,21 @@ listen<Payload>("ma://show", async (e) => {
   box.style.animation = "";
   await getCurrentWindow().setSize(new LogicalSize(width, height));
   await invoke("box_ready", { anchorX, anchorY });
+
+  // The synchronous measure above can under-report height on a COLD WebView2 layout, which
+  // intermittently clips tall boxes (e.g. the wrapped "Claude is waiting for you" notification).
+  // Now that the window is shown (warm), re-measure next frame with the entrance animation
+  // suppressed; if the content is actually taller, grow the window to fit. Only ever grows, so a
+  // correctly-measured box never moves.
+  requestAnimationFrame(() => {
+    const prev = box.style.animation;
+    box.style.animation = "none";
+    const again = windowSizeForBox(box.getBoundingClientRect().height);
+    box.style.animation = prev;
+    if (again.height > height + 1) {
+      getCurrentWindow().setSize(new LogicalSize(again.width, again.height));
+    }
+  });
 }).then(() => {
   // Our listener is now registered, so the backend can hide the off-screen warm-up window.
   // The box window is shown off-screen at launch to initialize WebView2 — a window that

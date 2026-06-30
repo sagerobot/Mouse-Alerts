@@ -101,8 +101,13 @@ pub fn palette_ready(app: AppHandle, width: f64, height: f64) {
         return; // dismissed during the render round-trip; don't show an orphaned palette
     }
     if let Some(win) = app.get_webview_window("palette") {
-        let _ = win.set_size(tauri::LogicalSize::new(width.max(80.0), height.max(40.0)));
-        crate::position_box_at_cursor(&app, &win, None); // None → +12,+12 from cursor
+        let h = height.max(40.0);
+        let _ = win.set_size(tauri::LogicalSize::new(width.max(80.0), h));
+        // Grow UP from the cursor: anchor the palette's bottom just above the cursor, so it
+        // opens over the chat input (which sits at the bottom of the screen) instead of below it.
+        // anchor (ax, ay) places the window top-left at (cursor - anchor); ay = h+6 lifts the
+        // whole window above the cursor, ax = -6 nudges it slightly right.
+        crate::position_box_at_cursor(&app, &win, Some((-6.0, h + 6.0)));
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         // Non-focusing: do NOT steal foreground (VS Code stays active so MB5-again toggles us).
