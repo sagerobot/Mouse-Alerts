@@ -900,7 +900,8 @@ In `app/src-tauri/tauri.conf.json`, add to `app.windows` (after the `settings` w
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "resizable": false,
-        "visible": false
+        "visible": false,
+        "focus": false
       }
 ```
 
@@ -953,11 +954,38 @@ Create `app/src-tauri/src/palette.rs`:
 ```rust
 use crate::settings_window::AppState;
 use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
-/// Compute the responses for the cached last message and, if any, show the palette at the
-/// cursor targeting `hwnd` (the window focused when the trigger fired). No-op if empty.
+/// Whether the palette is currently shown. Drives the MB5 toggle (press again to dismiss)
+/// without needing a cross-thread window query in the hook path.
+static PALETTE_VISIBLE: AtomicBool = AtomicBool::new(false);
+
+/// Hide the palette, mark it not-visible, and clear the captured target. Safe from any thread.
+pub fn dismiss(app: &AppHandle) {
+    PALETTE_VISIBLE.store(false, Ordering::Relaxed);
+    *app.state::<AppState>().reply_hwnd.lock().unwrap() = None;
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app2.get_webview_window("palette") {
+            let _ = win.hide();
+        }
+    });
+}
+
+/// Trigger handler. **Toggle:** if the palette is already visible, dismiss it (MB5 press-again-to-
+/// close). Otherwise compute the responses for the cached last message and, if any, show it at the
+/// cursor targeting `hwnd` (the window focused when the trigger fired). No-op when empty.
+///
+/// The palette window is non-focusing (`"focus": false`), so VS Code stays the foreground window
+/// while it's up — which is exactly why a second MB5 press still satisfies the hook's
+/// VS-Code-foreground gate and reaches this toggle.
 pub fn request_show(app: &AppHandle, hwnd: isize) {
+    if PALETTE_VISIBLE.load(Ordering::Relaxed) {
+        dismiss(app);
+        return;
+    }
     let (responses, theme, text_scale) = {
         let st = app.state::<AppState>();
         let last = st.last_message.lock().unwrap().clone();
@@ -972,11 +1000,50 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
         return;
     }
     *app.state::<AppState>().reply_hwnd.lock().unwrap() = Some(hwnd);
+    PALETTE_VISIBLE.store(true, Ordering::Relaxed);
     let payload = json!({ "responses": responses, "theme": theme, "textScale": text_scale });
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = app2.get_webview_window("palette") {
             let _ = win.emit("ma://palette", payload);
+        }
+    });
+    spawn_dismiss_watcher(app.clone());
+}
+
+/// Auto-dismiss the palette if the cursor stays away from it, so an ignored palette never lingers.
+/// Mirrors the alert box's mouse-away timer. Exits as soon as the palette is dismissed by any path.
+fn spawn_dismiss_watcher(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        const POLL: Duration = Duration::from_millis(150);
+        const AWAY_AFTER: Duration = Duration::from_secs(4);
+        const BUFFER_PX: i32 = 40;
+        let mut away_since: Option<Instant> = None;
+        loop {
+            tokio::time::sleep(POLL).await;
+            if !PALETTE_VISIBLE.load(Ordering::Relaxed) {
+                return; // dismissed via pick / MB5 toggle / Esc
+            }
+            let Some(win) = app.get_webview_window("palette") else { return };
+            if !win.is_visible().unwrap_or(false) {
+                continue;
+            }
+            let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { continue };
+            let rect = foreground::Rect {
+                left: pos.x, top: pos.y,
+                right: pos.x + size.width as i32, bottom: pos.y + size.height as i32,
+            };
+            let outside = foreground::cursor_position()
+                .map(|(cx, cy)| foreground::cursor_outside(cx, cy, rect, BUFFER_PX))
+                .unwrap_or(false);
+            if outside {
+                if away_since.get_or_insert_with(Instant::now).elapsed() >= AWAY_AFTER {
+                    dismiss(&app);
+                    return;
+                }
+            } else {
+                away_since = None;
+            }
         }
     });
 }
@@ -989,22 +1056,16 @@ pub fn palette_ready(app: AppHandle, width: f64, height: f64) {
         crate::position_box_at_cursor(&app, &win, None); // None → +12,+12 from cursor
         let _ = win.show();
         let _ = win.set_always_on_top(true);
-        let _ = win.set_focus(); // focusable so click-away (blur) closes it
+        // Non-focusing: do NOT steal foreground (VS Code stays active so MB5-again toggles us).
     }
 }
 
-/// User clicked a response: hide the palette, restore focus to the captured window, type it + Enter.
+/// User clicked a response: read the captured target, dismiss the palette, then restore focus to
+/// the captured window and type it + Enter.
 #[tauri::command]
 pub fn pick_reply(app: AppHandle, text: String) {
-    let hwnd = {
-        let st = app.state::<AppState>();
-        let h = *st.reply_hwnd.lock().unwrap();
-        *st.reply_hwnd.lock().unwrap() = None;
-        h
-    };
-    if let Some(win) = app.get_webview_window("palette") {
-        let _ = win.hide();
-    }
+    let hwnd = *app.state::<AppState>().reply_hwnd.lock().unwrap();
+    dismiss(&app); // hides, marks not-visible, clears reply_hwnd
     if let Some(h) = hwnd {
         #[cfg(windows)]
         foreground::type_text(h, &text, true);
@@ -1013,13 +1074,10 @@ pub fn pick_reply(app: AppHandle, text: String) {
     }
 }
 
-/// Dismiss without choosing (Esc or click-away).
+/// Dismiss without choosing (Esc, best-effort on a non-focusing window).
 #[tauri::command]
 pub fn palette_dismiss(app: AppHandle) {
-    if let Some(win) = app.get_webview_window("palette") {
-        let _ = win.hide();
-    }
-    *app.state::<AppState>().reply_hwnd.lock().unwrap() = None;
+    dismiss(&app);
 }
 
 /// Frontend finished its warm-up load; hide the off-screen warm window.
@@ -1114,18 +1172,9 @@ And add its handler in `.on_menu_event(...)` (~line 194):
                     "test_palette" => palette::trigger_palette(app.clone()),
 ```
 
-Add a blur-hide handler for the palette window in `setup` (next to the settings window's, ~line 213):
-
-```rust
-            if let Some(palette) = app.get_webview_window("palette") {
-                let p = palette.clone();
-                palette.on_window_event(move |event| {
-                    if let tauri::WindowEvent::Focused(false) = event {
-                        let _ = p.hide();
-                    }
-                });
-            }
-```
+No blur-hide handler is needed: the palette is non-focusing (`"focus": false`), so it never holds
+focus to lose. Dismissal is handled by `pick_reply`, the MB5 toggle (Task 9), the mouse-away
+watcher, and the best-effort Esc listener.
 
 - [ ] **Step 4: Build the daemon (Tauri CLI) and verify the palette renders**
 
@@ -1140,7 +1189,7 @@ Expected: builds `target/release/app.exe` with no errors.
 
 Run: `Start-Process "target\release\app.exe"`
 Then: left-click the tray icon is the panel; RIGHT-click the tray → **Test palette**.
-Expected: a small palette with two buttons ("sounds good", "approved") appears near the cursor. Clicking one types into whatever was focused (here, likely the tray/desktop — full typing into VS Code is verified in Task 11). Pressing Esc or clicking elsewhere dismisses it.
+Expected: a small palette with two buttons ("sounds good", "approved") appears near the cursor. Clicking one types into whatever was focused (here, likely the tray/desktop — full typing into VS Code is verified in Task 11). Moving the cursor away (4s) dismisses it; pressing **Test palette** again toggles it closed (the MB5 toggle is verified in Task 11).
 
 - [ ] **Step 5: Commit**
 
@@ -1732,7 +1781,7 @@ Relaunch: `Start-Process "target\release\app.exe"`.
 2. In a VS Code terminal running Claude Code, let Claude finish a turn (fires the Stop hook → caches the last message). Confirm the hook log shows the event: check `%TEMP%\mouse-alerts-hook.log`.
 3. With the VS Code terminal focused, press **MB5**. Expect the palette at the cursor showing the Default replies (or the rule's reply if Claude's last message contained "Subagent-Driven").
 4. Click a reply → it should type into the terminal and press Enter.
-5. Press MB5, then click another window → palette dismisses without typing. Press MB5, then Esc → dismisses.
+5. Press MB5 again (palette up, VS Code still foreground) → palette toggles closed without typing. Also: move the cursor away for 4s → it auto-dismisses.
 6. Press MB5 outside VS Code (e.g. on the desktop) → nothing happens, and MB5 still works normally there.
 
 Record any deviations. Known risk to confirm here (per the spec): that re-activating VS Code returns focus to the terminal input (not just the window) so the text lands in the right place.
@@ -1751,7 +1800,7 @@ git commit -m "docs(CLAUDE): document the Quick Replies feature"
 **Spec coverage:**
 - Trigger (MB5, swallow, VS Code-gated, user-assignable) → Tasks 5 (parse), 9 (hook), 6/10 (config + UI). ✓
 - Palette at cursor, click → type + Enter, focus restore → Tasks 7, 8 (window/show/pick), 5 (`type_text`). ✓
-- Dismiss (click-away/Esc/re-press): click-away (blur) + Esc in Tasks 7/8. **Re-press toggle** is not separately implemented — pressing MB5 again re-shows/re-stacks rather than toggling off; click-away/Esc cover dismissal. Noted as acceptable per the v1 interaction (the spec lists "or press MB5 again"; toggling off on re-press is a minor enhancement that can be added by tracking palette-visible state in `mouse_hook`/`palette` — left out to keep v1 focused). ✓ (documented deviation)
+- Dismiss (MB5-again / mouse-away / Esc): MB5 press-again-to-close via the `PALETTE_VISIBLE` toggle in `request_show` (Task 8), enabled by the non-focusing palette window (VS Code stays foreground so the second press passes the hook gate); plus a mouse-away watcher and best-effort Esc (Task 8). ✓
 - Rule model (Default + trigger rules, case-insensitive substring, union/dedup, default fallback) → Task 2. ✓
 - Last-message source (Stop hook `last_assistant_message`, transcript fallback, cached) → Tasks 1, 3, 4. ✓
 - Management UI (card-per-rule drawer) → Task 10. ✓
