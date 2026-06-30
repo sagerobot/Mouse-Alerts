@@ -65,3 +65,12 @@ describe("media action settings", () => {
     expect(el.querySelector<HTMLElement>(sel)!.hasAttribute("disabled")).toBe(false);
   });
 });
+
+describe("Quick Replies drawer", () => {
+  it("has a Quick Replies drawer with enable toggle, button select, and a mount point", () => {
+    const el = buildPanel();
+    expect(el.querySelector('.sp-toggle[data-setting="qr_enabled"]')).toBeTruthy();
+    expect(el.querySelector('.sp-select[data-setting="qr_button"]')).toBeTruthy();
+    expect(el.querySelector('[data-qr-mount]')).toBeTruthy();
+  });
+});

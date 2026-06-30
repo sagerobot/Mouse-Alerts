@@ -36,6 +36,7 @@ const TIPS = {
   exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
   gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
+  quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -56,6 +57,14 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
       row("Keep Spotify playing", toggle("keep_spotify_playing"), TIPS.keepSpotifyPlaying) +
       row("Game mode", toggle("game_mode"), TIPS.gameMode),
+  },
+  { name: "Quick Replies", body:
+      row("Enable quick replies", toggle("qr_enabled"), TIPS.quickReplies) +
+      `<div class="sp-row"><span class="sp-row-label">Trigger button</span>` +
+      `<select class="sp-select" data-setting="qr_button" data-type="select">` +
+      `<option value="mb5">MB5 (front side)</option><option value="mb4">MB4 (back side)</option>` +
+      `</select></div>` +
+      `<div data-qr-mount></div>`,
   },
   { name: "General", body:
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +

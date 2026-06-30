@@ -2,6 +2,7 @@ import "./theme.css";
 import "./settings.css";
 import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
+import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
@@ -40,6 +41,40 @@ invoke<Settings>("get_settings").then(reflect).catch(() => {
   document.documentElement.dataset.theme = "default";
 });
 
+const qrMount = panel.querySelector<HTMLElement>("[data-qr-mount]")!;
+let qrData: QuickReplyData = { enabled: true, button: "mb5", default: [], rules: [] };
+
+function renderQr() {
+  const editor = buildQuickReplyEditor(qrData);
+  editor.dataset.enabled = String(qrData.enabled);
+  editor.dataset.button = qrData.button;
+  qrMount.replaceChildren(editor);
+}
+
+async function saveQr() {
+  const editor = qrMount.querySelector<HTMLElement>(".qr-editor");
+  if (editor) {
+    const read = readQuickReplyEditor(editor);
+    qrData = { ...read, enabled: qrData.enabled, button: qrData.button };
+  }
+  await invoke("set_quick_replies", {
+    enabled: qrData.enabled,
+    button: qrData.button,
+    default: qrData.default,
+    rules: qrData.rules,
+  });
+}
+
+invoke<QuickReplyData>("get_quick_replies").then((d) => {
+  qrData = d;
+  renderQr();
+  // reflect enable toggle + button select
+  const t = panel.querySelector<HTMLButtonElement>('.sp-toggle[data-setting="qr_enabled"]');
+  if (t) t.setAttribute("aria-checked", String(d.enabled));
+  const sel = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
+  if (sel) sel.value = d.button;
+}).catch(() => {});
+
 // Show the live count of active Claude Code sessions in the status line; refresh periodically.
 async function refreshStatus() {
   try {
@@ -68,6 +103,53 @@ panel.addEventListener("click", async (e) => {
     const opened = drawer.classList.toggle("open");
     // Scroll the opened drawer into view after the expand animation settles.
     if (opened) setTimeout(() => drawer.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+    return;
+  }
+
+  // Quick-reply enable toggle (not a generic set_setting key).
+  const qrToggle = el.closest<HTMLButtonElement>('.sp-toggle[data-setting="qr_enabled"]');
+  if (qrToggle) {
+    const on = qrToggle.getAttribute("aria-checked") !== "true";
+    qrToggle.setAttribute("aria-checked", String(on));
+    qrData.enabled = on;
+    await saveQr();
+    return;
+  }
+
+  // Quick-reply editor buttons (add/remove rule + response). Mutate qrData, re-render, save.
+  if (el.closest(".qr-editor")) {
+    const editor = qrMount.querySelector<HTMLElement>(".qr-editor")!;
+    // Sync current input values into qrData before structural edits.
+    const read = readQuickReplyEditor(editor);
+    qrData = { ...read, enabled: qrData.enabled, button: qrData.button };
+
+    if (el.closest(".qr-add-rule")) {
+      qrData.rules.push({ when_contains: "", responses: [""] });
+    } else if (el.closest(".qr-del-rule")) {
+      const card = el.closest<HTMLElement>('.qr-card[data-rule]')!;
+      const idx = [...editor.querySelectorAll('.qr-card[data-rule]')].indexOf(card);
+      if (idx >= 0) qrData.rules.splice(idx, 1);
+    } else if (el.closest(".qr-add-response")) {
+      const card = el.closest<HTMLElement>(".qr-card")!;
+      if (card.hasAttribute("data-default")) qrData.default.push("");
+      else {
+        const idx = [...editor.querySelectorAll('.qr-card[data-rule]')].indexOf(card);
+        if (idx >= 0) qrData.rules[idx].responses.push("");
+      }
+    } else if (el.closest(".qr-del-response")) {
+      const row = el.closest<HTMLElement>(".qr-response-row")!;
+      const card = el.closest<HTMLElement>(".qr-card")!;
+      const rIdx = [...card.querySelectorAll(".qr-response-row")].indexOf(row);
+      if (card.hasAttribute("data-default")) qrData.default.splice(rIdx, 1);
+      else {
+        const idx = [...editor.querySelectorAll('.qr-card[data-rule]')].indexOf(card);
+        if (idx >= 0) qrData.rules[idx].responses.splice(rIdx, 1);
+      }
+    } else {
+      return; // click inside the editor but not on a button — let inputs behave normally
+    }
+    renderQr();
+    await saveQr();
     return;
   }
 
@@ -112,4 +194,11 @@ panel.addEventListener("click", async (e) => {
 panel.addEventListener("input", async (e) => {
   const slider = (e.target as HTMLElement).closest<HTMLInputElement>(".sp-slider");
   if (slider) await setSetting("text_scale", Number(slider.value));
+});
+
+panel.addEventListener("change", async (e) => {
+  const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
+  if (sel) { qrData.button = sel.value; await saveQr(); return; }
+  // Editing a trigger/response text field: persist on change (fires on blur/Enter).
+  if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }
 });

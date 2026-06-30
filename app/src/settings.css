@@ -116,3 +116,16 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 
 /* Big-icon panel — keep the dark surface but use the panel accent. */
 [data-theme="panel"] { --sp-accent: #fab387; }
+
+/* ============================ QUICK REPLIES EDITOR ============================ */
+.qr-editor { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.qr-card { border: 1px solid rgba(128,128,128,0.3); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.qr-card-head { font-weight: 600; font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+.qr-card-sub { font-weight: 400; opacity: 0.7; }
+.qr-responses { display: flex; flex-direction: column; gap: 4px; }
+.qr-response-row { display: flex; gap: 4px; }
+.qr-response, .qr-trigger { flex: 1; min-width: 0; padding: 4px 6px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.4); background: rgba(0,0,0,0.15); color: inherit; }
+.qr-del-response, .qr-del-rule { cursor: pointer; background: transparent; border: none; color: inherit; opacity: 0.7; }
+.qr-add-response, .qr-add-rule { cursor: pointer; align-self: flex-start; background: transparent; border: 1px dashed rgba(128,128,128,0.5); border-radius: 6px; padding: 4px 8px; color: inherit; }
+.qr-card-foot { display: flex; justify-content: space-between; align-items: center; }
+.sp-select { padding: 4px 6px; border-radius: 6px; }
