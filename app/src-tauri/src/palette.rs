@@ -97,6 +97,9 @@ fn spawn_dismiss_watcher(app: AppHandle) {
 /// Frontend has rendered + measured; size the window to content, place it at the cursor, show it.
 #[tauri::command]
 pub fn palette_ready(app: AppHandle, width: f64, height: f64) {
+    if !PALETTE_VISIBLE.load(Ordering::Relaxed) {
+        return; // dismissed during the render round-trip; don't show an orphaned palette
+    }
     if let Some(win) = app.get_webview_window("palette") {
         let _ = win.set_size(tauri::LogicalSize::new(width.max(80.0), height.max(40.0)));
         crate::position_box_at_cursor(&app, &win, None); // None → +12,+12 from cursor

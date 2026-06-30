@@ -151,6 +151,9 @@ Code without leaving the mouse.
 - Edit replies/rules in the tray panel's **Quick Replies** drawer. Config lives in
   `classify::Config.quick_reply` (`[quick_reply]` + `[[quick_reply.rule]]` in `config.toml`).
 - Tray **Test palette** shows the palette on demand (targets the current foreground window).
+- **v1 limitation:** `AppState.last_message` is a single daemon-wide cache (most-recently-finished
+  turn); the trigger gate accepts any `Code.exe` window, so with multiple Claude sessions open the
+  replies may match against a different project's last message.
 
 ## Testing alerts manually
 

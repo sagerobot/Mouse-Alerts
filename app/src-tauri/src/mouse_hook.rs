@@ -82,7 +82,8 @@ unsafe extern "system" fn hook_proc(
             let pressed = ((info.mouseData >> 16) & 0xFFFF) as u16; // XBUTTON1=1 / XBUTTON2=2
             let enabled = ENABLED.load(Ordering::Relaxed);
             let configured = BUTTON.load(Ordering::Relaxed);
-            let vscode = foreground::is_vscode_foreground(foreground::current_foreground().as_ref());
+            let vscode = enabled && pressed == configured
+                && foreground::is_vscode_foreground(foreground::current_foreground().as_ref());
             if should_act(enabled, configured, pressed, vscode) {
                 // Trigger on the DOWN edge only; swallow both edges so VS Code never sees them.
                 if msg == WM_XBUTTONDOWN {
