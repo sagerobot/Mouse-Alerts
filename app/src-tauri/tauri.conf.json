@@ -38,6 +38,20 @@
         "resizable": false,
         "visible": false,
         "focus": false
+      },
+      {
+        "label": "palette",
+        "url": "palette.html",
+        "width": 240,
+        "height": 160,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false,
+        "focus": false
       }
     ],
     "security": {

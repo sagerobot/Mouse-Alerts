@@ -1,0 +1,12 @@
+html, body { margin: 0; background: transparent; overflow: hidden; }
+.qr-palette {
+  display: inline-flex; flex-direction: column; gap: 6px; padding: 8px;
+  font-family: system-ui, sans-serif;
+}
+.qr-item {
+  appearance: none; border: 1px solid rgba(255,255,255,0.18);
+  background: #23262e; color: #f0f0f2; border-radius: 8px;
+  padding: 8px 14px; font-size: 14px; text-align: left; white-space: nowrap;
+  cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+}
+.qr-item:hover { background: #2f333d; border-color: rgba(255,255,255,0.32); }
