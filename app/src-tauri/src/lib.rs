@@ -169,6 +169,8 @@ pub fn run() {
             settings_window::open_config,
             settings_window::trigger_test,
             settings_window::quit_app,
+            settings_window::get_quick_replies,
+            settings_window::set_quick_replies,
         ])
         .setup(|app| {
             // Register the daemon to launch at login.
@@ -237,6 +239,7 @@ pub fn run() {
                 sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
                 engage_hwnd: std::sync::Mutex::new(None),
                 last_message: std::sync::Mutex::new(String::new()),
+                reply_hwnd: std::sync::Mutex::new(None),
             });
             let presenter = Arc::new(TauriPresenter { app: handle });
             tauri::async_runtime::spawn(async move {

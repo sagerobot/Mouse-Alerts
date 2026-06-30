@@ -40,6 +40,9 @@ pub struct AppState {
     /// Claude's most recently seen last-assistant message (cached from the Stop hook),
     /// used to pick which quick replies to show.
     pub last_message: Mutex<String>,
+    /// Window handle captured when the quick-reply palette was triggered; the target for
+    /// `type_text` when the user clicks a response. `None` when no palette is pending.
+    pub reply_hwnd: Mutex<Option<isize>>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.
@@ -206,6 +209,46 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
     })
 }
 
+/// Build the quick-reply settings JSON (kept separate so it can be unit-tested without a State).
+pub fn quick_replies_json(cfg: &classify::Config) -> Value {
+    let qr = &cfg.quick_reply;
+    json!({
+        "enabled": qr.enabled,
+        "button": qr.button,
+        "default": qr.default,
+        "rules": qr.rule,
+    })
+}
+
+#[tauri::command]
+pub fn get_quick_replies(state: tauri::State<AppState>) -> Value {
+    let cfg = state.config.lock().unwrap();
+    quick_replies_json(&cfg)
+}
+
+#[tauri::command]
+pub fn set_quick_replies(
+    state: tauri::State<AppState>,
+    enabled: bool,
+    button: String,
+    default: Vec<String>,
+    rules: Vec<classify::QuickReplyRule>,
+) {
+    let (enabled, button_code) = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.quick_reply.enabled = enabled;
+        cfg.quick_reply.button = button.clone();
+        cfg.quick_reply.default = default;
+        cfg.quick_reply.rule = rules;
+        persist(&cfg);
+        (cfg.quick_reply.enabled, foreground::trigger_button_code(&cfg.quick_reply.button))
+    };
+    update_hook(enabled, button_code);
+}
+
+/// Temporary shim — replaced by `crate::mouse_hook::update` in the mouse-hook task.
+fn update_hook(_enabled: bool, _button: u16) {}
+
 #[tauri::command]
 pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: String, value: Value) {
     let (theme, text_scale, reduce_motion) = {
@@ -326,5 +369,16 @@ mod tests {
         let (x, y) = anchor_top_left((0, 0, 300, 300), (380, 560), 12);
         assert_eq!(x, 0);
         assert_eq!(y, 0);
+    }
+
+    #[test]
+    fn get_quick_replies_shape() {
+        // The JSON exposes enabled/button/default/rules with snake_case rule fields.
+        let cfg = classify::Config::default();
+        let v = quick_replies_json(&cfg);
+        assert_eq!(v["enabled"], true);
+        assert_eq!(v["button"], "mb5");
+        assert_eq!(v["default"][0], "sounds good");
+        assert!(v["rules"].is_array());
     }
 }
