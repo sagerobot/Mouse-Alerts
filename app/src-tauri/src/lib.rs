@@ -8,6 +8,7 @@ mod palette;
 mod peacock;
 mod presenter;
 mod settings_window;
+mod updater;
 use presenter::{Pending, TauriPresenter};
 
 /// Place `win` relative to the cursor, clamped to stay fully on the monitor under the cursor.
