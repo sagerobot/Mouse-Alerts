@@ -12,6 +12,7 @@ type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
+  answerFromBox: boolean;
   suppressOnBackgroundTasks: boolean;
   themeFaithful: boolean;
   soundVolume: number; soundChime: string;
@@ -22,6 +23,7 @@ const CAMEL: Record<string, keyof Settings> = {
   text_scale: "textScale", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
   launch_at_login: "launchAtLogin",
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
+  answer_from_box: "answerFromBox",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
   theme_faithful: "themeFaithful",
   sound_volume: "soundVolume", sound_chime: "soundChime",

@@ -37,6 +37,7 @@ const TIPS = {
   exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
   gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
+  answerFromBox: "Click a question's option to answer it without leaving the mouse (single questions only).",
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
@@ -72,7 +73,8 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
       row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
       row("Keep Spotify playing", toggle("keep_spotify_playing"), TIPS.keepSpotifyPlaying) +
-      row("Game mode", toggle("game_mode"), TIPS.gameMode),
+      row("Game mode", toggle("game_mode"), TIPS.gameMode) +
+      row("Answer questions from the box", toggle("answer_from_box"), TIPS.answerFromBox),
   },
   { name: "Quick Replies", body:
       row("Enable quick replies", toggle("qr_enabled"), TIPS.quickReplies) +

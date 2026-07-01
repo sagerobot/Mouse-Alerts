@@ -185,6 +185,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "exit_fullscreen_on_alert"=> { if let Some(b) = value.as_bool() { cfg.exit_fullscreen_on_alert = b; } }
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
+        "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         "theme_faithful" => { if let Some(b) = value.as_bool() { cfg.theme_faithful = b; } }
         "sound_volume"   => { if let Some(n) = value.as_f64()  { cfg.sound_volume = n; } }
@@ -223,6 +224,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "exitFullscreenOnAlert": cfg.exit_fullscreen_on_alert,
         "gameMode": cfg.game_mode,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
+        "answerFromBox": cfg.answer_from_box,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "themeFaithful": cfg.theme_faithful,
         "soundVolume": cfg.sound_volume,
@@ -398,6 +400,13 @@ mod tests {
         assert_eq!(c.exit_fullscreen_on_alert, true);
         assert!(apply_setting(&mut c, "game_mode", &serde_json::json!(true)));
         assert_eq!(c.game_mode, true);
+    }
+
+    #[test]
+    fn apply_setting_updates_answer_from_box() {
+        let mut c = classify::Config::default();
+        assert!(apply_setting(&mut c, "answer_from_box", &serde_json::json!(false)));
+        assert_eq!(c.answer_from_box, false);
     }
 
     #[test]

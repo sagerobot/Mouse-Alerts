@@ -64,6 +64,15 @@ describe("media action settings", () => {
     setSpotifyLock(el, false);
     expect(el.querySelector<HTMLElement>(sel)!.hasAttribute("disabled")).toBe(false);
   });
+
+  it("renders the answer-from-box toggle in the Media drawer with helper copy", () => {
+    const el = buildPanel();
+    const toggle = el.querySelector<HTMLElement>('.sp-toggle[data-setting="answer_from_box"]');
+    expect(toggle).toBeTruthy();
+    const info = toggle!.closest(".sp-row")!.querySelector<HTMLElement>(".sp-info[title]");
+    expect(info).toBeTruthy();
+    expect(info!.getAttribute("title")).toMatch(/click a question.s option to answer it/i);
+  });
 });
 
 describe("Quick Replies drawer", () => {
