@@ -212,6 +212,9 @@ pub fn run() {
             palette::palette_warm_done,
             palette::trigger_palette,
             updater::get_update_status,
+            updater::check_for_update,
+            updater::install_update,
+            updater::restart_app,
         ])
         .setup(|app| {
             // Register the daemon to launch at login.
@@ -296,6 +299,15 @@ pub fn run() {
                 update_checked: std::sync::atomic::AtomicBool::new(false),
                 tray: std::sync::Mutex::new(Some(tray)),
             });
+
+            #[cfg(feature = "updater")]
+            {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    updater::run_check_and_store(&h).await;
+                });
+            }
+
             mouse_hook::install(
                 app.handle().clone(),
                 cfg.quick_reply.enabled,

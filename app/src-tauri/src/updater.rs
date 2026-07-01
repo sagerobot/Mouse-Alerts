@@ -93,6 +93,95 @@ pub fn get_update_status(app: tauri::AppHandle) -> Value {
     status_value(&app)
 }
 
+use tauri::Emitter;
+
+/// Manual re-check (panel "Check now"). Runs a check, stores the result, refreshes the tray,
+/// and returns the fresh status for the frontend to render.
+#[tauri::command]
+pub async fn check_for_update(app: tauri::AppHandle) -> Value {
+    #[cfg(feature = "updater")]
+    run_check_and_store(&app).await;
+    status_value(&app)
+}
+
+/// Download + install the pending update, emitting `ma://update-progress` (0..100). On success
+/// the frontend shows "restart now?"; nothing restarts here.
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(feature = "updater")]
+    {
+        return install_impl(app).await;
+    }
+    #[cfg(not(feature = "updater"))]
+    {
+        let _ = app;
+        Err("Updater is not enabled in this build".to_string())
+    }
+}
+
+/// Relaunch the daemon onto the freshly installed version. Called only after the user confirms.
+#[tauri::command]
+pub fn restart_app(app: tauri::AppHandle) {
+    app.restart();
+}
+
+#[cfg(feature = "updater")]
+async fn do_check(app: &tauri::AppHandle) -> Option<UpdateInfo> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().ok()?;
+    match updater.check().await {
+        Ok(Some(update)) => Some(UpdateInfo {
+            version: update.version.clone(),
+            notes: update.body.clone().unwrap_or_default(),
+        }),
+        _ => None,
+    }
+}
+
+/// Run a check, store the result in `AppState`, refresh the tray, and notify the panel.
+#[cfg(feature = "updater")]
+pub async fn run_check_and_store(app: &tauri::AppHandle) {
+    let found = do_check(app).await
+        .filter(|info| is_newer(env!("CARGO_PKG_VERSION"), &info.version));
+    let state = app.state::<AppState>();
+    state.update_checked.store(true, Ordering::Relaxed);
+    *state.update.lock().unwrap() = found.clone();
+    crate::refresh_tray(app, found.as_ref());
+    if let Some(info) = found {
+        let _ = app.emit("ma://update-available", info);
+    }
+}
+
+#[cfg(feature = "updater")]
+async fn install_impl(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "No update available".to_string())?;
+
+    let mut downloaded: usize = 0;
+    let app_for_progress = app.clone();
+    update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk;
+                let pct = total
+                    .map(|t| ((downloaded as f64 / t as f64) * 100.0).min(100.0) as u32)
+                    .unwrap_or(0);
+                let _ = app_for_progress.emit("ma://update-progress", pct);
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let _ = app.emit("ma://update-progress", 100u32);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
