@@ -74,6 +74,10 @@ pub struct Config {
     /// Leave Spotify playing when an alert pauses media (only video/other sessions get paused).
     #[serde(default = "default_keep_spotify_playing")]
     pub keep_spotify_playing: bool,
+    /// When true (default), silently drop the "Claude is waiting for you" Notification alert
+    /// when it was raised only because Claude paused on a background task it started.
+    #[serde(default = "default_suppress_on_background_tasks")]
+    pub suppress_on_background_tasks: bool,
     #[serde(default)]
     pub quick_reply: QuickReplyConfig,
 }
@@ -151,6 +155,7 @@ fn default_pause_on_alert() -> bool { true }
 fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
+fn default_suppress_on_background_tasks() -> bool { true }
 
 fn default_destructive() -> Vec<String> {
     ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
@@ -194,6 +199,7 @@ impl Default for Config {
             exit_fullscreen_on_alert: default_exit_fullscreen_on_alert(),
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
+            suppress_on_background_tasks: default_suppress_on_background_tasks(),
             quick_reply: QuickReplyConfig::default(),
         }
     }
@@ -455,6 +461,11 @@ mod tests {
             resolve_quick_replies("Subagent-Driven development", &q),
             vec!["1. Subagent".to_string(), "yes".to_string()]
         );
+    }
+
+    #[test]
+    fn config_default_suppresses_background_task_alerts() {
+        assert!(Config::default().suppress_on_background_tasks);
     }
 
     #[test]
