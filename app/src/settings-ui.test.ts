@@ -82,3 +82,10 @@ describe("theme swatches", () => {
     expect(panel.querySelector('.sp-swatch[data-value="claude"]')).not.toBeNull();
   });
 });
+
+describe("colorful/faithful toggle", () => {
+  it("has a theme_faithful toggle in the panel", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-toggle[data-setting="theme_faithful"]')).not.toBeNull();
+  });
+});

@@ -11,6 +11,7 @@ export type Payload = {
   theme?: string;
   textScale?: number;
   reduceMotion?: boolean;
+  themeFaithful?: boolean;
   playSound?: boolean;
   options?: { label: string; description: string }[];
 };

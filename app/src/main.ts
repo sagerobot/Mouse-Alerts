@@ -8,7 +8,7 @@ import { windowSizeForBox } from "./layout";
 
 const root = document.getElementById("app")!;
 
-function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: boolean }) {
+function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithful?: boolean }) {
   const root = document.documentElement;
   if (s.theme) root.dataset.theme = s.theme;
   if (typeof s.textScale === "number") root.style.setProperty("--ma-text-scale", String(s.textScale));
@@ -16,8 +16,10 @@ function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: b
   // ma://settings update (e.g. just a theme change) doesn't clear an unrelated setting.
   if (s.reduceMotion === true) root.dataset.reduceMotion = "1";
   else if (s.reduceMotion === false) delete root.dataset.reduceMotion;
+  if (s.themeFaithful === true) root.dataset.faithful = "1";
+  else if (s.themeFaithful === false) delete root.dataset.faithful;
 }
-listen<{ theme?: string; textScale?: number; reduceMotion?: boolean }>("ma://settings", (e) => applySettings(e.payload));
+listen<{ theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithful?: boolean }>("ma://settings", (e) => applySettings(e.payload));
 
 listen<Payload>("ma://show", async (e) => {
   const box = renderBox(
@@ -25,7 +27,7 @@ listen<Payload>("ma://show", async (e) => {
     (d) => invoke("submit_decision", { decision: d }),
     () => invoke("engage_alert"),
   );
-  applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion });
+  applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime();
   root.replaceChildren(box);
   // Size the window to the content, then show it. We measure synchronously:

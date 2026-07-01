@@ -39,6 +39,7 @@ const TIPS = {
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
+  faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -49,7 +50,8 @@ const DRAWERS: { name: string; body: string }[] = [
       `</div></div>` +
       `<button class="sp-action" data-action="test" title="${TIPS.test}">▶ Preview a test alert</button>` +
       row("Text size", `<input type="range" class="sp-slider" data-setting="text_scale" data-type="slider" min="0.9" max="1.4" step="0.05">`, TIPS.textSize) +
-      row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion),
+      row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion) +
+      row("Theme-faithful colors", toggle("theme_faithful"), TIPS.faithful),
   },
   { name: "Attention", body:
       row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),

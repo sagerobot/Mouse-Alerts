@@ -10,6 +10,7 @@ type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
+  themeFaithful: boolean;
 };
 
 const CAMEL: Record<string, keyof Settings> = {
@@ -17,6 +18,7 @@ const CAMEL: Record<string, keyof Settings> = {
   text_scale: "textScale", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
   launch_at_login: "launchAtLogin",
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
+  theme_faithful: "themeFaithful",
 };
 
 const panel = buildPanel();
