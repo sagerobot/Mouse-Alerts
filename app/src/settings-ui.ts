@@ -57,15 +57,16 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion) +
       row("Theme-faithful colors", toggle("theme_faithful"), TIPS.faithful),
   },
-  { name: "Attention", body:
-      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway) +
-      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg) +
-      row("Volume", `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05">`, TIPS.volume) +
+  { name: "Sound", body:
       `<div class="sp-row"><span class="sp-row-label">Chime${info(TIPS.chime)}</span>` +
       `<select class="sp-select" data-setting="sound_chime" data-type="select">` +
       `<option value="chime">Chime</option><option value="soft">Soft</option><option value="ping">Ping</option><option value="marimba">Marimba</option>` +
       `</select></div>` +
-      `<button class="sp-action" data-action="preview_chime">▶ Preview chime</button>`,
+      `<button class="sp-action" data-action="preview_chime">▶ Preview chime</button>` +
+      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),
+  },
+  { name: "Attention", body:
+      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg),
   },
   { name: "Media", body:
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
@@ -112,6 +113,16 @@ export function setSpotifyLock(panel: HTMLElement, disabled: boolean): void {
   if (rowEl) rowEl.classList.toggle("sp-row-disabled", disabled);
 }
 
+// The volume slider only matters while Sound is on; grey it out (and block interaction)
+// otherwise. The slider lives in the command center (a .sp-master row), not a .sp-row, so we
+// dim whichever container holds it. Pure DOM so it is unit-testable.
+export function setSoundLock(panel: HTMLElement, disabled: boolean): void {
+  const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]');
+  if (slider) slider.toggleAttribute("disabled", disabled);
+  const container = slider?.closest<HTMLElement>(".sp-master, .sp-row");
+  if (container) container.classList.toggle("sp-row-disabled", disabled);
+}
+
 export function buildPanel(): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "sp-panel";
@@ -123,6 +134,8 @@ export function buildPanel(): HTMLElement {
       `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active${info(TIPS.alerts)}</span><span class="sp-master-tog"></span></div>` +
       `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Sound${info(TIPS.sound)}</span>` +
         `<button class="sp-toggle" role="switch" data-setting="sound_enabled" data-type="toggle"></button></div>` +
+      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Volume${info(TIPS.volume)}</span>` +
+        `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"></div>` +
       `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Hide in VS Code${info(TIPS.vscode)}</span>` +
         `<button class="sp-toggle" role="switch" data-setting="suppress_in_vscode" data-type="toggle"></button></div>` +
     `</div>` +

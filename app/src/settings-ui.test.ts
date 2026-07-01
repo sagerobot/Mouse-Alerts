@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
 
 describe("buildPanel", () => {
   it("has a lean command center (alerts pause + sound + vscode) and test/quit actions", () => {
@@ -110,5 +110,47 @@ describe("Claude Code hook setup", () => {
   it("has a hook-setup mount point in the General drawer", () => {
     const panel = buildPanel();
     expect(panel.querySelector("[data-hook-mount]")).not.toBeNull();
+  });
+});
+
+describe("sound settings placement", () => {
+  const drawerByTitle = (panel: HTMLElement, title: string) =>
+    [...panel.querySelectorAll<HTMLElement>(".sp-drawer")].find(
+      (d) => d.querySelector(".sp-drawer-title")?.textContent === title);
+
+  it("puts the volume slider in the command center", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-cc .sp-slider[data-setting="sound_volume"]')).not.toBeNull();
+  });
+
+  it("has a Sound drawer with chime select, preview, and only-when-away", () => {
+    const panel = buildPanel();
+    const drawer = drawerByTitle(panel, "Sound");
+    expect(drawer).toBeTruthy();
+    expect(drawer!.querySelector('.sp-select[data-setting="sound_chime"]')).not.toBeNull();
+    expect(drawer!.querySelector('[data-action="preview_chime"]')).not.toBeNull();
+    expect(drawer!.querySelector('.sp-toggle[data-setting="sound_only_when_away"]')).not.toBeNull();
+  });
+
+  it("removes sound controls from Attention but keeps bg suppression", () => {
+    const panel = buildPanel();
+    const attention = drawerByTitle(panel, "Attention");
+    expect(attention).toBeTruthy();
+    expect(attention!.querySelector('[data-setting="sound_volume"]')).toBeNull();
+    expect(attention!.querySelector('[data-setting="sound_chime"]')).toBeNull();
+    expect(attention!.querySelector('[data-setting="sound_only_when_away"]')).toBeNull();
+    expect(attention!.querySelector('[data-setting="suppress_on_background_tasks"]')).not.toBeNull();
+  });
+
+  it("setSoundLock disables and re-enables the volume slider", () => {
+    const panel = buildPanel();
+    const sel = '.sp-slider[data-setting="sound_volume"]';
+    setSoundLock(panel, true);
+    const slider = panel.querySelector<HTMLElement>(sel)!;
+    expect(slider.hasAttribute("disabled")).toBe(true);
+    expect(slider.closest(".sp-master")!.classList.contains("sp-row-disabled")).toBe(true);
+    setSoundLock(panel, false);
+    expect(panel.querySelector<HTMLElement>(sel)!.hasAttribute("disabled")).toBe(false);
+    expect(slider.closest(".sp-master")!.classList.contains("sp-row-disabled")).toBe(false);
   });
 });
