@@ -11,6 +11,29 @@ fn basename(path: &str) -> String {
         .to_string()
 }
 
+/// Walk up from `cwd`; the project root is the nearest ancestor for which
+/// `has_git` is true. Returns `(project_name, project_dir)` — the root's
+/// basename and full path. Falls back to `(basename(cwd), cwd)` when no
+/// ancestor qualifies. Pure: the filesystem check is injected as `has_git`.
+fn resolve_project_with(cwd: &str, has_git: impl Fn(&std::path::Path) -> bool) -> (String, String) {
+    for anc in std::path::Path::new(cwd).ancestors() {
+        if anc.as_os_str().is_empty() {
+            continue;
+        }
+        if has_git(anc) {
+            let dir = anc.to_string_lossy().into_owned();
+            return (basename(&dir), dir);
+        }
+    }
+    (basename(cwd), cwd.to_string())
+}
+
+/// Real wrapper: an ancestor qualifies iff it contains a `.git` entry
+/// (file or directory — a file covers git worktrees/submodules).
+fn resolve_project(cwd: &str) -> (String, String) {
+    resolve_project_with(cwd, |p| p.join(".git").exists())
+}
+
 fn parse_hook_input(v: &Value) -> Request {
     let tool = v["tool_name"].as_str().unwrap_or("").to_string();
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
@@ -41,7 +64,8 @@ fn parse_hook_input(v: &Value) -> Request {
         (RequestKind::Approval, summary, detail, Vec::new())
     };
 
-    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options }
+    let (project, project_dir) = resolve_project(&cwd);
+    Request { kind, project, project_dir, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -156,10 +180,11 @@ fn has_background_tasks(v: &Value) -> bool {
 /// Build the fire-and-forget "Claude is waiting for you" alert from a Stop payload.
 fn stop_notification(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
+    let (project, project_dir) = resolve_project(&cwd);
     Request {
         kind: RequestKind::Notification,
-        project: basename(&cwd),
-        project_dir: cwd,
+        project,
+        project_dir,
         tool: String::new(),
         summary: "Claude is waiting for you".to_string(),
         detail: String::new(),
@@ -359,5 +384,49 @@ mod tests {
         assert!(stop_notification(&v).has_background_tasks);
         let v2 = json!({"hook_event_name": "Stop", "cwd": "/p"});
         assert!(!stop_notification(&v2).has_background_tasks);
+    }
+
+    #[test]
+    fn resolve_project_uses_dot_git_at_cwd() {
+        // Predicate true for the first ancestor (cwd itself) → returns cwd's basename + path.
+        let (name, dir) = resolve_project_with(r"C:\proj\Mouse Alerts", |_| true);
+        assert_eq!(name, "Mouse Alerts");
+        assert_eq!(dir, r"C:\proj\Mouse Alerts");
+    }
+
+    #[test]
+    fn resolve_project_walks_up_to_the_git_root() {
+        let root = r"C:\Users\me\Mouse Alerts";
+        let (name, dir) = resolve_project_with(
+            r"C:\Users\me\Mouse Alerts\app\src",
+            |p| p == std::path::Path::new(root),
+        );
+        assert_eq!(name, "Mouse Alerts");
+        assert_eq!(dir, root);
+    }
+
+    #[test]
+    fn resolve_project_falls_back_to_cwd_when_no_git() {
+        let (name, dir) = resolve_project_with(r"C:\Users\me\Mouse Alerts\app", |_| false);
+        assert_eq!(name, "app");
+        assert_eq!(dir, r"C:\Users\me\Mouse Alerts\app");
+    }
+
+    #[test]
+    fn resolve_project_handles_empty_cwd() {
+        // The only ancestor is the empty path (skipped) → fallback to ("", "").
+        let (name, dir) = resolve_project_with("", |_| true);
+        assert_eq!(name, "");
+        assert_eq!(dir, "");
+    }
+
+    #[test]
+    fn resolve_project_handles_unix_separators() {
+        let (name, dir) = resolve_project_with(
+            "/home/me/proj/sub",
+            |p| p == std::path::Path::new("/home/me/proj"),
+        );
+        assert_eq!(name, "proj");
+        assert_eq!(dir, "/home/me/proj");
     }
 }
