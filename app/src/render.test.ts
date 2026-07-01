@@ -148,6 +148,27 @@ describe("renderBox", () => {
     (el.querySelector('[data-action="deny"]') as HTMLButtonElement).click();
     expect(onEngage).not.toHaveBeenCalled();
   });
+
+  it("renders question options as cards with label + description", () => {
+    const el = renderBox({ ...base, kind: "question", summary: "Which database?",
+      detail: "Postgres\nSQLite",
+      options: [
+        { label: "Postgres", description: "Relational, robust" },
+        { label: "SQLite", description: "Embedded, simple" },
+      ] }, () => {});
+    const cards = el.querySelectorAll(".ma-option");
+    expect(cards.length).toBe(2);
+    expect(cards[0].querySelector(".ma-option-label")?.textContent).toBe("Postgres");
+    expect(cards[0].querySelector(".ma-option-desc")?.textContent).toBe("Relational, robust");
+    // The plain <pre> detail is not used when structured options are present.
+    expect(el.querySelector(".ma-detail")).toBeNull();
+  });
+
+  it("falls back to plain detail when a question has no structured options", () => {
+    const el = renderBox({ ...base, kind: "question", summary: "Which DB?", detail: "A\nB" }, () => {});
+    expect(el.querySelectorAll(".ma-option").length).toBe(0);
+    expect(el.querySelector(".ma-detail")?.textContent).toContain("A");
+  });
 });
 
 describe("glanceLine", () => {
