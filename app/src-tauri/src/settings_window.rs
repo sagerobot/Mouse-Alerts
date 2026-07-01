@@ -178,6 +178,9 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "exit_fullscreen_on_alert"=> { if let Some(b) = value.as_bool() { cfg.exit_fullscreen_on_alert = b; } }
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
+        "theme_faithful" => { if let Some(b) = value.as_bool() { cfg.theme_faithful = b; } }
+        "sound_volume"   => { if let Some(n) = value.as_f64()  { cfg.sound_volume = n; } }
+        "sound_chime"    => { if let Some(s) = value.as_str()  { cfg.sound_chime = s.to_string(); } }
         // "launch_at_login" is intentionally NOT handled here: it must go through
         // set_launch_at_login, which also toggles the OS autostart. Routing it through the
         // generic set_setting would persist the flag while leaving autostart out of sync.
@@ -212,6 +215,9 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "exitFullscreenOnAlert": cfg.exit_fullscreen_on_alert,
         "gameMode": cfg.game_mode,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
+        "themeFaithful": cfg.theme_faithful,
+        "soundVolume": cfg.sound_volume,
+        "soundChime": cfg.sound_chime,
         "paused": state.paused.load(Ordering::Relaxed),
     })
 }
@@ -255,16 +261,17 @@ pub fn set_quick_replies(
 
 #[tauri::command]
 pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: String, value: Value) {
-    let (theme, text_scale, reduce_motion) = {
+    let (theme, text_scale, reduce_motion, theme_faithful) = {
         let mut cfg = state.config.lock().unwrap();
         if !apply_setting(&mut cfg, &key, &value) { return; }
         persist(&cfg);
-        (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion)
+        (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.theme_faithful)
     };
     // Live-apply to the alert window.
     if let Some(box_win) = app.get_webview_window("box") {
         let _ = box_win.emit("ma://settings", json!({
             "theme": theme, "textScale": text_scale, "reduceMotion": reduce_motion,
+            "themeFaithful": theme_faithful,
         }));
     }
 }
@@ -337,6 +344,18 @@ mod tests {
         assert_eq!(c.text_scale, 1.25);
         assert!(apply_setting(&mut c, "reduce_motion", &serde_json::json!(true)));
         assert!(c.reduce_motion);
+        assert!(!apply_setting(&mut c, "bogus_key", &serde_json::json!(1)));
+    }
+
+    #[test]
+    fn apply_setting_handles_polish_keys() {
+        let mut c = classify::Config::default();
+        assert!(apply_setting(&mut c, "theme_faithful", &serde_json::json!(true)));
+        assert!(c.theme_faithful);
+        assert!(apply_setting(&mut c, "sound_volume", &serde_json::json!(0.25)));
+        assert_eq!(c.sound_volume, 0.25);
+        assert!(apply_setting(&mut c, "sound_chime", &serde_json::json!("marimba")));
+        assert_eq!(c.sound_chime, "marimba");
         assert!(!apply_setting(&mut c, "bogus_key", &serde_json::json!(1)));
     }
 

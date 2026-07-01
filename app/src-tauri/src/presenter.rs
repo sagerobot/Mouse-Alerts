@@ -45,12 +45,12 @@ impl Presenter for TauriPresenter {
         Box::pin(async move {
             // Read live settings up front (clone out, drop the lock before any await), and record
             // this project as an active Claude Code session (for the panel's instance count).
-            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away) = {
+            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume) = {
                 let st = app.state::<crate::settings_window::AppState>();
                 crate::settings_window::record_session(&st, &req.project_dir);
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away)
+                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume)
             };
             if crate::settings_window::should_defer(paused) {
                 return Decision::Ask; // global mute: defer without showing
@@ -102,6 +102,9 @@ impl Presenter for TauriPresenter {
                 "textScale":    text_scale,
                 "reduceMotion": reduce_motion,
                 "playSound":    play_sound,
+                "themeFaithful": theme_faithful,
+                "soundChime":    sound_chime,
+                "soundVolume":   sound_volume,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window
