@@ -77,9 +77,10 @@ impl Presenter for TauriPresenter {
             // Auto-pause media the moment the box appears (Question/Notification only, per
             // pause_on_alert/game_mode). Resumed later if the box is ignored (see below); an
             // engage (OK / answer_question) clears the flag so an answered box stays paused.
-            if server::should_auto_pause(req.kind, pause_on_alert, game_mode) {
+            if server::should_auto_pause(req.kind, pause_on_alert, game_mode)
+                && foreground::pause_active_media(keep_spotify)
+            {
                 let st = app.state::<crate::settings_window::AppState>();
-                foreground::pause_active_media(keep_spotify);
                 st.auto_paused.store(true, std::sync::atomic::Ordering::Relaxed);
             }
 

@@ -200,29 +200,40 @@ pub fn is_spotify_app_id(id: &str) -> bool {
 /// (unlike the `VK_MEDIA_PLAY_PAUSE` toggle). Skips the session when `keep_spotify` is true and it
 /// belongs to Spotify. Best-effort: any WinRT failure (no session, denied, etc.) simply does
 /// nothing — we never fall back to a blind toggle, since that toggle is the bug this replaces.
+/// Returns `true` iff a Playing→Paused transition actually happened, so callers (the auto-pause
+/// path) can gate "we own this pause, resume it on ignore" on a real state change rather than
+/// unconditionally — otherwise a box appearing over media the user already paused themselves
+/// would get resumed later, which is wrong.
 #[cfg(windows)]
-pub fn pause_active_media(keep_spotify: bool) {
+pub fn pause_active_media(keep_spotify: bool) -> bool {
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSessionManager as SessionManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
     };
     // Closure so `?` short-circuits to a swallowed error. `GetCurrentSession` yields no usable
     // session when nothing is registered; that surfaces as an Err here and is ignored.
-    let _ = (|| -> windows::core::Result<()> {
+    (|| -> windows::core::Result<bool> {
         let manager = SessionManager::RequestAsync()?.get()?;
         let session = manager.GetCurrentSession()?;
         if keep_spotify {
             if let Ok(id) = session.SourceAppUserModelId() {
                 if is_spotify_app_id(&id.to_string()) {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
         if session.GetPlaybackInfo()?.PlaybackStatus()? == PlaybackStatus::Playing {
             session.TryPauseAsync()?.get()?;
+            return Ok(true);
         }
-        Ok(())
-    })();
+        Ok(false)
+    })()
+    .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+pub fn pause_active_media(_keep_spotify: bool) -> bool {
+    false
 }
 
 /// Resume the current media session, but only if it is actively `Paused`. Mirrors
