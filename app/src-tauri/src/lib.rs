@@ -3,6 +3,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
+mod hook_setup;
 mod mouse_hook;
 mod palette;
 mod peacock;
@@ -207,6 +208,9 @@ pub fn run() {
             settings_window::quit_app,
             settings_window::get_quick_replies,
             settings_window::set_quick_replies,
+            settings_window::get_hook_status,
+            settings_window::setup_hook,
+            settings_window::remove_hook,
             palette::palette_ready,
             palette::pick_reply,
             palette::palette_dismiss,

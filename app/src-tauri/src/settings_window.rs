@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager, PhysicalPosition};
+use crate::hook_setup;
 
 /// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
 /// clicking the tray while the panel is open first deactivates it (Windows fires
@@ -312,6 +313,62 @@ pub fn trigger_test(app: tauri::AppHandle) {
 #[tauri::command]
 pub fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
+}
+
+/// The Mouse Alerts hook exe, expected next to the running daemon. `None` if not present.
+fn hook_exe_path() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let sib = exe.parent()?.join("mouse-alerts-hook.exe");
+    if sib.exists() { Some(sib) } else { None }
+}
+
+fn settings_json_path() -> Option<std::path::PathBuf> {
+    Some(dirs::home_dir()?.join(".claude").join("settings.json"))
+}
+
+/// Read + parse ~/.claude/settings.json; absent/unparseable -> empty object.
+fn read_claude_settings() -> Value {
+    settings_json_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| json!({}))
+}
+
+/// Read, back up to `.bak`, apply `f`, write back pretty-printed. Creates ~/.claude if needed.
+fn write_claude_settings_with(f: impl FnOnce(&mut Value)) -> Result<(), String> {
+    let path = settings_json_path().ok_or("Could not locate ~/.claude/settings.json")?;
+    if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
+    if path.exists() {
+        let _ = std::fs::copy(&path, path.with_extension("json.bak"));
+    }
+    let mut settings = read_claude_settings();
+    f(&mut settings);
+    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_hook_status() -> String {
+    match hook_exe_path() {
+        None => "noHook".to_string(),
+        Some(exe) => hook_setup::hook_status_str(
+            hook_setup::status(&read_claude_settings(), &exe.to_string_lossy())
+        ).to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn setup_hook() -> Result<String, String> {
+    let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
+    let exe = exe.to_string_lossy().to_string();
+    write_claude_settings_with(|s| hook_setup::register(s, &exe))?;
+    Ok(get_hook_status())
+}
+
+#[tauri::command]
+pub fn remove_hook() -> Result<String, String> {
+    write_claude_settings_with(hook_setup::remove)?;
+    Ok(get_hook_status())
 }
 
 #[cfg(test)]

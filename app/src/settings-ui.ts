@@ -43,6 +43,7 @@ const TIPS = {
   faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
   volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
   chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
+  hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -85,6 +86,7 @@ const DRAWERS: { name: string; body: string }[] = [
       `<div data-updates-mount></div>`,
   },
   { name: "General", body:
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">Claude Code integration${info(TIPS.hookSetup)}</span><div data-hook-mount></div></div>` +
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +
       row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`, TIPS.patterns),
   },
