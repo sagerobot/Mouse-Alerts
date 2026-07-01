@@ -93,6 +93,7 @@ impl Presenter for TauriPresenter {
                 "tool":         req.tool,
                 "summary":      req.summary,
                 "detail":       req.detail,
+                "options":      req.options,
                 "dangerous":    class.dangerous,
                 "reasons":      class.reasons,
                 "category":     cat,

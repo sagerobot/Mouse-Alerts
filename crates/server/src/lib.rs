@@ -101,6 +101,7 @@ mod tests {
             summary: "s".into(),
             detail: detail.into(),
             last_message: String::new(),
+            options: Vec::new(),
         }
     }
 

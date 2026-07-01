@@ -26,6 +26,17 @@ pub struct Request {
     /// `#[serde(default)]` so frames written before this field still deserialize.
     #[serde(default)]
     pub last_message: String,
+    /// Structured AskUserQuestion options (label + description) for card rendering.
+    /// `#[serde(default)]` so older frames / non-question tools still deserialize.
+    #[serde(default)]
+    pub options: Vec<QuestionOption>,
+}
+
+/// One selectable answer for an AskUserQuestion, shown as a card in the box.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,6 +84,7 @@ mod tests {
             summary: "Run the test suite".into(),
             detail: "npm test".into(),
             last_message: String::new(),
+            options: Vec::new(),
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
@@ -98,12 +110,23 @@ mod tests {
             kind: RequestKind::Notification, project: "p".into(), project_dir: "d".into(),
             tool: String::new(), summary: "s".into(), detail: String::new(),
             last_message: "Pick option 1. Subagent-Driven".into(),
+            options: Vec::new(),
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
         let back: Request = read_frame(&mut Cursor::new(buf)).unwrap();
         req.last_message = "Pick option 1. Subagent-Driven".into();
         assert_eq!(back, req);
+    }
+
+    #[test]
+    fn request_defaults_options_when_absent() {
+        let json = br#"{"kind":"question","project":"p","project_dir":"d","tool":"AskUserQuestion","summary":"q","detail":"A\nB"}"#;
+        let mut framed = Vec::new();
+        framed.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        framed.extend_from_slice(json);
+        let back: Request = read_frame(&mut Cursor::new(framed)).unwrap();
+        assert!(back.options.is_empty());
     }
 
     #[test]
