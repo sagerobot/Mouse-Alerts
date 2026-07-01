@@ -38,6 +38,12 @@ pub struct AppState {
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
     pub engage_hwnd: Mutex<Option<isize>>,
+    /// Whether `engage_hwnd` (for the current alert) is a VS Code window — gates
+    /// `answer_question` to click-to-answer targets only.
+    pub engage_is_code: AtomicBool,
+    /// Set/cleared around the pause/exit-fullscreen and answer-question engage actions;
+    /// used by later tasks (8-9) to distinguish an auto-triggered action from a user one.
+    pub auto_paused: AtomicBool,
     /// Claude's most recently seen last-assistant message (cached from the Stop hook),
     /// used to pick which quick replies to show.
     pub last_message: Mutex<String>,

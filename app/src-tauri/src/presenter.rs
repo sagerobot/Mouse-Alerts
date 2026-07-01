@@ -45,12 +45,12 @@ impl Presenter for TauriPresenter {
         Box::pin(async move {
             // Read live settings up front (clone out, drop the lock before any await), and record
             // this project as an active Claude Code session (for the panel's instance count).
-            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume) = {
+            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume, answer_from_box) = {
                 let st = app.state::<crate::settings_window::AppState>();
                 crate::settings_window::record_session(&st, &req.project_dir);
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume)
+                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume, cfg.answer_from_box)
             };
             if crate::settings_window::should_defer(paused) {
                 return Decision::Ask; // global mute: defer without showing
@@ -66,8 +66,12 @@ impl Presenter for TauriPresenter {
             {
                 let st = app.state::<crate::settings_window::AppState>();
                 let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
+                let fg = foreground::current_foreground();
                 *st.engage_hwnd.lock().unwrap() =
                     if qualifying { foreground::foreground_window_handle() } else { None };
+                st.engage_is_code.store(
+                    qualifying && foreground::is_vscode_foreground(fg.as_ref()),
+                    std::sync::atomic::Ordering::Relaxed);
             }
 
             let (tx, rx) = oneshot::channel();
@@ -87,6 +91,12 @@ impl Presenter for TauriPresenter {
             };
             let cat = category(&req.tool, &req.detail).as_str();
             let peacock = crate::peacock::resolve(&req.project_dir);
+            let answerable = answer_from_box
+                && matches!(req.kind, RequestKind::Question)
+                && req.questions.len() == 1
+                && !req.questions.first().map(|q| q.multi_select).unwrap_or(false)
+                && app.state::<crate::settings_window::AppState>()
+                    .engage_is_code.load(std::sync::atomic::Ordering::Relaxed);
             let payload = json!({
                 "kind":         kind,
                 "project":      req.project,
@@ -105,6 +115,7 @@ impl Presenter for TauriPresenter {
                 "themeFaithful": theme_faithful,
                 "soundChime":    sound_chime,
                 "soundVolume":   sound_volume,
+                "answerable":    answerable,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window
@@ -268,6 +279,25 @@ pub fn engage_alert(app: AppHandle) {
     if pause {
         foreground::pause_active_media(keep_spotify);
     }
+}
+
+/// Answer a single-select question by selecting option `index` (1-based) in the live terminal
+/// picker: focus the captured VS Code window and type the digit. Gated to VS Code targets; a
+/// no-op otherwise (the frontend then defers to the terminal as usual). Best-effort: any failure
+/// just leaves the picker untouched. Clears `auto_paused` — the user engaged.
+#[tauri::command]
+pub fn answer_question(app: AppHandle, index: usize) {
+    let st = app.state::<crate::settings_window::AppState>();
+    st.auto_paused.store(false, std::sync::atomic::Ordering::Relaxed); // field defined in Step 1
+    if !st.engage_is_code.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let hwnd = { let x = *st.engage_hwnd.lock().unwrap(); x };
+    let Some(h) = hwnd else { return };
+    let Some(keys) = foreground::single_select_input(index) else { return };
+    // SINGLE_SELECT_COMMIT_WITH_ENTER from the Task 1 spike (default false = bare digit commits).
+    const COMMIT_WITH_ENTER: bool = false;
+    foreground::type_text(h, &keys, COMMIT_WITH_ENTER);
 }
 
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
