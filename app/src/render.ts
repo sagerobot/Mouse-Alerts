@@ -11,7 +11,11 @@ export type Payload = {
   theme?: string;
   textScale?: number;
   reduceMotion?: boolean;
+  themeFaithful?: boolean;
   playSound?: boolean;
+  soundChime?: string;
+  soundVolume?: number;
+  options?: { label: string; description: string }[];
 };
 
 export function basename(p: string): string {
@@ -25,8 +29,8 @@ export function hostname(u: string): string {
 }
 
 export function glanceLine(p: Payload): string {
-  if (p.kind === "notification") return p.summary || "Claude is waiting";
-  if (p.kind === "question") return p.summary || "Claude has a question for you";
+  if (p.kind === "notification") return "Waiting for you";
+  if (p.kind === "question") return p.summary || "Claude has a question";
   if (p.summary) return p.summary;
   const b = basename(p.detail);
   switch (p.tool) {
@@ -39,7 +43,7 @@ export function glanceLine(p: Payload): string {
 
 const CATEGORY_LABELS: Record<string, string> = {
   git: "Git", run: "Run", edit: "Edit", read: "Read",
-  web: "Web", ask: "Ask", wait: "Wait", tool: "Tool",
+  web: "Web", ask: "Question", wait: "Waiting", tool: "Tool",
 };
 export function categoryMeta(cat: string): { label: string; icon: string } {
   const key = CATEGORY_LABELS[cat] ? cat : "tool";
@@ -79,7 +83,7 @@ export function renderBox(
   big.innerHTML = svgIcon(meta.icon);
   box.appendChild(big);
 
-  if (p.peacockColor) box.style.setProperty("--peacock", p.peacockColor);
+  if (p.peacockColor) box.style.setProperty("--ambient", p.peacockColor);
 
   // Close (safety hatch) — defers to terminal. Lives at the far right of the header band.
   const close = document.createElement("button");
@@ -113,8 +117,25 @@ export function renderBox(
   glance.textContent = glanceLine(p);
   box.appendChild(glance);
 
-  // Detail block: command / path / options (skip for bare notification).
-  if (p.detail) {
+  // Question options as cards (label + description); else the plain detail block.
+  if (p.kind === "question" && p.options && p.options.length) {
+    const list = document.createElement("div");
+    list.className = "ma-options";
+    for (const opt of p.options) {
+      const card = document.createElement("div");
+      card.className = "ma-option";
+      const label = document.createElement("div");
+      label.className = "ma-option-label";
+      label.textContent = opt.label;
+      const desc = document.createElement("div");
+      desc.className = "ma-option-desc";
+      desc.textContent = opt.description;
+      card.appendChild(label);
+      if (opt.description) card.appendChild(desc);
+      list.appendChild(card);
+    }
+    box.appendChild(list);
+  } else if (p.detail) {
     const detail = document.createElement("pre");
     detail.className = "ma-detail";
     detail.textContent = p.detail;

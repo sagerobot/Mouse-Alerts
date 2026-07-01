@@ -112,6 +112,7 @@ mod tests {
             detail: detail.into(),
             last_message: String::new(),
             has_background_tasks: false,
+            options: Vec::new(),
         }
     }
 
@@ -215,7 +216,7 @@ mod tests {
             kind: RequestKind::Notification,
             project: "p".into(), project_dir: "d".into(), tool: String::new(),
             summary: "Claude is waiting for you".into(), detail: String::new(),
-            last_message: String::new(), has_background_tasks: true,
+            last_message: String::new(), has_background_tasks: true, options: Vec::new(),
         };
         let cfg = Config::default(); // suppress_on_background_tasks defaults true
         let d = handle_request(req, &cfg, None, &fp).await;

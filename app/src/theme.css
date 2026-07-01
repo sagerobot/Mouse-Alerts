@@ -8,8 +8,8 @@
   --ma-danger: #f38ba8; --ma-danger-2: #fab387;
   --ma-border-w: 2.5px;
   --ma-text-scale: 1;            /* settings window will drive this later */
-  --peacock: #585b70;           /* default band tint; overridden inline per project */
   --cat: #9399b2;               /* neutral fallback; overridden by [data-category] blocks */
+  --accent: #89b4fa;            /* per-theme faithful accent; themes override this */
 }
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
@@ -33,33 +33,38 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-bigicon { display: none; }
 
 .ma-box {
+  --ambient: var(--cat);   /* peacock when set (inline), else the category color */
   position: relative; background: var(--ma-bg); color: var(--ma-fg);
-  border: var(--ma-border-w) solid var(--cat); border-radius: var(--ma-radius);
+  border: var(--ma-border-w) solid var(--ambient); border-radius: var(--ma-radius);
   box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
   transform-origin: center;
   animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s ease-in-out infinite;
 }
+/* Theme-faithful: collapse the per-type category color to the theme's single accent.
+   Peacock (inline --ambient) is unaffected — project identity stays on. */
+[data-faithful="1"] .ma-box { --cat: var(--accent); }
+
 @keyframes ma-pop {
   0%   { opacity: 0; transform: scale(.85) translateY(8px); }
   70%  { opacity: 1; transform: scale(1.04) translateY(0); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
-/* strong pulse on every alert (glow breathes in the category color) */
+/* strong pulse on every alert (glow breathes in the ambient color) */
 @keyframes ma-pulse {
-  0%,100% { box-shadow: 0 0 8px  color-mix(in srgb, var(--cat) 40%, transparent), 0 6px 22px rgba(0,0,0,.45); }
-  50%     { box-shadow: 0 0 32px color-mix(in srgb, var(--cat) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  0%,100% { box-shadow: 0 0 8px  color-mix(in srgb, var(--ambient) 40%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  50%     { box-shadow: 0 0 32px color-mix(in srgb, var(--ambient) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
 }
 
-/* ---- header band: project (peacock) + category chip ---- */
+/* ---- header band: project (ambient) + category chip ---- */
 .ma-band {
   display: flex; align-items: center; gap: 9px; padding: 10px 13px;
-  background: color-mix(in srgb, var(--peacock) 18%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--peacock) 35%, transparent);
+  background: color-mix(in srgb, var(--ambient) 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ambient) 35%, transparent);
   border-radius: calc(var(--ma-radius) - var(--ma-border-w)) calc(var(--ma-radius) - var(--ma-border-w)) 0 0;
 }
 .ma-project {
   font-size: calc(16px * var(--ma-text-scale)); font-weight: 700;
-  color: color-mix(in srgb, var(--peacock) 70%, var(--ma-fg));
+  color: color-mix(in srgb, var(--ambient) 70%, var(--ma-fg));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ma-chip {
@@ -83,6 +88,19 @@ body { padding: 40px; box-sizing: border-box; }
   margin: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 200px; overflow-y: auto;
 }
+
+/* ---- question option cards ---- */
+.ma-options { display: flex; flex-direction: column; gap: 6px; margin: 0 14px; }
+.ma-option {
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent);
+  background: color-mix(in srgb, var(--cat) 10%, transparent);
+  border-radius: 8px; padding: 8px 10px;
+}
+.ma-option-label { font-weight: 700; font-size: calc(15px * var(--ma-text-scale)); }
+.ma-option-desc {
+  font-size: calc(12px * var(--ma-text-scale)); opacity: .75; margin-top: 2px;
+}
+
 .ma-reasons {
   display: flex; gap: 6px; align-items: center; margin: 10px 14px 0;
   font-size: calc(12px * var(--ma-text-scale)); font-weight: 700; color: var(--ma-danger);
@@ -141,7 +159,7 @@ body { padding: 40px; box-sizing: border-box; }
 
 /* ---- reduced motion: no pulse / spin, static glow only ---- */
 @media (prefers-reduced-motion: reduce) {
-  .ma-box { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 14px color-mix(in srgb, var(--cat) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  .ma-box { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 14px color-mix(in srgb, var(--ambient) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
   /* Static red/amber ring (no rotation): ma-fade replaces the animation list, so --ma-angle
      stays at its initial 0deg and the gradient-border stops spinning. */
   .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 16px color-mix(in srgb, var(--ma-danger) 70%, transparent), 0 6px 22px rgba(0,0,0,.45); }
@@ -160,6 +178,7 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="glass"] {
   --ma-bg: rgba(30, 30, 46, .45);
   --ma-radius: 16px;
+  --accent: #89b4fa;
 }
 [data-theme="glass"] .ma-box {
   border-width: 1.5px;
@@ -172,8 +191,8 @@ body { padding: 40px; box-sizing: border-box; }
   border-color: color-mix(in srgb, var(--cat) 70%, transparent);
 }
 [data-theme="glass"] .ma-band {
-  background: color-mix(in srgb, var(--peacock) 26%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--peacock) 30%, transparent);
+  background: color-mix(in srgb, var(--ambient) 26%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--ambient) 30%, transparent);
 }
 [data-theme="glass"] .ma-detail {
   background: rgba(0, 0, 0, .25);
@@ -183,6 +202,7 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="brutal"] {
   --ma-bg: #111111; --ma-bg-solid: #111111; --ma-fg: #ffffff;
   --ma-radius: 4px; --ma-border-w: 3px;
+  --accent: #ffde59;
 }
 [data-theme="brutal"] .ma-box { border-color: #111111; }
 [data-theme="brutal"] .ma-band {
@@ -212,6 +232,7 @@ body { padding: 40px; box-sizing: border-box; }
   --ma-bg: #0b0e0b; --ma-bg-solid: #0b0e0b; --ma-fg: #b9f5c0; --ma-radius: 7px;
   --ma-font: var(--ma-mono);
   --ma-neutral-bg: transparent; --ma-neutral-fg: #b9f5c0;
+  --accent: #7cfc9e;
 }
 /* :not(.ma-danger) so the opaque border doesn't cover the rotating danger beacon. */
 [data-theme="terminal"] .ma-box:not(.ma-danger) { border-color: #1d3a1d; }
@@ -238,6 +259,9 @@ body { padding: 40px; box-sizing: border-box; }
 /* overflow:hidden clips the big icon to the rounded corners; the gradient-border danger
    beacon paints inside the border box, so it is NOT clipped (and box-shadow glow renders
    outside regardless), so the pulse and beacon still show. */
+[data-theme="panel"] {
+  --accent: #89b4fa;
+}
 [data-theme="panel"] .ma-box {
   display: grid; grid-template-columns: 64px 1fr; align-items: stretch; overflow: hidden;
 }
@@ -251,7 +275,29 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="panel"] .ma-glance,
 [data-theme="panel"] .ma-detail,
 [data-theme="panel"] .ma-actions { grid-column: 2; }
-[data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--peacock) 30%, transparent); }
+[data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--ambient) 30%, transparent); }
+
+/* ===================== THEME: VS Code (Claude Code in terminal) ===================== */
+[data-theme="vscode"] {
+  --ma-bg: #1e1e1e; --ma-bg-solid: #1e1e1e; --ma-fg: #cccccc; --ma-radius: 6px;
+  --ma-border-w: 1.5px; --accent: #d98a5e;
+  --ma-neutral-bg: #2a2d2e; --ma-neutral-fg: #cccccc;
+}
+[data-theme="vscode"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 60%, #333); }
+[data-theme="vscode"] .ma-band {
+  background: color-mix(in srgb, var(--ambient) 34%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--ambient) 45%, transparent);
+}
+[data-theme="vscode"] .ma-detail { font-family: var(--ma-mono); background: rgba(0,0,0,.35); }
+
+/* ===================== THEME: Claude (desktop app) ===================== */
+[data-theme="claude"] {
+  --ma-bg: #2b2724; --ma-bg-solid: #2b2724; --ma-fg: #f5efe7; --ma-radius: 14px;
+  --accent: #d97757;
+  --ma-neutral-bg: #3a352f; --ma-neutral-fg: #f5efe7;
+}
+[data-theme="claude"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 55%, transparent); }
+[data-theme="claude"] .ma-glance { font-weight: 700; }
 
 /* Settings-driven reduce-motion (mirrors the prefers-reduced-motion media query). */
 [data-reduce-motion="1"] .ma-box,

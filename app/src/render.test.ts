@@ -33,7 +33,12 @@ describe("renderBox", () => {
     expect(el.querySelector(".ma-chip")?.textContent).toContain("Git");
     expect(el.querySelector(".ma-glance")?.textContent).toBe("Push to origin/main");
     expect(el.querySelector(".ma-detail")?.textContent).toContain("git push origin main");
-    expect(el.style.getPropertyValue("--peacock")).toBe("#2aa889");
+    expect(el.style.getPropertyValue("--ambient")).toBe("#2aa889");
+  });
+
+  it("does not set --ambient when there is no peacock color (falls back to category via CSS)", () => {
+    const el = renderBox({ ...base, category: "git" }, () => {});
+    expect(el.style.getPropertyValue("--ambient")).toBe("");
   });
 
   it("keeps Approve before Deny and marks danger", () => {
@@ -67,10 +72,10 @@ describe("renderBox", () => {
     expect(onDecision).toHaveBeenCalledWith("ask");
   });
 
-  it("renders a notification as a 'Claude is waiting' alert with an OK that closes", async () => {
+  it("renders a notification as a 'Waiting for you' alert with an OK that closes", async () => {
     const spy = vi.fn();
     const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, spy);
-    expect(el.querySelector(".ma-glance")?.textContent).toContain("Claude is waiting for you");
+    expect(el.querySelector(".ma-glance")?.textContent).toContain("Waiting for you");
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
     const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
     expect(ok?.textContent).toContain("OK");
@@ -143,6 +148,35 @@ describe("renderBox", () => {
     (el.querySelector('[data-action="deny"]') as HTMLButtonElement).click();
     expect(onEngage).not.toHaveBeenCalled();
   });
+
+  it("renders question options as cards with label + description", () => {
+    const el = renderBox({ ...base, kind: "question", summary: "Which database?",
+      detail: "Postgres\nSQLite",
+      options: [
+        { label: "Postgres", description: "Relational, robust" },
+        { label: "SQLite", description: "Embedded, simple" },
+      ] }, () => {});
+    const cards = el.querySelectorAll(".ma-option");
+    expect(cards.length).toBe(2);
+    expect(cards[0].querySelector(".ma-option-label")?.textContent).toBe("Postgres");
+    expect(cards[0].querySelector(".ma-option-desc")?.textContent).toBe("Relational, robust");
+    // The plain <pre> detail is not used when structured options are present.
+    expect(el.querySelector(".ma-detail")).toBeNull();
+  });
+
+  it("falls back to plain detail when a question has no structured options", () => {
+    const el = renderBox({ ...base, kind: "question", summary: "Which DB?", detail: "A\nB" }, () => {});
+    expect(el.querySelectorAll(".ma-option").length).toBe(0);
+    expect(el.querySelector(".ma-detail")?.textContent).toContain("A");
+  });
+
+  it("omits the description element for a question option with an empty description", () => {
+    const el = renderBox({ ...base, kind: "question", summary: "Pick one",
+      options: [{ label: "Only label", description: "" }] }, () => {});
+    const card = el.querySelector(".ma-option");
+    expect(card?.querySelector(".ma-option-label")?.textContent).toBe("Only label");
+    expect(card?.querySelector(".ma-option-desc")).toBeNull();
+  });
 });
 
 describe("glanceLine", () => {
@@ -155,8 +189,10 @@ describe("glanceLine", () => {
     expect(glanceLine({ ...base, tool: "WebFetch", summary: "", detail: "https://api.github.com/x" })).toBe("Fetch api.github.com");
   });
   it("handles notification and question", () => {
-    expect(glanceLine({ ...base, kind: "notification", summary: "" })).toBe("Claude is waiting");
+    expect(glanceLine({ ...base, kind: "notification", summary: "" })).toBe("Waiting for you");
+    expect(glanceLine({ ...base, kind: "notification", summary: "anything" })).toBe("Waiting for you");
     expect(glanceLine({ ...base, kind: "question", summary: "Which DB?" })).toBe("Which DB?");
+    expect(glanceLine({ ...base, kind: "question", summary: "" })).toBe("Claude has a question");
   });
 });
 
@@ -172,6 +208,10 @@ describe("helpers", () => {
   it("categoryMeta gives label + icon", () => {
     expect(categoryMeta("git")).toEqual({ label: "Git", icon: "git" });
     expect(categoryMeta("run")).toEqual({ label: "Run", icon: "run" });
+  });
+  it("categoryMeta labels the attention types", () => {
+    expect(categoryMeta("wait")).toEqual({ label: "Waiting", icon: "wait" });
+    expect(categoryMeta("ask")).toEqual({ label: "Question", icon: "ask" });
   });
   it("categoryMeta maps unknown categories to tool", () => {
     expect(categoryMeta("totally-unknown")).toEqual({ label: "Tool", icon: "tool" });

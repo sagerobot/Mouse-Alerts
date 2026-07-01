@@ -16,20 +16,19 @@ fn parse_hook_input(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let input = &v["tool_input"];
 
-    let (kind, summary, detail) = if tool == "AskUserQuestion" {
+    let (kind, summary, detail, options) = if tool == "AskUserQuestion" {
         // Show the actual question and its option labels so the user can read what's being
         // asked at the cursor, then go answer in the terminal.
         let q = &input["questions"][0];
         let summary = q["question"].as_str().unwrap_or("Claude has a question for you").to_string();
-        let detail = q["options"].as_array()
-            .map(|opts| {
-                opts.iter()
-                    .filter_map(|o| o["label"].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            })
+        let opts: Vec<protocol::QuestionOption> = q["options"].as_array()
+            .map(|arr| arr.iter().map(|o| protocol::QuestionOption {
+                label: o["label"].as_str().unwrap_or("").to_string(),
+                description: o["description"].as_str().unwrap_or("").to_string(),
+            }).collect())
             .unwrap_or_default();
-        (RequestKind::Question, summary, detail)
+        let detail = opts.iter().map(|o| o.label.as_str()).collect::<Vec<_>>().join("\n");
+        (RequestKind::Question, summary, detail, opts)
     } else {
         // detail: prefer command, then file_path/path/url, else compact JSON of the input.
         let detail = input["command"].as_str()
@@ -39,10 +38,10 @@ fn parse_hook_input(v: &Value) -> Request {
             .map(String::from)
             .unwrap_or_else(|| input.to_string());
         let summary = input["description"].as_str().unwrap_or("").to_string();
-        (RequestKind::Approval, summary, detail)
+        (RequestKind::Approval, summary, detail, Vec::new())
     };
 
-    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail, last_message: String::new(), has_background_tasks: false }
+    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -166,6 +165,7 @@ fn stop_notification(v: &Value) -> Request {
         detail: String::new(),
         last_message: read_last_message(v),
         has_background_tasks: has_background_tasks(v),
+        options: Vec::new(),
     }
 }
 
@@ -271,6 +271,28 @@ mod tests {
         let req = parse_hook_input(&v);
         assert_eq!(req.kind, RequestKind::Question);
         assert_eq!(req.summary, "Which database should we use?");
+        assert_eq!(req.detail, "Postgres\nSQLite");
+    }
+
+    #[test]
+    fn parses_askuserquestion_options_with_descriptions() {
+        let v = json!({
+            "tool_name": "AskUserQuestion",
+            "cwd": "/p",
+            "tool_input": { "questions": [{
+                "question": "Which database should we use?",
+                "options": [
+                    { "label": "Postgres", "description": "Relational, robust" },
+                    { "label": "SQLite", "description": "Embedded, simple" }
+                ]
+            }]}
+        });
+        let req = parse_hook_input(&v);
+        assert_eq!(req.options.len(), 2);
+        assert_eq!(req.options[0].label, "Postgres");
+        assert_eq!(req.options[0].description, "Relational, robust");
+        assert_eq!(req.options[1].description, "Embedded, simple");
+        // detail (label join) is still produced for backward-compat rendering.
         assert_eq!(req.detail, "Postgres\nSQLite");
     }
 

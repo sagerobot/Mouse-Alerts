@@ -78,6 +78,12 @@ pub struct Config {
     /// when it was raised only because Claude paused on a background task it started.
     #[serde(default = "default_suppress_on_background_tasks")]
     pub suppress_on_background_tasks: bool,
+    #[serde(default = "default_theme_faithful")]
+    pub theme_faithful: bool,
+    #[serde(default = "default_sound_volume")]
+    pub sound_volume: f64,
+    #[serde(default = "default_sound_chime")]
+    pub sound_chime: String,
     #[serde(default)]
     pub quick_reply: QuickReplyConfig,
 }
@@ -156,6 +162,9 @@ fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
 fn default_suppress_on_background_tasks() -> bool { true }
+fn default_theme_faithful() -> bool { false }
+fn default_sound_volume() -> f64 { 0.6 }
+fn default_sound_chime() -> String { "chime".to_string() }
 
 fn default_destructive() -> Vec<String> {
     ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
@@ -200,6 +209,9 @@ impl Default for Config {
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
+            theme_faithful: default_theme_faithful(),
+            sound_volume: default_sound_volume(),
+            sound_chime: default_sound_chime(),
             quick_reply: QuickReplyConfig::default(),
         }
     }
@@ -483,5 +495,13 @@ mod tests {
         let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
         assert_eq!(back.quick_reply.rule.len(), 1);
         assert_eq!(back.quick_reply.rule[0].when_contains, "X");
+    }
+
+    #[test]
+    fn config_defaults_new_polish_keys() {
+        let c = Config::default();
+        assert_eq!(c.theme_faithful, false);
+        assert_eq!(c.sound_volume, 0.6);
+        assert_eq!(c.sound_chime, "chime");
     }
 }

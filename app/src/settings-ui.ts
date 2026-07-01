@@ -1,8 +1,9 @@
 // Pure builder for the settings panel. Controls carry data-setting/data-type/data-action;
 // settings.ts binds them generically. No behavior here.
-const THEMES = ["default", "glass", "brutal", "terminal", "panel"];
+const THEMES = ["default", "glass", "brutal", "terminal", "panel", "vscode", "claude"];
 const THEME_LABEL: Record<string, string> = {
   default: "Default", glass: "Glass", brutal: "Brutalist", terminal: "Terminal", panel: "Panel",
+  vscode: "VS Code", claude: "Claude",
 };
 
 function toggle(setting: string): string {
@@ -39,6 +40,9 @@ const TIPS = {
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
+  faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
+  volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
+  chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -49,11 +53,18 @@ const DRAWERS: { name: string; body: string }[] = [
       `</div></div>` +
       `<button class="sp-action" data-action="test" title="${TIPS.test}">▶ Preview a test alert</button>` +
       row("Text size", `<input type="range" class="sp-slider" data-setting="text_scale" data-type="slider" min="0.9" max="1.4" step="0.05">`, TIPS.textSize) +
-      row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion),
+      row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion) +
+      row("Theme-faithful colors", toggle("theme_faithful"), TIPS.faithful),
   },
   { name: "Attention", body:
       row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway) +
-      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg),
+      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg) +
+      row("Volume", `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05">`, TIPS.volume) +
+      `<div class="sp-row"><span class="sp-row-label">Chime${info(TIPS.chime)}</span>` +
+      `<select class="sp-select" data-setting="sound_chime" data-type="select">` +
+      `<option value="chime">Chime</option><option value="soft">Soft</option><option value="ping">Ping</option><option value="marimba">Marimba</option>` +
+      `</select></div>` +
+      `<button class="sp-action" data-action="preview_chime">▶ Preview chime</button>`,
   },
   { name: "Media", body:
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +

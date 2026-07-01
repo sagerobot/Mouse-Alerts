@@ -19,7 +19,7 @@ describe("buildPanel", () => {
       expect(el.querySelector(`[data-setting="${key}"]`), key).toBeTruthy();
     }
     expect(el.querySelector('.sp-swatches[data-setting="theme"]')).toBeTruthy();
-    expect(el.querySelectorAll('.sp-swatch').length).toBe(5);
+    expect(el.querySelectorAll('.sp-swatch').length).toBe(7);
     expect(el.querySelector('.sp-action[data-action="open_config"]')).toBeTruthy();
   });
   it("adds plain-language hover tooltips for new users", () => {
@@ -79,5 +79,29 @@ describe("background-task suppression", () => {
   it("has a suppress-during-background-tasks toggle in the panel", () => {
     const panel = buildPanel();
     expect(panel.querySelector('.sp-toggle[data-setting="suppress_on_background_tasks"]')).not.toBeNull();
+  });
+});
+
+describe("theme swatches", () => {
+  it("offers the vscode and claude themes", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-swatch[data-value="vscode"]')).not.toBeNull();
+    expect(panel.querySelector('.sp-swatch[data-value="claude"]')).not.toBeNull();
+  });
+});
+
+describe("colorful/faithful toggle", () => {
+  it("has a theme_faithful toggle in the panel", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-toggle[data-setting="theme_faithful"]')).not.toBeNull();
+  });
+});
+
+describe("alert sound controls", () => {
+  it("has a volume slider, chime select, and preview button in the panel", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-slider[data-setting="sound_volume"]')).not.toBeNull();
+    expect(panel.querySelector('.sp-select[data-setting="sound_chime"]')).not.toBeNull();
+    expect(panel.querySelector('[data-action="preview_chime"]')).not.toBeNull();
   });
 });
