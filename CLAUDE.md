@@ -99,6 +99,14 @@ Hook config changes apply to **new/resumed** Claude Code sessions only.
 Three `RequestKind`s: **Approval** (Approve/Deny in the box), **Question**
 (`AskUserQuestion`), **Notification** (the Stop-hook "Claude is waiting").
 
+**Background-task suppression:** a **Notification** is silently dropped when Claude only
+paused to wait on a background task — the hook reads the `Stop` payload's `background_tasks`
+array (Claude Code ≥ 2.1.145) and sets `Request.has_background_tasks`; the daemon suppresses
+via `server::suppress_notification` when `classify::Config.suppress_on_background_tasks`
+(default `true`, toggled in the tray panel's **Attention** drawer) is on. Only Notifications
+are affected (Approval/Question never carry the flag); older Claude Code omits the field, so
+it degrades to always-notify. This is why a `Stop` notification can legitimately show no box.
+
 Settings live in `classify::Config` → persisted to
 `%APPDATA%\mouse-alerts\config.toml`, edited in the tray panel.
 
