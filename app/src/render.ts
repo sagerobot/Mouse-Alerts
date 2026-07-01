@@ -16,6 +16,7 @@ export type Payload = {
   soundChime?: string;
   soundVolume?: number;
   options?: { label: string; description: string }[];
+  answerable?: boolean;
 };
 
 export function basename(p: string): string {
@@ -70,6 +71,7 @@ export function renderBox(
   p: Payload,
   onDecision: (d: "allow" | "deny" | "ask") => void,
   onEngage?: () => void | Promise<void>,
+  onAnswer?: (index: number) => void | Promise<void>,
 ): HTMLElement {
   const cat = p.category || (p.kind === "notification" ? "wait" : p.kind === "question" ? "ask" : "run");
   const meta = categoryMeta(cat); // normalise before setting data-attribute
@@ -121,7 +123,7 @@ export function renderBox(
   if (p.kind === "question" && p.options && p.options.length) {
     const list = document.createElement("div");
     list.className = "ma-options";
-    for (const opt of p.options) {
+    p.options.forEach((opt, i) => {
       const card = document.createElement("div");
       card.className = "ma-option";
       const label = document.createElement("div");
@@ -132,8 +134,21 @@ export function renderBox(
       desc.textContent = opt.description;
       card.appendChild(label);
       if (opt.description) card.appendChild(desc);
+      if (p.answerable) {
+        card.classList.add("ma-option-clickable");
+        card.addEventListener("click", async () => {
+          // Best-effort like onEngage above: the deferral must always run even if the
+          // daemon's answer_question call rejects.
+          try {
+            await onAnswer?.(i + 1); // 1-based option index
+          } catch {
+            /* best-effort: ignore answer failures */
+          }
+          onDecision("ask");
+        });
+      }
       list.appendChild(card);
-    }
+    });
     box.appendChild(list);
   } else if (p.detail) {
     const detail = document.createElement("pre");

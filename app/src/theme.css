@@ -100,6 +100,11 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-option-desc {
   font-size: calc(12px * var(--ma-text-scale)); opacity: .75; margin-top: 2px;
 }
+.ma-option-clickable { cursor: pointer; transition: background .12s, border-color .12s; }
+.ma-option-clickable:hover {
+  border-color: color-mix(in srgb, var(--cat) 75%, transparent);
+  background: color-mix(in srgb, var(--cat) 18%, transparent);
+}
 
 .ma-reasons {
   display: flex; gap: 6px; align-items: center; margin: 10px 14px 0;

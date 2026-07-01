@@ -177,6 +177,61 @@ describe("renderBox", () => {
     expect(card?.querySelector(".ma-option-label")?.textContent).toBe("Only label");
     expect(card?.querySelector(".ma-option-desc")).toBeNull();
   });
+
+  it("answerable question: clicking option N answers then defers", async () => {
+    const onDecision = vi.fn();
+    const onAnswer = vi.fn();
+    const el = renderBox(
+      { ...base, kind: "question", summary: "Pick", answerable: true,
+        options: [{ label: "A", description: "" }, { label: "B", description: "" }] },
+      onDecision,
+      undefined,
+      onAnswer,
+    );
+    const cards = el.querySelectorAll(".ma-option");
+    (cards[1] as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onAnswer).toHaveBeenCalledWith(2); // 1-based
+    expect(onDecision).toHaveBeenCalledWith("ask");
+  });
+
+  it("answerable question: still defers even if onAnswer rejects", async () => {
+    const onDecision = vi.fn();
+    const onAnswer = vi.fn().mockRejectedValue(new Error("answer failed"));
+    const el = renderBox(
+      { ...base, kind: "question", summary: "Pick", answerable: true,
+        options: [{ label: "A", description: "" }] },
+      onDecision,
+      undefined,
+      onAnswer,
+    );
+    (el.querySelector(".ma-option") as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onAnswer).toHaveBeenCalledWith(1);
+    expect(onDecision).toHaveBeenCalledWith("ask");
+  });
+
+  it("non-answerable question: cards are not clickable and don't call onAnswer", async () => {
+    const onDecision = vi.fn();
+    const onAnswer = vi.fn();
+    const el = renderBox(
+      { ...base, kind: "question", summary: "Pick", answerable: false,
+        options: [{ label: "A", description: "" }] },
+      onDecision,
+      undefined,
+      onAnswer,
+    );
+    const card = el.querySelector(".ma-option") as HTMLElement;
+    expect(card.classList.contains("ma-option-clickable")).toBe(false);
+    card.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(onDecision).not.toHaveBeenCalled();
+    // OK still defers.
+    (el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onDecision).toHaveBeenCalledWith("ask");
+  });
 });
 
 describe("glanceLine", () => {

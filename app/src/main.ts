@@ -26,6 +26,7 @@ listen<Payload>("ma://show", async (e) => {
     e.payload,
     (d) => invoke("submit_decision", { decision: d }),
     () => invoke("engage_alert"),
+    (index) => invoke("answer_question", { index }),
   );
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
