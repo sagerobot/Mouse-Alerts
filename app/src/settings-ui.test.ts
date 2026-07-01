@@ -74,3 +74,10 @@ describe("Quick Replies drawer", () => {
     expect(el.querySelector('[data-qr-mount]')).toBeTruthy();
   });
 });
+
+describe("background-task suppression", () => {
+  it("has a suppress-during-background-tasks toggle in the panel", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-toggle[data-setting="suppress_on_background_tasks"]')).not.toBeNull();
+  });
+});
