@@ -25,8 +25,8 @@ export function hostname(u: string): string {
 }
 
 export function glanceLine(p: Payload): string {
-  if (p.kind === "notification") return p.summary || "Claude is waiting";
-  if (p.kind === "question") return p.summary || "Claude has a question for you";
+  if (p.kind === "notification") return "Waiting for you";
+  if (p.kind === "question") return p.summary || "Claude has a question";
   if (p.summary) return p.summary;
   const b = basename(p.detail);
   switch (p.tool) {
@@ -39,7 +39,7 @@ export function glanceLine(p: Payload): string {
 
 const CATEGORY_LABELS: Record<string, string> = {
   git: "Git", run: "Run", edit: "Edit", read: "Read",
-  web: "Web", ask: "Ask", wait: "Wait", tool: "Tool",
+  web: "Web", ask: "Question", wait: "Waiting", tool: "Tool",
 };
 export function categoryMeta(cat: string): { label: string; icon: string } {
   const key = CATEGORY_LABELS[cat] ? cat : "tool";

@@ -70,7 +70,7 @@ describe("renderBox", () => {
   it("renders a notification as a 'Claude is waiting' alert with an OK that closes", async () => {
     const spy = vi.fn();
     const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, spy);
-    expect(el.querySelector(".ma-glance")?.textContent).toContain("Claude is waiting for you");
+    expect(el.querySelector(".ma-glance")?.textContent).toContain("Waiting for you");
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
     const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
     expect(ok?.textContent).toContain("OK");
@@ -155,8 +155,10 @@ describe("glanceLine", () => {
     expect(glanceLine({ ...base, tool: "WebFetch", summary: "", detail: "https://api.github.com/x" })).toBe("Fetch api.github.com");
   });
   it("handles notification and question", () => {
-    expect(glanceLine({ ...base, kind: "notification", summary: "" })).toBe("Claude is waiting");
+    expect(glanceLine({ ...base, kind: "notification", summary: "" })).toBe("Waiting for you");
+    expect(glanceLine({ ...base, kind: "notification", summary: "anything" })).toBe("Waiting for you");
     expect(glanceLine({ ...base, kind: "question", summary: "Which DB?" })).toBe("Which DB?");
+    expect(glanceLine({ ...base, kind: "question", summary: "" })).toBe("Claude has a question");
   });
 });
 
@@ -172,6 +174,10 @@ describe("helpers", () => {
   it("categoryMeta gives label + icon", () => {
     expect(categoryMeta("git")).toEqual({ label: "Git", icon: "git" });
     expect(categoryMeta("run")).toEqual({ label: "Run", icon: "run" });
+  });
+  it("categoryMeta labels the attention types", () => {
+    expect(categoryMeta("wait")).toEqual({ label: "Waiting", icon: "wait" });
+    expect(categoryMeta("ask")).toEqual({ label: "Question", icon: "ask" });
   });
   it("categoryMeta maps unknown categories to tool", () => {
     expect(categoryMeta("totally-unknown")).toEqual({ label: "Tool", icon: "tool" });
