@@ -138,10 +138,13 @@ git commit -m "feat(protocol): carry full AskUserQuestion question list + multiS
 
 **Files:**
 - Modify: `crates/hook/src/main.rs` (`parse_hook_input`, ~lines 42-69)
-- Test: same file
+- Modify: `crates/server/src/lib.rs` (two test `Request { .. }` literals at ~line 106 and ~line 215 — add `questions: Vec::new(),` so the workspace compiles after Task 2's new field)
+- Test: same files
 
 **Interfaces:**
 - Consumes: `protocol::QuestionSpec`, `Request.questions` (Task 2).
+
+**Why the server edit:** Task 2 added `Request.questions`, a required struct field. `#[serde(default)]` only affects *deserialization*, not struct-literal exhaustiveness, so every `Request { .. }` literal in the workspace must name it. Task 2 fixed protocol's; this task fixes the hook's AND server's two test literals so `cargo test` (whole workspace) compiles again.
 
 - [ ] **Step 1: Write the failing test.** Add:
 
@@ -205,12 +208,14 @@ Change the tuple binding and the else-branch to thread `questions`:
 
 And add `questions` to the returned `Request { .. }` literal (also add `questions: Vec::new()` to `stop_notification`'s `Request`).
 
-- [ ] **Step 4: Run to verify it passes.** `cargo test -p hook` → PASS. Also `cargo test` (whole workspace) → PASS.
+- [ ] **Step 3b: Fix the server test literals.** In `crates/server/src/lib.rs`, add `questions: Vec::new(),` to the two `Request { .. }` literals in the test module (one in the `req(detail)` helper ~line 106, one in the background-tasks test ~line 215). No behavior change — these are constructor sites that must name the new required field.
+
+- [ ] **Step 4: Run to verify it passes.** `cargo test -p hook` → PASS. Then `cargo test` (whole workspace) → PASS (confirms the server literals were fixed and nothing else regressed).
 
 - [ ] **Step 5: Commit.**
 
 ```bash
-git add crates/hook/src/main.rs
+git add crates/hook/src/main.rs crates/server/src/lib.rs
 git commit -m "feat(hook): forward all AskUserQuestion questions + multiSelect"
 ```
 
