@@ -237,7 +237,6 @@ panel.addEventListener("click", async (e) => {
     renderUpdates();
     try {
       await invoke("install_update");
-      updStatus = { ...updStatus, state: "ready", progress: 100 };
     } catch {
       updStatus = { ...updStatus, state: "error" };
     }

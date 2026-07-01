@@ -39,4 +39,14 @@ describe("buildUpdatesSection", () => {
     expect(el.querySelector("[data-action='update_restart']")).not.toBeNull();
     expect(el.querySelector("[data-action='update_later']")).not.toBeNull();
   });
+
+  it("shows no buttons while checking", () => {
+    const el = buildUpdatesSection({ ...base, state: "checking" });
+    expect(el.querySelectorAll("[data-action]").length).toBe(0);
+  });
+
+  it("shows no buttons while downloading", () => {
+    const el = buildUpdatesSection({ ...base, state: "downloading", progress: 42 });
+    expect(el.querySelectorAll("[data-action]").length).toBe(0);
+  });
 });

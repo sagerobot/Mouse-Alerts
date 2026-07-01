@@ -15,6 +15,7 @@ pub struct UpdateInfo {
 /// Numeric dotted-version comparison: is `candidate` strictly newer than `current`?
 /// Tolerant of a leading `v` and of trailing non-digits in a segment (treated as that
 /// segment's leading number, else 0). Missing trailing segments count as 0.
+#[cfg_attr(not(feature = "updater"), allow(dead_code))]
 pub fn is_newer(current: &str, candidate: &str) -> bool {
     let a = version_parts(current);
     let b = version_parts(candidate);
@@ -28,6 +29,7 @@ pub fn is_newer(current: &str, candidate: &str) -> bool {
     false
 }
 
+#[cfg_attr(not(feature = "updater"), allow(dead_code))]
 fn version_parts(v: &str) -> Vec<u64> {
     v.trim()
         .trim_start_matches('v')
@@ -93,6 +95,7 @@ pub fn get_update_status(app: tauri::AppHandle) -> Value {
     status_value(&app)
 }
 
+#[cfg(feature = "updater")]
 use tauri::Emitter;
 
 /// Manual re-check (panel "Check now"). Runs a check, stores the result, refreshes the tray,
@@ -134,7 +137,11 @@ async fn do_check(app: &tauri::AppHandle) -> Option<UpdateInfo> {
             version: update.version.clone(),
             notes: update.body.clone().unwrap_or_default(),
         }),
-        _ => None,
+        Ok(None) => None,
+        Err(e) => {
+            eprintln!("mouse-alerts: update check failed: {e}");
+            None
+        }
     }
 }
 

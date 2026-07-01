@@ -153,6 +153,7 @@ fn build_tray_menu(
 }
 
 /// Rebuild the tray menu to reflect the current update state (no-op if the tray isn't stored yet).
+#[cfg_attr(not(feature = "updater"), allow(dead_code))]
 pub(crate) fn refresh_tray(app: &tauri::AppHandle, update: Option<&updater::UpdateInfo>) {
     if let Ok(menu) = build_tray_menu(app, update) {
         let state = app.state::<AppState>();

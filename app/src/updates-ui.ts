@@ -1,6 +1,8 @@
 // Pure builder for the "Updates" panel section. Buttons carry data-action; settings.ts binds
 // them. State drives what renders; no invoke/IO here so it stays unit-testable.
 
+import { escapeHtml } from "./escape";
+
 export type UpdateState =
   | "disabled" | "idle" | "uptodate" | "available"
   | "checking" | "downloading" | "ready" | "error";
@@ -20,7 +22,7 @@ export function updateStatusText(s: UpdateStatus): string {
     case "checking": return "Checking for updates…";
     case "downloading": return `Downloading… ${Math.round(s.progress ?? 0)}%`;
     case "ready": return "Update ready — restart to finish.";
-    case "available": return `Update available: v${s.version ?? "?"}`;
+    case "available": return `Update available: v${escapeHtml(s.version ?? "?")}`;
     case "error": return "Update check failed. Try again later.";
     case "uptodate": return "You are up to date.";
     default: return "";
@@ -35,7 +37,7 @@ export function buildUpdatesSection(s: UpdateStatus): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "sp-updates";
 
-  const version = `<div class="sp-row"><span class="sp-row-label">Current version</span><span class="sp-updates-ver">v${s.currentVersion}</span></div>`;
+  const version = `<div class="sp-row"><span class="sp-row-label">Current version</span><span class="sp-updates-ver">v${escapeHtml(s.currentVersion)}</span></div>`;
   const status = `<div class="sp-updates-status">${updateStatusText(s)}</div>`;
 
   let controls = "";
@@ -44,7 +46,7 @@ export function buildUpdatesSection(s: UpdateStatus): HTMLElement {
     controls = "";
   } else if (s.state === "available") {
     const notes = s.notes ? `<pre class="sp-updates-notes">${escapeHtml(s.notes)}</pre>` : "";
-    controls = notes + btn("update_install", `Install v${s.version ?? ""}`) + btn("update_check", "Check again");
+    controls = notes + btn("update_install", `Install v${escapeHtml(s.version ?? "")}`) + btn("update_check", "Check again");
   } else if (s.state === "downloading" || s.state === "checking") {
     controls = ""; // in-progress: buttons hidden to prevent double-trigger
   } else if (s.state === "ready") {
@@ -56,8 +58,4 @@ export function buildUpdatesSection(s: UpdateStatus): HTMLElement {
 
   wrap.innerHTML = version + status + controls;
   return wrap;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
 }

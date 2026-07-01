@@ -48,6 +48,7 @@ pub struct AppState {
     /// Whether an update check has completed at least once this run.
     pub update_checked: AtomicBool,
     /// The tray icon handle, so its menu can be rebuilt when an update appears.
+    #[cfg_attr(not(feature = "updater"), allow(dead_code))]
     pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
 }
 
