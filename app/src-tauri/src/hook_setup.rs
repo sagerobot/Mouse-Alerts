@@ -49,8 +49,12 @@ fn our_command_path(events: &Value) -> Option<String> {
         }))
 }
 
-/// Normalize a Windows path for comparison: lowercase + forward slashes.
-fn norm(p: &str) -> String { p.to_lowercase().replace('\\', "/") }
+/// Normalize a Windows path for comparison: strip surrounding quotes/whitespace,
+/// lowercase, forward slashes. (An old manual hook wraps the path in literal
+/// double-quotes instead of using `args:[]` exec-form — same location, so treat equal.)
+fn norm(p: &str) -> String {
+    p.trim().trim_matches('"').trim().to_lowercase().replace('\\', "/")
+}
 
 /// Ensure `hooks[event]` is an array containing exactly one of OUR entries (= `ours`),
 /// replacing an existing one in place or appending; non-ours entries are untouched.
@@ -201,6 +205,17 @@ mod tests {
         let mut s = json!({});
         register(&mut s, r"C:\X\mouse-alerts-hook.exe");
         assert_eq!(status(&s, "c:/x/mouse-alerts-hook.exe"), HookStatus::Connected);
+    }
+
+    #[test]
+    fn status_matches_a_quoted_manual_path() {
+        // The old manual setup wraps the path in literal double-quotes (no args:[]) to survive
+        // spaces — same location as the exec-form path, so it must read Connected, not StalePath.
+        let s = json!({ "hooks": { "PermissionRequest": [
+            { "matcher": PERMISSION_MATCHER, "hooks": [{ "type": "command",
+              "command": "\"C:\\Users\\sager\\Git Repos\\Mouse Alerts\\target\\release\\mouse-alerts-hook.exe\"" }] }
+        ]}});
+        assert_eq!(status(&s, r"C:\Users\sager\Git Repos\Mouse Alerts\target\release\mouse-alerts-hook.exe"), HookStatus::Connected);
     }
 
     #[test]
