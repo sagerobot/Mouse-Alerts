@@ -74,6 +74,10 @@ pub struct Config {
     /// Leave Spotify playing when an alert pauses media (only video/other sessions get paused).
     #[serde(default = "default_keep_spotify_playing")]
     pub keep_spotify_playing: bool,
+    /// When true (default), clicking a question option in the box answers it directly by
+    /// synthesizing a keystroke to the live terminal picker (single-select single-question only).
+    #[serde(default = "default_answer_from_box")]
+    pub answer_from_box: bool,
     /// When true (default), silently drop the "Claude is waiting for you" Notification alert
     /// when it was raised only because Claude paused on a background task it started.
     #[serde(default = "default_suppress_on_background_tasks")]
@@ -161,6 +165,7 @@ fn default_pause_on_alert() -> bool { true }
 fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
+fn default_answer_from_box() -> bool { true }
 fn default_suppress_on_background_tasks() -> bool { true }
 fn default_theme_faithful() -> bool { false }
 fn default_sound_volume() -> f64 { 0.6 }
@@ -208,6 +213,7 @@ impl Default for Config {
             exit_fullscreen_on_alert: default_exit_fullscreen_on_alert(),
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
+            answer_from_box: default_answer_from_box(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
             theme_faithful: default_theme_faithful(),
             sound_volume: default_sound_volume(),
@@ -434,6 +440,17 @@ mod tests {
         let s = c.to_toml().unwrap();
         let back = Config::from_toml(&s).unwrap();
         assert_eq!(back.keep_spotify_playing, false);
+    }
+
+    #[test]
+    fn answer_from_box_defaults_true_and_round_trips() {
+        assert_eq!(Config::default().answer_from_box, true);
+        let from_empty: Config = toml::from_str("").unwrap();
+        assert_eq!(from_empty.answer_from_box, true);
+        let mut c = Config::default();
+        c.answer_from_box = false;
+        let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.answer_from_box, false);
     }
 
     fn qr() -> QuickReplyConfig {
