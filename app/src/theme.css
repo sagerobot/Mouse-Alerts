@@ -8,7 +8,6 @@
   --ma-danger: #f38ba8; --ma-danger-2: #fab387;
   --ma-border-w: 2.5px;
   --ma-text-scale: 1;            /* settings window will drive this later */
-  --peacock: #585b70;           /* default band tint; overridden inline per project */
   --cat: #9399b2;               /* neutral fallback; overridden by [data-category] blocks */
 }
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
@@ -33,8 +32,9 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-bigicon { display: none; }
 
 .ma-box {
+  --ambient: var(--cat);   /* peacock when set (inline), else the category color */
   position: relative; background: var(--ma-bg); color: var(--ma-fg);
-  border: var(--ma-border-w) solid var(--cat); border-radius: var(--ma-radius);
+  border: var(--ma-border-w) solid var(--ambient); border-radius: var(--ma-radius);
   box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
   transform-origin: center;
   animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s ease-in-out infinite;
@@ -44,22 +44,22 @@ body { padding: 40px; box-sizing: border-box; }
   70%  { opacity: 1; transform: scale(1.04) translateY(0); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
-/* strong pulse on every alert (glow breathes in the category color) */
+/* strong pulse on every alert (glow breathes in the ambient color) */
 @keyframes ma-pulse {
-  0%,100% { box-shadow: 0 0 8px  color-mix(in srgb, var(--cat) 40%, transparent), 0 6px 22px rgba(0,0,0,.45); }
-  50%     { box-shadow: 0 0 32px color-mix(in srgb, var(--cat) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  0%,100% { box-shadow: 0 0 8px  color-mix(in srgb, var(--ambient) 40%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  50%     { box-shadow: 0 0 32px color-mix(in srgb, var(--ambient) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
 }
 
-/* ---- header band: project (peacock) + category chip ---- */
+/* ---- header band: project (ambient) + category chip ---- */
 .ma-band {
   display: flex; align-items: center; gap: 9px; padding: 10px 13px;
-  background: color-mix(in srgb, var(--peacock) 18%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--peacock) 35%, transparent);
+  background: color-mix(in srgb, var(--ambient) 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ambient) 35%, transparent);
   border-radius: calc(var(--ma-radius) - var(--ma-border-w)) calc(var(--ma-radius) - var(--ma-border-w)) 0 0;
 }
 .ma-project {
   font-size: calc(16px * var(--ma-text-scale)); font-weight: 700;
-  color: color-mix(in srgb, var(--peacock) 70%, var(--ma-fg));
+  color: color-mix(in srgb, var(--ambient) 70%, var(--ma-fg));
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .ma-chip {
@@ -141,7 +141,7 @@ body { padding: 40px; box-sizing: border-box; }
 
 /* ---- reduced motion: no pulse / spin, static glow only ---- */
 @media (prefers-reduced-motion: reduce) {
-  .ma-box { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 14px color-mix(in srgb, var(--cat) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
+  .ma-box { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 14px color-mix(in srgb, var(--ambient) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
   /* Static red/amber ring (no rotation): ma-fade replaces the animation list, so --ma-angle
      stays at its initial 0deg and the gradient-border stops spinning. */
   .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; box-shadow: 0 0 16px color-mix(in srgb, var(--ma-danger) 70%, transparent), 0 6px 22px rgba(0,0,0,.45); }
@@ -172,8 +172,8 @@ body { padding: 40px; box-sizing: border-box; }
   border-color: color-mix(in srgb, var(--cat) 70%, transparent);
 }
 [data-theme="glass"] .ma-band {
-  background: color-mix(in srgb, var(--peacock) 26%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--peacock) 30%, transparent);
+  background: color-mix(in srgb, var(--ambient) 26%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--ambient) 30%, transparent);
 }
 [data-theme="glass"] .ma-detail {
   background: rgba(0, 0, 0, .25);
@@ -251,7 +251,7 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="panel"] .ma-glance,
 [data-theme="panel"] .ma-detail,
 [data-theme="panel"] .ma-actions { grid-column: 2; }
-[data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--peacock) 30%, transparent); }
+[data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--ambient) 30%, transparent); }
 
 /* Settings-driven reduce-motion (mirrors the prefers-reduced-motion media query). */
 [data-reduce-motion="1"] .ma-box,

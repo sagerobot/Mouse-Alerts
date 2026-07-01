@@ -79,7 +79,7 @@ export function renderBox(
   big.innerHTML = svgIcon(meta.icon);
   box.appendChild(big);
 
-  if (p.peacockColor) box.style.setProperty("--peacock", p.peacockColor);
+  if (p.peacockColor) box.style.setProperty("--ambient", p.peacockColor);
 
   // Close (safety hatch) — defers to terminal. Lives at the far right of the header band.
   const close = document.createElement("button");

@@ -33,7 +33,12 @@ describe("renderBox", () => {
     expect(el.querySelector(".ma-chip")?.textContent).toContain("Git");
     expect(el.querySelector(".ma-glance")?.textContent).toBe("Push to origin/main");
     expect(el.querySelector(".ma-detail")?.textContent).toContain("git push origin main");
-    expect(el.style.getPropertyValue("--peacock")).toBe("#2aa889");
+    expect(el.style.getPropertyValue("--ambient")).toBe("#2aa889");
+  });
+
+  it("does not set --ambient when there is no peacock color (falls back to category via CSS)", () => {
+    const el = renderBox({ ...base, category: "git" }, () => {});
+    expect(el.style.getPropertyValue("--ambient")).toBe("");
   });
 
   it("keeps Approve before Deny and marks danger", () => {

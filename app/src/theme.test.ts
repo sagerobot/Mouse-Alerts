@@ -19,8 +19,8 @@ describe("theme.css structure + legibility", () => {
   it("buttons are tall enough to tap", () => {
     expect(css).toMatch(/\.ma-btn\s*\{[^}]*min-height:\s*4[4-9]px|\.ma-btn\s*\{[^}]*padding:\s*1[3-9]px/);
   });
-  it("tints the band with the peacock color", () => {
-    expect(css).toMatch(/\.ma-band[^{]*\{[^}]*--peacock|var\(--peacock/);
+  it("tints the band with the ambient color", () => {
+    expect(css).toMatch(/\.ma-band[^{]*\{[^}]*--ambient|var\(--ambient\)/);
   });
 });
 
