@@ -45,12 +45,12 @@ impl Presenter for TauriPresenter {
         Box::pin(async move {
             // Read live settings up front (clone out, drop the lock before any await), and record
             // this project as an active Claude Code session (for the panel's instance count).
-            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume, answer_from_box) = {
+            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume, answer_from_box, pause_on_alert, game_mode, keep_spotify) = {
                 let st = app.state::<crate::settings_window::AppState>();
                 crate::settings_window::record_session(&st, &req.project_dir);
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume, cfg.answer_from_box)
+                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume, cfg.answer_from_box, cfg.pause_on_alert, cfg.game_mode, cfg.keep_spotify_playing)
             };
             if crate::settings_window::should_defer(paused) {
                 return Decision::Ask; // global mute: defer without showing
@@ -72,6 +72,15 @@ impl Presenter for TauriPresenter {
                 st.engage_is_code.store(
                     qualifying && foreground::is_vscode_foreground(fg.as_ref()),
                     std::sync::atomic::Ordering::Relaxed);
+            }
+
+            // Auto-pause media the moment the box appears (Question/Notification only, per
+            // pause_on_alert/game_mode). Resumed later if the box is ignored (see below); an
+            // engage (OK / answer_question) clears the flag so an answered box stays paused.
+            if server::should_auto_pause(req.kind, pause_on_alert, game_mode) {
+                let st = app.state::<crate::settings_window::AppState>();
+                foreground::pause_active_media(keep_spotify);
+                st.auto_paused.store(true, std::sync::atomic::Ordering::Relaxed);
             }
 
             let (tx, rx) = oneshot::channel();
@@ -148,6 +157,13 @@ impl Presenter for TauriPresenter {
             // The captured handle is only valid while this box is up; clear it on hide so a
             // stale handle can never be consumed by a later engage.
             *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap() = None;
+
+            // Undo the auto-pause if the box was ignored: any engage (OK / answer_question)
+            // clears `auto_paused`, so if it's still set here the user never engaged.
+            let st = app.state::<crate::settings_window::AppState>();
+            if st.auto_paused.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                foreground::resume_active_media(keep_spotify);
+            }
 
             decision
         })
@@ -256,6 +272,8 @@ pub fn engage_alert(app: AppHandle) {
         let cfg = st.config.lock().unwrap();
         (cfg.pause_on_alert, cfg.exit_fullscreen_on_alert, cfg.game_mode, cfg.keep_spotify_playing)
     };
+    app.state::<crate::settings_window::AppState>()
+        .auto_paused.store(false, std::sync::atomic::Ordering::Relaxed);
     if game {
         return;
     }
