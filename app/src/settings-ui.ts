@@ -36,6 +36,7 @@ const TIPS = {
   exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
   gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
+  suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
 };
@@ -51,7 +52,8 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion),
   },
   { name: "Attention", body:
-      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),
+      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway) +
+      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg),
   },
   { name: "Media", body:
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +

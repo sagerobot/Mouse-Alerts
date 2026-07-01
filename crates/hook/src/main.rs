@@ -42,7 +42,7 @@ fn parse_hook_input(v: &Value) -> Request {
         (RequestKind::Approval, summary, detail)
     };
 
-    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail, last_message: String::new() }
+    Request { kind, project: basename(&cwd), project_dir: cwd, tool, summary, detail, last_message: String::new(), has_background_tasks: false }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -148,6 +148,12 @@ fn read_last_message(v: &Value) -> String {
     String::new()
 }
 
+/// True iff the Stop payload carries a non-empty `background_tasks` array (Claude ended its
+/// turn only to wait on background work). Absent / null / empty / non-array → false. Pure.
+fn has_background_tasks(v: &Value) -> bool {
+    v["background_tasks"].as_array().map_or(false, |a| !a.is_empty())
+}
+
 /// Build the fire-and-forget "Claude is waiting for you" alert from a Stop payload.
 fn stop_notification(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
@@ -159,6 +165,7 @@ fn stop_notification(v: &Value) -> Request {
         summary: "Claude is waiting for you".to_string(),
         detail: String::new(),
         last_message: read_last_message(v),
+        has_background_tasks: has_background_tasks(v),
     }
 }
 
@@ -313,5 +320,22 @@ mod tests {
     fn extract_last_assistant_message_none_when_no_assistant() {
         let jsonl = r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#;
         assert_eq!(extract_last_assistant_message(jsonl), None);
+    }
+
+    #[test]
+    fn detects_background_tasks_flag() {
+        assert!(!has_background_tasks(&json!({})));
+        assert!(!has_background_tasks(&json!({"background_tasks": serde_json::Value::Null})));
+        assert!(!has_background_tasks(&json!({"background_tasks": []})));
+        assert!(!has_background_tasks(&json!({"background_tasks": "x"})));
+        assert!(has_background_tasks(&json!({"background_tasks": [{"id": 1}]})));
+    }
+
+    #[test]
+    fn stop_notification_carries_background_tasks_flag() {
+        let v = json!({"hook_event_name": "Stop", "cwd": "/p", "background_tasks": [{"id": 1}]});
+        assert!(stop_notification(&v).has_background_tasks);
+        let v2 = json!({"hook_event_name": "Stop", "cwd": "/p"});
+        assert!(!stop_notification(&v2).has_background_tasks);
     }
 }

@@ -1,6 +1,6 @@
 use classify::{classify, Classification, Config};
 use foreground::{decide_show, ForegroundInfo};
-use protocol::{write_frame, Decision, Request, Response};
+use protocol::{write_frame, Decision, Request, RequestKind, Response};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -12,6 +12,13 @@ pub trait Presenter: Send + Sync + 'static {
     fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>>;
 }
 
+/// Whether a request should be silently dropped because Claude only stopped to wait on a
+/// background task it started. True ONLY for a Notification with the flag on and background
+/// tasks pending — never for Approval/Question (those never carry the flag).
+pub fn suppress_notification(kind: RequestKind, has_bg: bool, flag: bool) -> bool {
+    flag && has_bg && matches!(kind, RequestKind::Notification)
+}
+
 pub async fn handle_request(
     req: Request,
     cfg: &Config,
@@ -19,6 +26,9 @@ pub async fn handle_request(
     presenter: &dyn Presenter,
 ) -> Decision {
     presenter.observe(&req);
+    if suppress_notification(req.kind, req.has_background_tasks, cfg.suppress_on_background_tasks) {
+        return Decision::Ask; // Claude only paused for a background task → stay silent
+    }
     if cfg.suppress_in_vscode && !decide_show(fg.as_ref(), &req.project) {
         return Decision::Ask; // suppressed: defer to Claude's normal prompt
     }
@@ -101,6 +111,7 @@ mod tests {
             summary: "s".into(),
             detail: detail.into(),
             last_message: String::new(),
+            has_background_tasks: false,
         }
     }
 
@@ -185,5 +196,29 @@ mod tests {
         cfg.suppress_in_vscode = true; // would suppress present(), but observe still runs
         let _ = handle_request(r, &cfg, fg, &p).await;
         assert_eq!(*p.seen.lock().unwrap(), Some("hello".to_string()));
+    }
+
+    #[test]
+    fn suppress_notification_only_for_notification_with_flag_and_bg() {
+        use protocol::RequestKind::*;
+        assert!(suppress_notification(Notification, true, true));
+        assert!(!suppress_notification(Notification, true, false)); // flag off
+        assert!(!suppress_notification(Notification, false, true)); // no background task
+        assert!(!suppress_notification(Approval, true, true));      // not a notification
+        assert!(!suppress_notification(Question, true, true));      // not a notification
+    }
+
+    #[tokio::test]
+    async fn suppresses_notification_when_background_tasks_pending() {
+        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
+        let req = Request {
+            kind: RequestKind::Notification,
+            project: "p".into(), project_dir: "d".into(), tool: String::new(),
+            summary: "Claude is waiting for you".into(), detail: String::new(),
+            last_message: String::new(), has_background_tasks: true,
+        };
+        let cfg = Config::default(); // suppress_on_background_tasks defaults true
+        let d = handle_request(req, &cfg, None, &fp).await;
+        assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
     }
 }

@@ -178,6 +178,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "exit_fullscreen_on_alert"=> { if let Some(b) = value.as_bool() { cfg.exit_fullscreen_on_alert = b; } }
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
+        "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         // "launch_at_login" is intentionally NOT handled here: it must go through
         // set_launch_at_login, which also toggles the OS autostart. Routing it through the
         // generic set_setting would persist the flag while leaving autostart out of sync.
@@ -212,6 +213,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "exitFullscreenOnAlert": cfg.exit_fullscreen_on_alert,
         "gameMode": cfg.game_mode,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
+        "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "paused": state.paused.load(Ordering::Relaxed),
     })
 }
@@ -384,5 +386,12 @@ mod tests {
         assert_eq!(v["button"], "mb5");
         assert_eq!(v["default"][0], "sounds good");
         assert!(v["rules"].is_array());
+    }
+
+    #[test]
+    fn apply_setting_handles_suppress_on_background_tasks() {
+        let mut c = classify::Config::default();
+        assert!(apply_setting(&mut c, "suppress_on_background_tasks", &serde_json::json!(false)));
+        assert!(!c.suppress_on_background_tasks);
     }
 }
