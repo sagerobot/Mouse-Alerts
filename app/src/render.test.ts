@@ -72,7 +72,7 @@ describe("renderBox", () => {
     expect(onDecision).toHaveBeenCalledWith("ask");
   });
 
-  it("renders a notification as a 'Claude is waiting' alert with an OK that closes", async () => {
+  it("renders a notification as a 'Waiting for you' alert with an OK that closes", async () => {
     const spy = vi.fn();
     const el = renderBox({ ...base, kind: "notification", summary: "Claude is waiting for you" }, spy);
     expect(el.querySelector(".ma-glance")?.textContent).toContain("Waiting for you");
@@ -168,6 +168,14 @@ describe("renderBox", () => {
     const el = renderBox({ ...base, kind: "question", summary: "Which DB?", detail: "A\nB" }, () => {});
     expect(el.querySelectorAll(".ma-option").length).toBe(0);
     expect(el.querySelector(".ma-detail")?.textContent).toContain("A");
+  });
+
+  it("omits the description element for a question option with an empty description", () => {
+    const el = renderBox({ ...base, kind: "question", summary: "Pick one",
+      options: [{ label: "Only label", description: "" }] }, () => {});
+    const card = el.querySelector(".ma-option");
+    expect(card?.querySelector(".ma-option-label")?.textContent).toBe("Only label");
+    expect(card?.querySelector(".ma-option-desc")).toBeNull();
   });
 });
 

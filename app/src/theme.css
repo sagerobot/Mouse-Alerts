@@ -178,6 +178,7 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="glass"] {
   --ma-bg: rgba(30, 30, 46, .45);
   --ma-radius: 16px;
+  --accent: #89b4fa;
 }
 [data-theme="glass"] .ma-box {
   border-width: 1.5px;
@@ -201,6 +202,7 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="brutal"] {
   --ma-bg: #111111; --ma-bg-solid: #111111; --ma-fg: #ffffff;
   --ma-radius: 4px; --ma-border-w: 3px;
+  --accent: #ffde59;
 }
 [data-theme="brutal"] .ma-box { border-color: #111111; }
 [data-theme="brutal"] .ma-band {
@@ -230,6 +232,7 @@ body { padding: 40px; box-sizing: border-box; }
   --ma-bg: #0b0e0b; --ma-bg-solid: #0b0e0b; --ma-fg: #b9f5c0; --ma-radius: 7px;
   --ma-font: var(--ma-mono);
   --ma-neutral-bg: transparent; --ma-neutral-fg: #b9f5c0;
+  --accent: #7cfc9e;
 }
 /* :not(.ma-danger) so the opaque border doesn't cover the rotating danger beacon. */
 [data-theme="terminal"] .ma-box:not(.ma-danger) { border-color: #1d3a1d; }
@@ -256,6 +259,9 @@ body { padding: 40px; box-sizing: border-box; }
 /* overflow:hidden clips the big icon to the rounded corners; the gradient-border danger
    beacon paints inside the border box, so it is NOT clipped (and box-shadow glow renders
    outside regardless), so the pulse and beacon still show. */
+[data-theme="panel"] {
+  --accent: #89b4fa;
+}
 [data-theme="panel"] .ma-box {
   display: grid; grid-template-columns: 64px 1fr; align-items: stretch; overflow: hidden;
 }

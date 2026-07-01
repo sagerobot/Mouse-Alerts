@@ -65,7 +65,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 /* slider */
 .sp-slider { flex: none; width: 120px; accent-color: var(--sp-accent); }
 /* swatches */
-.sp-swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.sp-swatches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .sp-swatch { border: 2px solid transparent; border-radius: 8px; background: none; padding: 0; cursor: pointer; overflow: hidden; }
 .sp-swatch[aria-pressed="true"] { border-color: var(--sp-accent); }
 .sp-swatch-prev { display: block; height: 26px; }
