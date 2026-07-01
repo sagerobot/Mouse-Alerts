@@ -40,6 +40,13 @@ pub fn trigger_button_code(name: &str) -> u16 {
     }
 }
 
+/// The keystroke text that selects option `index_1based` in Claude Code's terminal picker.
+/// Options are numbered 1..N at the top of the picker (the "Other"/"chat" rows follow), so the
+/// digit is the index. AskUserQuestion caps options at 4 → single digit only; out of range → None.
+pub fn single_select_input(index_1based: usize) -> Option<String> {
+    (1..=4).contains(&index_1based).then(|| index_1based.to_string())
+}
+
 /// A pixel rectangle in virtual-screen coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
@@ -365,5 +372,13 @@ mod tests {
         assert_eq!(trigger_button_code("mb4"), 1);
         assert_eq!(trigger_button_code("xbutton1"), 1);
         assert_eq!(trigger_button_code("garbage"), 2); // default → MB5
+    }
+
+    #[test]
+    fn single_select_input_maps_index_to_digit() {
+        assert_eq!(single_select_input(1).as_deref(), Some("1"));
+        assert_eq!(single_select_input(4).as_deref(), Some("4"));
+        assert_eq!(single_select_input(0), None);
+        assert_eq!(single_select_input(5), None); // AskUserQuestion caps at 4 options
     }
 }
