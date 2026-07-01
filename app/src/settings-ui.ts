@@ -1,8 +1,9 @@
 // Pure builder for the settings panel. Controls carry data-setting/data-type/data-action;
 // settings.ts binds them generically. No behavior here.
-const THEMES = ["default", "glass", "brutal", "terminal", "panel"];
+const THEMES = ["default", "glass", "brutal", "terminal", "panel", "vscode", "claude"];
 const THEME_LABEL: Record<string, string> = {
   default: "Default", glass: "Glass", brutal: "Brutalist", terminal: "Terminal", panel: "Panel",
+  vscode: "VS Code", claude: "Claude",
 };
 
 function toggle(setting: string): string {

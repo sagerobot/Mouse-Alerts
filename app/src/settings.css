@@ -75,6 +75,8 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-prev-brutal { background: #111; border-bottom: 3px solid #fab387; }
 .sp-prev-terminal { background: #0b0e0b; border-bottom: 3px solid #7CFC9E; }
 .sp-prev-panel { background: linear-gradient(90deg,#fab387 30%,#1e1e2e 30%); }
+.sp-prev-vscode { background: #1e1e1e; border: 1px solid #d98a5e; }
+.sp-prev-claude { background: #2b2724; border: 1px solid #d97757; }
 /* action button + active states */
 .sp-action { width: 100%; padding: 9px; border: 1px solid var(--sp-border); border-radius: 8px; background: var(--sp-bg-2); color: var(--sp-fg); cursor: pointer; font-size: 12.5px; }
 .sp-tile[data-on="false"] { opacity: .55; }

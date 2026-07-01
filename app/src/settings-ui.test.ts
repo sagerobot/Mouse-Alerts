@@ -19,7 +19,7 @@ describe("buildPanel", () => {
       expect(el.querySelector(`[data-setting="${key}"]`), key).toBeTruthy();
     }
     expect(el.querySelector('.sp-swatches[data-setting="theme"]')).toBeTruthy();
-    expect(el.querySelectorAll('.sp-swatch').length).toBe(5);
+    expect(el.querySelectorAll('.sp-swatch').length).toBe(7);
     expect(el.querySelector('.sp-action[data-action="open_config"]')).toBeTruthy();
   });
   it("adds plain-language hover tooltips for new users", () => {
@@ -72,5 +72,13 @@ describe("Quick Replies drawer", () => {
     expect(el.querySelector('.sp-toggle[data-setting="qr_enabled"]')).toBeTruthy();
     expect(el.querySelector('.sp-select[data-setting="qr_button"]')).toBeTruthy();
     expect(el.querySelector('[data-qr-mount]')).toBeTruthy();
+  });
+});
+
+describe("theme swatches", () => {
+  it("offers the vscode and claude themes", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-swatch[data-value="vscode"]')).not.toBeNull();
+    expect(panel.querySelector('.sp-swatch[data-value="claude"]')).not.toBeNull();
   });
 });

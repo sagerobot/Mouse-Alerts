@@ -9,6 +9,7 @@
   --ma-border-w: 2.5px;
   --ma-text-scale: 1;            /* settings window will drive this later */
   --cat: #9399b2;               /* neutral fallback; overridden by [data-category] blocks */
+  --accent: #89b4fa;            /* per-theme faithful accent; themes override this */
 }
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
@@ -265,6 +266,28 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="panel"] .ma-detail,
 [data-theme="panel"] .ma-actions { grid-column: 2; }
 [data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--ambient) 30%, transparent); }
+
+/* ===================== THEME: VS Code (Claude Code in terminal) ===================== */
+[data-theme="vscode"] {
+  --ma-bg: #1e1e1e; --ma-bg-solid: #1e1e1e; --ma-fg: #cccccc; --ma-radius: 6px;
+  --ma-border-w: 1.5px; --accent: #d98a5e;
+  --ma-neutral-bg: #2a2d2e; --ma-neutral-fg: #cccccc;
+}
+[data-theme="vscode"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 60%, #333); }
+[data-theme="vscode"] .ma-band {
+  background: color-mix(in srgb, var(--ambient) 34%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--ambient) 45%, transparent);
+}
+[data-theme="vscode"] .ma-detail { font-family: var(--ma-mono); background: rgba(0,0,0,.35); }
+
+/* ===================== THEME: Claude (desktop app) ===================== */
+[data-theme="claude"] {
+  --ma-bg: #2b2724; --ma-bg-solid: #2b2724; --ma-fg: #f5efe7; --ma-radius: 14px;
+  --accent: #d97757;
+  --ma-neutral-bg: #3a352f; --ma-neutral-fg: #f5efe7;
+}
+[data-theme="claude"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 55%, transparent); }
+[data-theme="claude"] .ma-glance { font-weight: 700; }
 
 /* Settings-driven reduce-motion (mirrors the prefers-reduced-motion media query). */
 [data-reduce-motion="1"] .ma-box,
