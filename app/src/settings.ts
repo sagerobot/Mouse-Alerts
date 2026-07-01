@@ -3,6 +3,8 @@ import "./settings.css";
 import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
+import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
+import { listen } from "@tauri-apps/api/event";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
@@ -86,6 +88,38 @@ async function refreshStatus() {
 }
 refreshStatus();
 setInterval(refreshStatus, 5000);
+
+// ---- Updates section ----
+const updMount = panel.querySelector<HTMLElement>("[data-updates-mount]")!;
+let updStatus: UpdateStatus = { enabled: false, currentVersion: "0.0.0", state: "idle" };
+
+function renderUpdates() {
+  updMount.replaceChildren(buildUpdatesSection(updStatus));
+}
+
+invoke<UpdateStatus>("get_update_status").then((s) => {
+  updStatus = s;
+  renderUpdates();
+}).catch(() => { /* leave disabled default */ });
+
+// Backend found an update on its startup check.
+listen<{ version: string; notes: string }>("ma://update-available", (e) => {
+  updStatus = { ...updStatus, enabled: true, state: "available", version: e.payload.version, notes: e.payload.notes };
+  renderUpdates();
+});
+
+// Download progress during install.
+listen<number>("ma://update-progress", (e) => {
+  updStatus = { ...updStatus, state: e.payload >= 100 ? "ready" : "downloading", progress: e.payload };
+  renderUpdates();
+});
+
+// Tray "Install update" opens the panel to this drawer.
+listen("ma://focus-updates", () => {
+  const drawer = updMount.closest<HTMLElement>(".sp-drawer");
+  if (drawer && !drawer.classList.contains("open")) drawer.classList.add("open");
+  setTimeout(() => drawer?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+});
 
 // The window is fixed-size (resizing a transparent WebView2 window flashes); the drawers scroll
 // inside it and animate open via CSS — no window resize, so no flash.
@@ -189,6 +223,31 @@ panel.addEventListener("click", async (e) => {
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
   else if (action === "open_config") { await invoke("open_config"); }
+  else if (action === "update_check") {
+    updStatus = { ...updStatus, state: "checking" };
+    renderUpdates();
+    try {
+      updStatus = await invoke<UpdateStatus>("check_for_update");
+    } catch {
+      updStatus = { ...updStatus, state: "error" };
+    }
+    renderUpdates();
+  } else if (action === "update_install") {
+    updStatus = { ...updStatus, state: "downloading", progress: 0 };
+    renderUpdates();
+    try {
+      await invoke("install_update");
+      updStatus = { ...updStatus, state: "ready", progress: 100 };
+    } catch {
+      updStatus = { ...updStatus, state: "error" };
+    }
+    renderUpdates();
+  } else if (action === "update_restart") {
+    await invoke("restart_app");
+  } else if (action === "update_later") {
+    updStatus = { ...updStatus, state: "available" };
+    renderUpdates();
+  }
 });
 
 // Slider is an input event, not click.
