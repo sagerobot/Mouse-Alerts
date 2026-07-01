@@ -61,6 +61,11 @@ cd app && npx tauri build --no-bundle      # or: npm run tauri build -- --no-bun
   re-registers autostart to its own path and claims the named pipe.
 - The **hook** binary is a normal (non-Tauri) crate, so plain cargo is fine:
   `cargo build --release -p hook` → `target/release/mouse-alerts-hook.exe`.
+- **Release vs dev build:** the shared/installable build enabling the in-app updater is
+  `cd app && npx tauri build --features updater` (needs the signing-key env vars; see
+  `docs/RELEASING.md`). The everyday rebuild stays `npx tauri build --no-bundle` (feature
+  off — never self-updates). The updater is driven from Rust (`app/src-tauri/src/updater.rs`),
+  so no capability/permission changes are involved.
 
 ## Tests
 
