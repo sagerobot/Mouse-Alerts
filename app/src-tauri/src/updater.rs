@@ -74,6 +74,25 @@ pub fn update_status_json(enabled: bool, current: &str, checked: bool, info: Opt
     })
 }
 
+use std::sync::atomic::Ordering;
+use tauri::Manager;
+
+use crate::settings_window::AppState;
+
+/// Build the current status object from live `AppState`. Feature-independent.
+pub fn status_value(app: &tauri::AppHandle) -> Value {
+    let enabled = cfg!(feature = "updater");
+    let state = app.state::<AppState>();
+    let checked = state.update_checked.load(Ordering::Relaxed);
+    let info = state.update.lock().unwrap();
+    update_status_json(enabled, env!("CARGO_PKG_VERSION"), checked, info.as_ref())
+}
+
+#[tauri::command]
+pub fn get_update_status(app: tauri::AppHandle) -> Value {
+    status_value(&app)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

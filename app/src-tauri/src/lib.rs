@@ -10,6 +10,7 @@ mod presenter;
 mod settings_window;
 mod updater;
 use presenter::{Pending, TauriPresenter};
+use settings_window::AppState;
 
 /// Place `win` relative to the cursor, clamped to stay fully on the monitor under the cursor.
 ///
@@ -136,6 +137,32 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
     }
 }
 
+/// Build the tray menu from `updater::tray_labels`, so the "Install update" item is added
+/// exactly when an update is available. Used for both the initial menu and later rebuilds.
+fn build_tray_menu(
+    app: &tauri::AppHandle,
+    update: Option<&updater::UpdateInfo>,
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let items: Vec<MenuItem<tauri::Wry>> = updater::tray_labels(update)
+        .into_iter()
+        .map(|(id, label)| MenuItem::with_id(app, id, label, true, None::<&str>))
+        .collect::<tauri::Result<_>>()?;
+    let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
+        items.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect();
+    Menu::with_items(app, &refs)
+}
+
+/// Rebuild the tray menu to reflect the current update state (no-op if the tray isn't stored yet).
+pub(crate) fn refresh_tray(app: &tauri::AppHandle, update: Option<&updater::UpdateInfo>) {
+    if let Ok(menu) = build_tray_menu(app, update) {
+        let state = app.state::<AppState>();
+        let guard = state.tray.lock().unwrap();
+        if let Some(tray) = guard.as_ref() {
+            let _ = tray.set_menu(Some(menu));
+        }
+    }
+}
+
 /// Load config from `%APPDATA%\mouse-alerts\config.toml` (Windows) / OS equivalent.
 /// Falls back to compiled-in defaults if the file is absent or unparseable.
 fn load_config() -> classify::Config {
@@ -184,6 +211,7 @@ pub fn run() {
             palette::palette_dismiss,
             palette::palette_warm_done,
             palette::trigger_palette,
+            updater::get_update_status,
         ])
         .setup(|app| {
             // Register the daemon to launch at login.
@@ -192,12 +220,9 @@ pub fn run() {
                 eprintln!("mouse-alerts: autostart registration failed: {e}");
             }
 
-            let test_item = MenuItem::with_id(app, "test", "Test box", true, None::<&str>)?;
-            let palette_item = MenuItem::with_id(app, "test_palette", "Test palette", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&test_item, &palette_item, &quit_item])?;
+            let menu = build_tray_menu(app.handle(), None)?;
 
-            TrayIconBuilder::new()
+            let tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Mouse Alerts")
                 .menu(&menu)
@@ -210,6 +235,10 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "test" => show_test_box(app),
                     "test_palette" => palette::trigger_palette(app.clone()),
+                    "update" => {
+                        settings_window::show_settings(app);
+                        let _ = app.emit("ma://focus-updates", ());
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -263,6 +292,9 @@ pub fn run() {
                 engage_hwnd: std::sync::Mutex::new(None),
                 last_message: std::sync::Mutex::new(String::new()),
                 reply_hwnd: std::sync::Mutex::new(None),
+                update: std::sync::Mutex::new(None),
+                update_checked: std::sync::atomic::AtomicBool::new(false),
+                tray: std::sync::Mutex::new(Some(tray)),
             });
             mouse_hook::install(
                 app.handle().clone(),
