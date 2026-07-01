@@ -82,6 +82,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-tile[data-on="false"] { opacity: .55; }
 .sp-row-disabled { opacity: 0.45; }
 .sp-row-disabled .sp-toggle { pointer-events: none; }
+.sp-row-disabled .sp-slider { pointer-events: none; }
 .sp-master[data-paused="true"] .sp-master-tog { background: #585b70; }
 .sp-master[data-paused="true"] .sp-master-tog::after { left: 3px; }
 .sp-master[data-paused="true"] .sp-master-label::after { content: " (paused)"; color: #f38ba8; font-weight: 400; font-size: 12px; }

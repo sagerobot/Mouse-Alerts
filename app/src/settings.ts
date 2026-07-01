@@ -1,6 +1,6 @@
 import "./theme.css";
 import "./settings.css";
-import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
@@ -39,6 +39,7 @@ function reflect(s: Settings) {
   });
   setGameModeLock(panel, !!s.gameMode);
   setSpotifyLock(panel, !!s.gameMode || !s.pauseOnAlert);
+  setSoundLock(panel, !s.soundEnabled);
   const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="text_scale"]');
   if (slider) slider.value = String(s.textScale ?? 1);
   const vol = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]');
@@ -214,6 +215,7 @@ panel.addEventListener("click", async (e) => {
     toggle.setAttribute("aria-checked", String(on));
     await setSetting(toggle.dataset.setting!, on);
     if (toggle.dataset.setting === "game_mode") setGameModeLock(panel, on);
+    if (toggle.dataset.setting === "sound_enabled") setSoundLock(panel, !on);
     if (toggle.dataset.setting === "game_mode" || toggle.dataset.setting === "pause_on_alert") {
       const gm = panel.querySelector('.sp-toggle[data-setting="game_mode"]')?.getAttribute("aria-checked") === "true";
       const pa = panel.querySelector('.sp-toggle[data-setting="pause_on_alert"]')?.getAttribute("aria-checked") === "true";
