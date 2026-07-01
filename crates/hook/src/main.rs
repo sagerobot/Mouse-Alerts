@@ -39,19 +39,27 @@ fn parse_hook_input(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let input = &v["tool_input"];
 
-    let (kind, summary, detail, options) = if tool == "AskUserQuestion" {
+    let (kind, summary, detail, options, questions) = if tool == "AskUserQuestion" {
         // Show the actual question and its option labels so the user can read what's being
-        // asked at the cursor, then go answer in the terminal.
-        let q = &input["questions"][0];
-        let summary = q["question"].as_str().unwrap_or("Claude has a question for you").to_string();
-        let opts: Vec<protocol::QuestionOption> = q["options"].as_array()
-            .map(|arr| arr.iter().map(|o| protocol::QuestionOption {
+        // asked at the cursor, then go answer in the terminal. Also carry the FULL
+        // questions[] array (multiple questions + multiSelect) for the box's own UI.
+        let all = input["questions"].as_array().cloned().unwrap_or_default();
+        let build_opts = |q: &Value| -> Vec<protocol::QuestionOption> {
+            q["options"].as_array().map(|arr| arr.iter().map(|o| protocol::QuestionOption {
                 label: o["label"].as_str().unwrap_or("").to_string(),
                 description: o["description"].as_str().unwrap_or("").to_string(),
-            }).collect())
-            .unwrap_or_default();
+            }).collect()).unwrap_or_default()
+        };
+        let questions: Vec<protocol::QuestionSpec> = all.iter().map(|q| protocol::QuestionSpec {
+            question: q["question"].as_str().unwrap_or("").to_string(),
+            options: build_opts(q),
+            multi_select: q["multiSelect"].as_bool().unwrap_or(false),
+        }).collect();
+        let q0 = &input["questions"][0];
+        let summary = q0["question"].as_str().unwrap_or("Claude has a question for you").to_string();
+        let opts = build_opts(q0);
         let detail = opts.iter().map(|o| o.label.as_str()).collect::<Vec<_>>().join("\n");
-        (RequestKind::Question, summary, detail, opts)
+        (RequestKind::Question, summary, detail, opts, questions)
     } else {
         // detail: prefer command, then file_path/path/url, else compact JSON of the input.
         let detail = input["command"].as_str()
@@ -61,11 +69,11 @@ fn parse_hook_input(v: &Value) -> Request {
             .map(String::from)
             .unwrap_or_else(|| input.to_string());
         let summary = input["description"].as_str().unwrap_or("").to_string();
-        (RequestKind::Approval, summary, detail, Vec::new())
+        (RequestKind::Approval, summary, detail, Vec::new(), Vec::new())
     };
 
     let (project, project_dir) = resolve_project(&cwd);
-    Request { kind, project, project_dir, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options }
+    Request { kind, project, project_dir, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options, questions }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -191,6 +199,7 @@ fn stop_notification(v: &Value) -> Request {
         last_message: read_last_message(v),
         has_background_tasks: has_background_tasks(v),
         options: Vec::new(),
+        questions: Vec::new(),
     }
 }
 
@@ -319,6 +328,27 @@ mod tests {
         assert_eq!(req.options[1].description, "Embedded, simple");
         // detail (label join) is still produced for backward-compat rendering.
         assert_eq!(req.detail, "Postgres\nSQLite");
+    }
+
+    #[test]
+    fn askuserquestion_populates_all_questions_with_multiselect() {
+        let v = json!({
+            "tool_name": "AskUserQuestion", "cwd": "/p",
+            "tool_input": { "questions": [
+                { "question": "Pick one", "multiSelect": false,
+                  "options": [ { "label": "A", "description": "" }, { "label": "B", "description": "" } ] },
+                { "question": "Pick many", "multiSelect": true,
+                  "options": [ { "label": "C", "description": "" } ] }
+            ] }
+        });
+        let req = parse_hook_input(&v);
+        assert_eq!(req.questions.len(), 2);
+        assert_eq!(req.questions[0].question, "Pick one");
+        assert!(!req.questions[0].multi_select);
+        assert!(req.questions[1].multi_select);
+        // Back-compat: summary/options still derive from questions[0].
+        assert_eq!(req.summary, "Pick one");
+        assert_eq!(req.detail, "A\nB");
     }
 
     #[test]
