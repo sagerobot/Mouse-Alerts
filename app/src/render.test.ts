@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { renderBox, type Payload, glanceLine, basename, hostname, categoryMeta } from "./render";
+import { renderBox, primaryButton, type Payload, glanceLine, basename, hostname, categoryMeta } from "./render";
 
 const base: Payload = {
   kind: "approval", project: "Mouse Alerts", tool: "Bash",
@@ -266,6 +266,32 @@ describe("renderBox", () => {
   it("does NOT render a media toggle for a plain approval", () => {
     const el = renderBox(base, () => {});
     expect(el.querySelector('[data-action="toggle-media"]')).toBeNull();
+  });
+
+  it("primaryButton anchors on OK, not the media toggle, for a notification (media button is first)", () => {
+    const el = renderBox(
+      { ...base, kind: "notification", summary: "Claude is waiting for you" },
+      () => {}, undefined, undefined, () => {},
+    );
+    const primary = primaryButton(el);
+    expect(primary).toBe(el.querySelector('[data-action="ask"].ma-btn'));
+    expect(primary?.dataset.action).not.toBe("toggle-media");
+  });
+
+  it("primaryButton anchors on OK, not the media toggle, for a question", () => {
+    const el = renderBox(
+      { ...base, kind: "question", summary: "Which DB?", detail: "A\nB" },
+      () => {}, undefined, undefined, () => {},
+    );
+    const primary = primaryButton(el);
+    expect(primary).toBe(el.querySelector('[data-action="ask"].ma-btn'));
+    expect(primary?.dataset.action).not.toBe("toggle-media");
+  });
+
+  it("primaryButton anchors on Approve for an approval box", () => {
+    const el = renderBox(base, () => {});
+    const primary = primaryButton(el);
+    expect(primary).toBe(el.querySelector('[data-action="allow"]'));
   });
 });
 

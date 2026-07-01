@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, type Payload } from "./render";
+import { renderBox, primaryButton, type Payload } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -46,8 +46,7 @@ listen<Payload>("ma://show", async (e) => {
   // Anchor point handed to the backend: the center of the primary button (Approve, or the
   // OK/ask button on question/notification boxes), in CSS px from the window's top-left, so
   // the backend can drop it right under the cursor. Fall back to the box center.
-  const primary =
-    box.querySelector<HTMLElement>(".ma-btn-allow") ?? box.querySelector<HTMLElement>(".ma-btn");
+  const primary = primaryButton(box);
   let anchorX = width / 2;
   let anchorY = height / 2;
   if (primary) {

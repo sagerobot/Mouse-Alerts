@@ -204,6 +204,14 @@ export function renderBox(
   return box;
 }
 
+/** The button the alert window anchors under the cursor: the primary action, never a
+ *  secondary control like the media toggle. Approve on approvals, OK on notification/question. */
+export function primaryButton(box: HTMLElement): HTMLElement | null {
+  return box.querySelector<HTMLElement>(".ma-btn-allow")
+    ?? box.querySelector<HTMLElement>(".ma-btn-ask")
+    ?? box.querySelector<HTMLElement>(".ma-btn");
+}
+
 function button(action: string, label: string): HTMLButtonElement {
   const b = document.createElement("button");
   b.dataset.action = action; b.textContent = label;
