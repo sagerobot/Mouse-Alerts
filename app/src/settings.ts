@@ -4,6 +4,7 @@ import { buildPanel, setGameModeLock, setSpotifyLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
+import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
 import { playChime } from "./sound";
 
@@ -131,6 +132,13 @@ listen("ma://focus-updates", () => {
   if (drawer && !drawer.classList.contains("open")) drawer.classList.add("open");
   setTimeout(() => drawer?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
 });
+
+// ---- Claude Code hook setup (General drawer) ----
+const hookMount = panel.querySelector<HTMLElement>("[data-hook-mount]")!;
+function renderHook(status: HookStatus, justChanged = false) {
+  hookMount.replaceChildren(buildHookSetup(status, justChanged));
+}
+invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
 
 // The window is fixed-size (resizing a transparent WebView2 window flashes); the drawers scroll
 // inside it and animate open via CSS — no window resize, so no flash.
@@ -261,6 +269,21 @@ panel.addEventListener("click", async (e) => {
     const vol = Number(panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]')?.value ?? 0.6);
     const chime = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]')?.value ?? "chime";
     playChime(chime, vol);
+  } else if (action === "setup_hook") {
+    try {
+      const s = await invoke<HookStatus>("setup_hook");
+      renderHook(s, true);
+    } catch (e) {
+      renderHook("noHook");
+      console.error(e);
+    }
+  } else if (action === "remove_hook") {
+    try {
+      const s = await invoke<HookStatus>("remove_hook");
+      renderHook(s, true);
+    } catch (e) {
+      console.error(e);
+    }
   }
 });
 

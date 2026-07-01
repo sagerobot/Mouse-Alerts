@@ -105,3 +105,10 @@ describe("alert sound controls", () => {
     expect(panel.querySelector('[data-action="preview_chime"]')).not.toBeNull();
   });
 });
+
+describe("Claude Code hook setup", () => {
+  it("has a hook-setup mount point in the General drawer", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector("[data-hook-mount]")).not.toBeNull();
+  });
+});

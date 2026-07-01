@@ -45,6 +45,11 @@ npm run tauri dev
 
 ## 2. Register the hook in Claude Code
 
+> **Easiest:** left-click the tray icon → **General** → **Set up Claude Code
+> integration**. That writes the hook block below into `~/.claude/settings.json`
+> for you (backing up the old file to `settings.json.bak`). The manual steps below
+> are the fallback / reference. Restart your Claude Code sessions afterward.
+
 Open `C:\Users\sager\.claude\settings.json` and add (or merge into) the `hooks` key:
 
 ```json

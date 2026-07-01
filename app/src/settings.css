@@ -136,3 +136,12 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-updates-status { margin: 6px 0; opacity: 0.85; font-size: 0.9em; }
 .sp-updates-ver { opacity: 0.9; }
 .sp-updates-notes { max-height: 120px; overflow: auto; white-space: pre-wrap; font-size: 0.8em; opacity: 0.8; margin: 4px 0; }
+
+/* ============================ CLAUDE CODE HOOK SETUP ============================ */
+.sp-hook { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.sp-hook-status { font-size: 0.9em; opacity: 0.9; }
+.sp-hook[data-status="connected"] .sp-hook-state { color: #a6e3a1; }
+.sp-hook[data-status="notSetUp"] .sp-hook-state,
+.sp-hook[data-status="stalePath"] .sp-hook-state { color: #fab387; }
+.sp-hook[data-status="noHook"] .sp-hook-state { opacity: 0.7; }
+.sp-hook-note { font-size: 0.8em; opacity: 0.75; }
