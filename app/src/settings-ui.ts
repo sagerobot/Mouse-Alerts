@@ -37,6 +37,7 @@ const TIPS = {
   gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
+  updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -65,6 +66,10 @@ const DRAWERS: { name: string; body: string }[] = [
       `<option value="mb5">MB5 (front side)</option><option value="mb4">MB4 (back side)</option>` +
       `</select></div>` +
       `<div data-qr-mount></div>`,
+  },
+  { name: "Updates", body:
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">Updates${info(TIPS.updates)}</span></div>` +
+      `<div data-updates-mount></div>`,
   },
   { name: "General", body:
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +

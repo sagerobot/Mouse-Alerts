@@ -68,6 +68,15 @@ Hook changes take effect in **new and resumed** Claude Code sessions (a session 
 
 ---
 
+## Updating
+
+Mouse Alerts checks GitHub for new versions on startup. When one is available, the tray
+menu shows **Install update (vX.Y.Z)** and the settings panel's **Updates** drawer offers
+**Install** — it downloads and installs in place, then asks to restart. (Author: see
+[docs/RELEASING.md](docs/RELEASING.md) for how releases are built and published.)
+
+---
+
 ## Using it
 
 Once installed, just use Claude Code normally. When it needs approval:

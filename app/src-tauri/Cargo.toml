@@ -7,6 +7,11 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[features]
+# Off by default so the repo/dogfood build never compiles or runs the updater.
+# The shared release build enables it: `npx tauri build --features updater`.
+updater = ["dep:tauri-plugin-updater"]
+
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
@@ -29,6 +34,7 @@ server    = { path = "../../crates/server" }
 foreground = { path = "../../crates/foreground" }
 tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 open      = "5"
+tauri-plugin-updater = { version = "2", optional = true }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.58"

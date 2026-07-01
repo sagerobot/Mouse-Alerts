@@ -36,6 +36,11 @@ cd app
 npm run tauri dev
 ```
 
+> **Two daemon builds:** `npx tauri build --no-bundle` is the dev/daily build (no
+> self-update). The *shared* build that others install is `npx tauri build --features
+> updater` and is published as a signed GitHub Release — see
+> [RELEASING.md](RELEASING.md).
+
 ---
 
 ## 2. Register the hook in Claude Code

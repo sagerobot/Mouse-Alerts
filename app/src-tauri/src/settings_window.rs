@@ -43,6 +43,13 @@ pub struct AppState {
     /// Window handle captured when the quick-reply palette was triggered; the target for
     /// `type_text` when the user clicks a response. `None` when no palette is pending.
     pub reply_hwnd: Mutex<Option<isize>>,
+    /// Latest update found by a check (display info only). None = up to date / not yet checked.
+    pub update: Mutex<Option<crate::updater::UpdateInfo>>,
+    /// Whether an update check has completed at least once this run.
+    pub update_checked: AtomicBool,
+    /// The tray icon handle, so its menu can be rebuilt when an update appears.
+    #[cfg_attr(not(feature = "updater"), allow(dead_code))]
+    pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.
