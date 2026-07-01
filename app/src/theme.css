@@ -135,6 +135,16 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-btn:active:not(:disabled) { transform: translateY(1px); }
 .ma-btn:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
 
+/* Manual media toggle: secondary to the primary OK — a small icon-only square, not a
+   flex:1 full-width button, so it never competes with OK for the user's attention/click. */
+.ma-btn-media {
+  flex: none; width: 44px; padding: 0;
+  display: grid; place-items: center;
+  background: var(--ma-neutral-bg); color: var(--ma-neutral-fg); opacity: .8;
+}
+.ma-btn-media svg { width: 18px; height: 18px; }
+.ma-btn-media:hover { opacity: 1; }
+
 /* ---- danger: rotating red/amber alarm beacon (edge ring only) + armed Approve ---- */
 /* Gradient-border technique: an OPAQUE fill clipped to the padding box keeps the interior
    solid, while the conic gradient clipped to the border box shows ONLY in the border ring.

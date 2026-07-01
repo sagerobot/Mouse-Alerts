@@ -299,6 +299,15 @@ pub fn engage_alert(app: AppHandle) {
     }
 }
 
+/// Manual media toggle from the box's pause/play button. Clears `auto_paused` — using it means
+/// the user took control, so resume-on-ignore won't fight them.
+#[tauri::command]
+pub fn toggle_media(app: AppHandle) {
+    let keep = { app.state::<crate::settings_window::AppState>().config.lock().unwrap().keep_spotify_playing };
+    app.state::<crate::settings_window::AppState>().auto_paused.store(false, std::sync::atomic::Ordering::Relaxed);
+    foreground::toggle_active_media(keep);
+}
+
 /// Answer a single-select question by selecting option `index` (1-based) in the live terminal
 /// picker: focus the captured VS Code window and type the digit. Gated to VS Code targets; a
 /// no-op otherwise (the frontend then defers to the terminal as usual). Best-effort: any failure

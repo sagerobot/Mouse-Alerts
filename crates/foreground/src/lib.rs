@@ -254,6 +254,38 @@ pub fn resume_active_media(keep_spotify: bool) {
 #[cfg(not(windows))]
 pub fn resume_active_media(_keep_spotify: bool) {}
 
+/// Manually toggle the current media session from the box's pause/play button: `Playing` →
+/// `TryPauseAsync`, `Paused` → `TryPlayAsync`. Mirrors `pause_active_media`/`resume_active_media`'s
+/// WinRT session lookup and Spotify skip exactly, just branching on whichever status is current
+/// instead of asserting one. Best-effort: any WinRT failure is a silent no-op.
+#[cfg(windows)]
+pub fn toggle_active_media(keep_spotify: bool) {
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager as SessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
+    };
+    let _ = (|| -> windows::core::Result<()> {
+        let manager = SessionManager::RequestAsync()?.get()?;
+        let session = manager.GetCurrentSession()?;
+        if keep_spotify {
+            if let Ok(id) = session.SourceAppUserModelId() {
+                if is_spotify_app_id(&id.to_string()) {
+                    return Ok(());
+                }
+            }
+        }
+        match session.GetPlaybackInfo()?.PlaybackStatus()? {
+            PlaybackStatus::Playing => { session.TryPauseAsync()?.get()?; }
+            PlaybackStatus::Paused => { session.TryPlayAsync()?.get()?; }
+            _ => {}
+        }
+        Ok(())
+    })();
+}
+
+#[cfg(not(windows))]
+pub fn toggle_active_media(_keep_spotify: bool) {}
+
 /// Bring `hwnd` to the foreground and send it Esc, to drop a fullscreen video back to windowed.
 /// `SetForegroundWindow` is allowed here because the caller fires this right after the user
 /// clicked our box, so our process holds the last-input privilege Windows requires.

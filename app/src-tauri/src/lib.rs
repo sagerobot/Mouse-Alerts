@@ -198,6 +198,7 @@ pub fn run() {
             presenter::warm_done,
             presenter::engage_alert,
             presenter::answer_question,
+            presenter::toggle_media,
             settings_window::get_theme,
             settings_window::get_status,
             settings_window::get_settings,

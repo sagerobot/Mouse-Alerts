@@ -232,6 +232,41 @@ describe("renderBox", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(onDecision).toHaveBeenCalledWith("ask");
   });
+
+  it("renders a pause/play media control on a waiting alert and invokes onToggleMedia", () => {
+    const onToggleMedia = vi.fn();
+    const el = renderBox(
+      { ...base, kind: "notification", summary: "Claude is waiting for you" },
+      () => {},
+      undefined,
+      undefined,
+      onToggleMedia,
+    );
+    const toggle = el.querySelector('[data-action="toggle-media"]') as HTMLButtonElement;
+    expect(toggle).toBeTruthy();
+    toggle.click();
+    expect(onToggleMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a pause/play media control on a question and invokes onToggleMedia", () => {
+    const onToggleMedia = vi.fn();
+    const el = renderBox(
+      { ...base, kind: "question", summary: "Which DB?", detail: "A\nB" },
+      () => {},
+      undefined,
+      undefined,
+      onToggleMedia,
+    );
+    const toggle = el.querySelector('[data-action="toggle-media"]') as HTMLButtonElement;
+    expect(toggle).toBeTruthy();
+    toggle.click();
+    expect(onToggleMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it("does NOT render a media toggle for a plain approval", () => {
+    const el = renderBox(base, () => {});
+    expect(el.querySelector('[data-action="toggle-media"]')).toBeNull();
+  });
 });
 
 describe("glanceLine", () => {

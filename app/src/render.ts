@@ -60,6 +60,7 @@ const ICONS: Record<string, string> = {
   ask: '<path d="M9.1 9a3 3 0 1 1 4.5 2.6c-.9.5-1.6 1.2-1.6 2.4"/><line x1="12" y1="18" x2="12" y2="18.01"/>',
   wait: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   tool: '<circle cx="12" cy="12" r="3"/>',
+  media: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
 };
 
 function svgIcon(key: string): string {
@@ -72,6 +73,7 @@ export function renderBox(
   onDecision: (d: "allow" | "deny" | "ask") => void,
   onEngage?: () => void | Promise<void>,
   onAnswer?: (index: number) => void | Promise<void>,
+  onToggleMedia?: () => void | Promise<void>,
 ): HTMLElement {
   const cat = p.category || (p.kind === "notification" ? "wait" : p.kind === "question" ? "ask" : "run");
   const meta = categoryMeta(cat); // normalise before setting data-attribute
@@ -170,7 +172,23 @@ export function renderBox(
       }
       onDecision("ask");
     });
-    box.appendChild(actions([ok]));
+    // Secondary manual pause/play control: does NOT decide/defer the alert, just toggles the
+    // current media session. Best-effort, same swallow-and-continue pattern as the others —
+    // though here there's nothing to defer to, so a rejection is simply ignored.
+    const mediaToggle = document.createElement("button");
+    mediaToggle.className = "ma-btn ma-btn-media";
+    mediaToggle.dataset.action = "toggle-media";
+    mediaToggle.setAttribute("aria-label", "Pause or resume media");
+    mediaToggle.title = "Pause or resume media";
+    mediaToggle.innerHTML = svgIcon("media");
+    mediaToggle.addEventListener("click", async () => {
+      try {
+        await onToggleMedia?.();
+      } catch {
+        /* best-effort: ignore media-toggle failures */
+      }
+    });
+    box.appendChild(actions([mediaToggle, ok]));
     return box;
   }
 
