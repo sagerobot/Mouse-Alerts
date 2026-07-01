@@ -5,12 +5,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { listen } from "@tauri-apps/api/event";
+import { playChime } from "./sound";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
   themeFaithful: boolean;
+  soundVolume: number; soundChime: string;
 };
 
 const CAMEL: Record<string, keyof Settings> = {
@@ -19,6 +21,7 @@ const CAMEL: Record<string, keyof Settings> = {
   launch_at_login: "launchAtLogin",
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
   theme_faithful: "themeFaithful",
+  sound_volume: "soundVolume", sound_chime: "soundChime",
 };
 
 const panel = buildPanel();
@@ -35,6 +38,10 @@ function reflect(s: Settings) {
   setSpotifyLock(panel, !!s.gameMode || !s.pauseOnAlert);
   const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="text_scale"]');
   if (slider) slider.value = String(s.textScale ?? 1);
+  const vol = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]');
+  if (vol) vol.value = String(s.soundVolume ?? 0.6);
+  const chime = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]');
+  if (chime) chime.value = s.soundChime ?? "chime";
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
@@ -248,18 +255,24 @@ panel.addEventListener("click", async (e) => {
   } else if (action === "update_later") {
     updStatus = { ...updStatus, state: "available" };
     renderUpdates();
+  } else if (action === "preview_chime") {
+    const vol = Number(panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]')?.value ?? 0.6);
+    const chime = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]')?.value ?? "chime";
+    playChime(chime, vol);
   }
 });
 
 // Slider is an input event, not click.
 panel.addEventListener("input", async (e) => {
   const slider = (e.target as HTMLElement).closest<HTMLInputElement>(".sp-slider");
-  if (slider) await setSetting("text_scale", Number(slider.value));
+  if (slider) await setSetting(slider.dataset.setting!, Number(slider.value));
 });
 
 panel.addEventListener("change", async (e) => {
   const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
   if (sel) { qrData.button = sel.value; await saveQr(); return; }
+  const chimeSel = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]');
+  if (chimeSel) { await setSetting("sound_chime", chimeSel.value); return; }
   // Editing a trigger/response text field: persist on change (fires on blur/Enter).
   if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }
 });

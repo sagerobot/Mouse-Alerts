@@ -13,6 +13,8 @@ export type Payload = {
   reduceMotion?: boolean;
   themeFaithful?: boolean;
   playSound?: boolean;
+  soundChime?: string;
+  soundVolume?: number;
   options?: { label: string; description: string }[];
 };
 

@@ -89,3 +89,12 @@ describe("colorful/faithful toggle", () => {
     expect(panel.querySelector('.sp-toggle[data-setting="theme_faithful"]')).not.toBeNull();
   });
 });
+
+describe("alert sound controls", () => {
+  it("has a volume slider, chime select, and preview button in the panel", () => {
+    const panel = buildPanel();
+    expect(panel.querySelector('.sp-slider[data-setting="sound_volume"]')).not.toBeNull();
+    expect(panel.querySelector('.sp-select[data-setting="sound_chime"]')).not.toBeNull();
+    expect(panel.querySelector('[data-action="preview_chime"]')).not.toBeNull();
+  });
+});

@@ -40,6 +40,8 @@ const TIPS = {
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
   faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
+  volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
+  chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -54,7 +56,13 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Theme-faithful colors", toggle("theme_faithful"), TIPS.faithful),
   },
   { name: "Attention", body:
-      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),
+      row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway) +
+      row("Volume", `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05">`, TIPS.volume) +
+      `<div class="sp-row"><span class="sp-row-label">Chime${info(TIPS.chime)}</span>` +
+      `<select class="sp-select" data-setting="sound_chime" data-type="select">` +
+      `<option value="chime">Chime</option><option value="soft">Soft</option><option value="ping">Ping</option><option value="marimba">Marimba</option>` +
+      `</select></div>` +
+      `<button class="sp-action" data-action="preview_chime">▶ Preview chime</button>`,
   },
   { name: "Media", body:
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +

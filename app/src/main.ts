@@ -28,7 +28,7 @@ listen<Payload>("ma://show", async (e) => {
     () => invoke("engage_alert"),
   );
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
-  if (e.payload.playSound) playChime();
+  if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
   root.replaceChildren(box);
   // Size the window to the content, then show it. We measure synchronously:
   // getBoundingClientRect forces a layout reflow, which works even when the window has
