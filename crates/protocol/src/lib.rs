@@ -35,6 +35,11 @@ pub struct Request {
     /// `#[serde(default)]` so older frames / non-question tools still deserialize.
     #[serde(default)]
     pub options: Vec<QuestionOption>,
+    /// The full AskUserQuestion question list (label options + multiSelect per question).
+    /// `#[serde(default)]` so older frames / non-question tools deserialize. `summary`/`options`
+    /// stay derived from `questions[0]` for back-compat rendering.
+    #[serde(default)]
+    pub questions: Vec<QuestionSpec>,
 }
 
 /// One selectable answer for an AskUserQuestion, shown as a card in the box.
@@ -42,6 +47,16 @@ pub struct Request {
 pub struct QuestionOption {
     pub label: String,
     pub description: String,
+}
+
+/// One question within an AskUserQuestion call (the tool can carry several).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionSpec {
+    pub question: String,
+    pub options: Vec<QuestionOption>,
+    /// True when the user may pick more than one option (per-question `multiSelect`).
+    #[serde(default)]
+    pub multi_select: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +106,7 @@ mod tests {
             last_message: String::new(),
             has_background_tasks: false,
             options: Vec::new(),
+            questions: Vec::new(),
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
@@ -118,6 +134,7 @@ mod tests {
             last_message: "Pick option 1. Subagent-Driven".into(),
             has_background_tasks: false,
             options: Vec::new(),
+            questions: Vec::new(),
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
@@ -153,5 +170,28 @@ mod tests {
         framed.extend_from_slice(json);
         let back: Request = read_frame(&mut Cursor::new(framed)).unwrap();
         assert!(!back.has_background_tasks);
+    }
+
+    #[test]
+    fn request_defaults_questions_when_absent() {
+        let json = br#"{"kind":"question","project":"p","project_dir":"d","tool":"AskUserQuestion","summary":"q","detail":"A\nB"}"#;
+        let mut framed = Vec::new();
+        framed.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        framed.extend_from_slice(json);
+        let back: Request = read_frame(&mut Cursor::new(framed)).unwrap();
+        assert!(back.questions.is_empty());
+    }
+
+    #[test]
+    fn question_spec_round_trips() {
+        let q = QuestionSpec {
+            question: "Which DB?".into(),
+            options: vec![QuestionOption { label: "PG".into(), description: "x".into() }],
+            multi_select: true,
+        };
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &q).unwrap();
+        let back: QuestionSpec = read_frame(&mut Cursor::new(buf)).unwrap();
+        assert_eq!(q, back);
     }
 }
