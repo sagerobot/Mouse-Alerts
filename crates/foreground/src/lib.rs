@@ -25,6 +25,21 @@ pub fn is_matching_vscode(fg: Option<&ForegroundInfo>, project: &str) -> bool {
     matches!(fg, Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project))
 }
 
+/// The single VS Code window that matches `project`, from a list of `(hwnd, process_name,
+/// title)` candidates. Returns `Some(hwnd)` ONLY when exactly one candidate is a `Code.exe`
+/// window whose title matches the project; `None` for zero or multiple — we never guess which
+/// of several windows to answer into. Pure → unit-tested.
+pub fn unique_match(candidates: &[(isize, String, String)], project: &str) -> Option<isize> {
+    let mut it = candidates
+        .iter()
+        .filter(|(_, proc_name, title)| is_vscode(proc_name) && title_matches_project(title, project))
+        .map(|(hwnd, _, _)| *hwnd);
+    match (it.next(), it.next()) {
+        (Some(h), None) => Some(h),
+        _ => None,
+    }
+}
+
 /// True when the foreground window belongs to VS Code (`Code.exe`), regardless of project.
 /// The quick-reply palette is not project-specific, so any VS Code window qualifies.
 pub fn is_vscode_foreground(fg: Option<&ForegroundInfo>) -> bool {
@@ -452,5 +467,27 @@ mod tests {
         assert_eq!(single_select_input(4).as_deref(), Some("4"));
         assert_eq!(single_select_input(0), None);
         assert_eq!(single_select_input(5), None); // AskUserQuestion caps at 4 options
+    }
+
+    #[test]
+    fn unique_match_returns_the_sole_matching_vscode_window() {
+        let cands = vec![
+            (10isize, "chrome.exe".to_string(), "Mouse Alerts — whatever".to_string()),
+            (20isize, "Code.exe".to_string(), "main.rs — Mouse Alerts — Visual Studio Code".to_string()),
+        ];
+        assert_eq!(unique_match(&cands, "Mouse Alerts"), Some(20));
+    }
+
+    #[test]
+    fn unique_match_none_when_zero_or_multiple() {
+        // none
+        let none = vec![(1isize, "Code.exe".to_string(), "Other Repo — Visual Studio Code".to_string())];
+        assert_eq!(unique_match(&none, "Mouse Alerts"), None);
+        // multiple matches → ambiguous → None (never guess)
+        let two = vec![
+            (1isize, "Code.exe".to_string(), "a — Mouse Alerts — Visual Studio Code".to_string()),
+            (2isize, "Code.exe".to_string(), "b — Mouse Alerts — Visual Studio Code".to_string()),
+        ];
+        assert_eq!(unique_match(&two, "Mouse Alerts"), None);
     }
 }
