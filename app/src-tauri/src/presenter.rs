@@ -315,7 +315,8 @@ pub fn toggle_media(app: AppHandle) {
 /// picker: focus the project's VS Code window (found by enumeration in `present()`) and type the
 /// digit. A no-op when no unique match was found (the frontend then defers to the terminal as
 /// usual). Best-effort: any failure just leaves the picker untouched. Clears `auto_paused` — the
-/// user engaged. NOTE: no return-focus hop yet — the user lands on VS Code (added next task).
+/// user engaged. After typing, returns focus to the window the user was on (see the return hop
+/// below), unless the spike-gated constants say otherwise.
 #[tauri::command]
 pub fn answer_question(app: AppHandle, index: usize) {
     let st = app.state::<crate::settings_window::AppState>();
@@ -326,6 +327,21 @@ pub fn answer_question(app: AppHandle, index: usize) {
     // SINGLE_SELECT_COMMIT_WITH_ENTER from the Task 1 spike (default false = bare digit commits).
     const COMMIT_WITH_ENTER: bool = false;
     foreground::type_text(target, &keys, COMMIT_WITH_ENTER);
+
+    // Return focus to the window you were on when the box appeared (the video/Firefox), so
+    // answering doesn't yank you out of what you were doing. A short settle lets the digit land
+    // in the picker before the foreground changes (an early switch can drop the queued key —
+    // the same race the media-pause ordering guards against). RETURN_FOCUS=false is the safe
+    // fallback (land on VS Code) if the spike shows the restore is unreliable.
+    const RETURN_FOCUS: bool = true;
+    const SETTLE_MS: u64 = 60;
+    if RETURN_FOCUS {
+        let return_to = { *st.engage_hwnd.lock().unwrap() };
+        if let Some(back) = return_to {
+            std::thread::sleep(std::time::Duration::from_millis(SETTLE_MS));
+            foreground::focus_window(back);
+        }
+    }
 }
 
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
