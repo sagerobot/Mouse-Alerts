@@ -302,6 +302,7 @@ pub fn run() {
                 engage_hwnd: std::sync::Mutex::new(None),
                 answer_target: std::sync::Mutex::new(None),
                 auto_paused: std::sync::atomic::AtomicBool::new(false),
+                stay_paused_on_hide: std::sync::atomic::AtomicBool::new(false),
                 last_message: std::sync::Mutex::new(String::new()),
                 reply_hwnd: std::sync::Mutex::new(None),
                 update: std::sync::Mutex::new(None),

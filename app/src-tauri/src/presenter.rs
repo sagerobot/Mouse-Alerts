@@ -70,6 +70,9 @@ impl Presenter for TauriPresenter {
                     if qualifying { foreground::foreground_window_handle() } else { None };
                 *st.answer_target.lock().unwrap() =
                     if matches!(req.kind, RequestKind::Question) { foreground::find_project_vscode_window(&req.project) } else { None };
+                // Reset the "heading to terminal" flag for this fresh box; it's set below only
+                // if this box's resolution turns out to be OK-engage or VS-Code-focus dismiss.
+                st.stay_paused_on_hide.store(false, std::sync::atomic::Ordering::Relaxed);
             }
 
             // Auto-pause media the moment the box appears (Question only, per pause_on_alert/
@@ -140,12 +143,34 @@ impl Presenter for TauriPresenter {
             // Wait for the user's click, but auto-close (→ Ask, defer to the terminal) the
             // moment they move on: switch focus into the project's VS Code, or leave the box
             // (+buffer) with the mouse for 5s. A long absolute backstop self-heals any wedge.
-            let decision = tokio::select! {
+            //
+            // We also need to know WHY it resolved, to drive the resume-media matrix below:
+            // stay paused only when the user is heading to the terminal (VS-Code-focus dismiss,
+            // or the OK/engage click handled separately in `engage_alert`); resume on every other
+            // path (answered, ×/auto-dismiss, mouse-away, or the absolute backstop).
+            enum Resolved {
+                User(Decision),
+                Dismiss(DismissReason),
+                Backstop,
+            }
+            let resolved = tokio::select! {
                 biased;
-                r = rx => r.unwrap_or(Decision::Ask),
-                _ = watch_for_dismiss(&app, &project, suppress_in_vscode) => Decision::Ask,
-                _ = tokio::time::sleep(std::time::Duration::from_secs(600)) => Decision::Ask,
+                r = rx => Resolved::User(r.unwrap_or(Decision::Ask)),
+                reason = watch_for_dismiss(&app, &project, suppress_in_vscode) => Resolved::Dismiss(reason),
+                _ = tokio::time::sleep(std::time::Duration::from_secs(600)) => Resolved::Backstop,
             };
+            let vscode_dismiss = matches!(resolved, Resolved::Dismiss(DismissReason::VsCodeFocus));
+            let decision = match resolved {
+                Resolved::User(d) => d,
+                _ => Decision::Ask,
+            };
+            if vscode_dismiss {
+                // Focusing the matching VS Code window means the user is heading to the
+                // terminal to deal with it there — keep media paused past the box-hide below.
+                app.state::<crate::settings_window::AppState>()
+                    .stay_paused_on_hide
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
 
             // Hide the box on the main thread once the decision is in.
             let app3 = app.clone();
@@ -163,12 +188,14 @@ impl Presenter for TauriPresenter {
                 *st.answer_target.lock().unwrap() = None;
             }
 
-            // Resume whatever this box auto-paused, however it was resolved (answered, OK'd, or
-            // ignored/auto-dismissed) — pause should only hold media while the box is up. Manual
-            // `toggle_media` is the one path that clears `auto_paused` early, so the user's own
-            // control isn't fought here.
+            // Resume whatever this box auto-paused — UNLESS the user is heading to the terminal
+            // (OK/engage click, or focusing the matching VS Code window), in which case media
+            // should stay paused. Every other resolution (answered, ×/close, mouse-away
+            // auto-dismiss, or the absolute backstop) resumes. Manual `toggle_media` is the one
+            // path that clears `auto_paused` early, so the user's own control isn't fought here.
             let st = app.state::<crate::settings_window::AppState>();
-            if st.auto_paused.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            let stay_paused = st.stay_paused_on_hide.load(std::sync::atomic::Ordering::Relaxed);
+            if st.auto_paused.swap(false, std::sync::atomic::Ordering::Relaxed) && !stay_paused {
                 foreground::resume_active_media(keep_spotify);
             }
 
@@ -189,7 +216,19 @@ impl Presenter for TauriPresenter {
 /// auto-dismiss is disabled and this never resolves. The box then only closes on a click or
 /// the absolute backstop timer in `present`. (Disabling just the VS Code path isn't enough —
 /// the 5-second mouse-away timer would otherwise hide the box the moment you step away.)
-async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: bool) {
+/// Why `watch_for_dismiss` resolved — used by `present()` to decide whether the auto-paused
+/// media should stay paused (the user is heading to the terminal) or resume (they moved on/
+/// stepped away).
+enum DismissReason {
+    /// The user switched focus into the matching project's VS Code window — heading to the
+    /// terminal to answer there, so paused media should STAY paused.
+    VsCodeFocus,
+    /// The cursor stayed away from the box for `DISMISS_AFTER` — the user stepped away/moved
+    /// on, so paused media should RESUME.
+    MouseAway,
+}
+
+async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: bool) -> DismissReason {
     use std::time::{Duration, Instant};
     const POLL: Duration = Duration::from_millis(150);
     const DISMISS_AFTER: Duration = Duration::from_secs(5);
@@ -197,7 +236,7 @@ async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: b
 
     if !suppress_in_vscode {
         // Never proactively dismiss: keep the box up until clicked / absolute backstop fires.
-        std::future::pending::<()>().await;
+        std::future::pending::<DismissReason>().await;
     }
 
     let mut away_since: Option<Instant> = None;
@@ -207,7 +246,7 @@ async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: b
         // Fast path: the user went to answer in that project's VS Code terminal. (Only reached
         // when suppression is on; with it off we returned into `pending` above.)
         if foreground::is_matching_vscode(foreground::current_foreground().as_ref(), project) {
-            return;
+            return DismissReason::VsCodeFocus;
         }
 
         // Mouse-away timer — only once the box is actually shown at the cursor.
@@ -228,7 +267,7 @@ async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: b
             .unwrap_or(false);
         if outside {
             if away_since.get_or_insert_with(Instant::now).elapsed() >= DISMISS_AFTER {
-                return;
+                return DismissReason::MouseAway;
             }
         } else {
             away_since = None; // re-entered the box/buffer → reset the timer
@@ -273,11 +312,9 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
 /// the live settings. A no-op when `game_mode` is on. Ignoring the box (× / auto-dismiss) does
 /// not call this, so it never fires for ignored alerts.
 ///
-/// Does NOT touch `auto_paused`: for a Notification, `auto_paused` is never set (auto-pause is
-/// Question-only), so the pause below is untracked and stays paused — unchanged. For a Question,
-/// leaving `auto_paused` set here means the box-hide handler in `present()` still sees it and
-/// resumes the media once the box closes — pause should only hold while the box is up, not persist
-/// past the click.
+/// Sets `stay_paused_on_hide`: OK means the user is heading to the terminal, so the box-hide
+/// handler in `present()` must NOT resume whatever this box auto-paused (Question only —
+/// `auto_paused` is never set for a Notification, so this is harmless there).
 #[tauri::command]
 pub fn engage_alert(app: AppHandle) {
     let (pause, exit_fs, game, keep_spotify) = {
@@ -285,6 +322,9 @@ pub fn engage_alert(app: AppHandle) {
         let cfg = st.config.lock().unwrap();
         (cfg.pause_on_alert, cfg.exit_fullscreen_on_alert, cfg.game_mode, cfg.keep_spotify_playing)
     };
+    app.state::<crate::settings_window::AppState>()
+        .stay_paused_on_hide
+        .store(true, std::sync::atomic::Ordering::Relaxed);
     if game {
         return;
     }

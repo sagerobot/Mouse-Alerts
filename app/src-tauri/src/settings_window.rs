@@ -45,6 +45,11 @@ pub struct AppState {
     /// Set/cleared around the pause/exit-fullscreen and answer-question engage actions;
     /// used by later tasks (8-9) to distinguish an auto-triggered action from a user one.
     pub auto_paused: AtomicBool,
+    /// Set when the current box's resolution means the user is "heading to the terminal"
+    /// (OK/engage click, or focusing the matching VS Code window) — in that case the
+    /// box-hide handler in `present()` must NOT resume the media it auto-paused. Reset to
+    /// false at the start of every `present()` so it never leaks between alerts.
+    pub stay_paused_on_hide: AtomicBool,
     /// Claude's most recently seen last-assistant message (cached from the Stop hook),
     /// used to pick which quick replies to show.
     pub last_message: Mutex<String>,
