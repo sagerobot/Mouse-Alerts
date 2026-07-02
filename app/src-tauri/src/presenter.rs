@@ -162,8 +162,10 @@ impl Presenter for TauriPresenter {
                 *st.answer_target.lock().unwrap() = None;
             }
 
-            // Undo the auto-pause if the box was ignored: any engage (OK / answer_question)
-            // clears `auto_paused`, so if it's still set here the user never engaged.
+            // Resume whatever this box auto-paused, however it was resolved (answered, OK'd, or
+            // ignored/auto-dismissed) — pause should only hold media while the box is up. Manual
+            // `toggle_media` is the one path that clears `auto_paused` early, so the user's own
+            // control isn't fought here.
             let st = app.state::<crate::settings_window::AppState>();
             if st.auto_paused.swap(false, std::sync::atomic::Ordering::Relaxed) {
                 foreground::resume_active_media(keep_spotify);
@@ -269,6 +271,12 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
 /// the affirmative "I'm dealing with it now" action. Pauses media and/or exits fullscreen per
 /// the live settings. A no-op when `game_mode` is on. Ignoring the box (× / auto-dismiss) does
 /// not call this, so it never fires for ignored alerts.
+///
+/// Does NOT touch `auto_paused`: for a Notification, `auto_paused` is never set (auto-pause is
+/// Question-only), so the pause below is untracked and stays paused — unchanged. For a Question,
+/// leaving `auto_paused` set here means the box-hide handler in `present()` still sees it and
+/// resumes the media once the box closes — pause should only hold while the box is up, not persist
+/// past the click.
 #[tauri::command]
 pub fn engage_alert(app: AppHandle) {
     let (pause, exit_fs, game, keep_spotify) = {
@@ -276,8 +284,6 @@ pub fn engage_alert(app: AppHandle) {
         let cfg = st.config.lock().unwrap();
         (cfg.pause_on_alert, cfg.exit_fullscreen_on_alert, cfg.game_mode, cfg.keep_spotify_playing)
     };
-    app.state::<crate::settings_window::AppState>()
-        .auto_paused.store(false, std::sync::atomic::Ordering::Relaxed);
     if game {
         return;
     }
@@ -315,13 +321,14 @@ pub fn toggle_media(app: AppHandle) {
 /// Answer a single-select question by selecting option `index` (1-based) in the live terminal
 /// picker: focus the project's VS Code window (found by enumeration in `present()`) and type the
 /// digit. A no-op when no unique match was found (the frontend then defers to the terminal as
-/// usual). Best-effort: any failure just leaves the picker untouched. Clears `auto_paused` — the
-/// user engaged. After typing, returns focus to the window the user was on (see the return hop
+/// usual). Best-effort: any failure just leaves the picker untouched. Does NOT clear
+/// `auto_paused` — answering resolves the box, but the media it paused should keep resuming via
+/// the box-hide handler in `present()`, same as ignoring it; only pause-while-the-box-is-up is
+/// intended. After typing, returns focus to the window the user was on (see the return hop
 /// below), unless the spike-gated constants say otherwise.
 #[tauri::command]
 pub fn answer_question(app: AppHandle, index: usize) {
     let st = app.state::<crate::settings_window::AppState>();
-    st.auto_paused.store(false, std::sync::atomic::Ordering::Relaxed); // engaged
     let target = { *st.answer_target.lock().unwrap() };
     let Some(target) = target else { return }; // no unique VS Code window → no-op (frontend defers)
     let Some(keys) = foreground::single_select_input(index) else { return };
