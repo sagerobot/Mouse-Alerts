@@ -80,16 +80,17 @@ button). No guessing.
 | Multi-question | **Collect-then-replay**: answer all questions in the box (no terminal contact), then one **Send** replays the whole macro. Falls back to "show Q1, defer all" if the spike shows it's unreliable. |
 | Exit-fullscreen | **Unchanged** — stays gated on the answer/OK click (needs the SetForegroundWindow privilege; disruptive). Only *media pause* moves earlier. |
 | Auto-pause | On appearance for **Question only** (respecting `pause_on_alert` + `game_mode`); pause current SMTC session only if `Playing`; set `auto_paused`. **Notification ("waiting") alerts do NOT auto-pause on appearance** — they pause only on the OK click (`engage_alert`), as before. (Revised 2026-07-01 post-live-test.) |
-| Resume-on-ignore | If the box auto-dismisses (mouse-away / focus-into-VS-Code / backstop) and `auto_paused` is still set, resume playback. |
-| Pause/play button | Manual toggle of the current session on the box; using it clears `auto_paused` (user took control → no auto-resume). |
+| Resume when the Question resolves | A Question's auto-pause is only for while the box is up: when it's **answered OR ignored**, resume playback (if `auto_paused` is still set). The box-hide handler resumes whenever `auto_paused` survived; answer/OK no longer clear it. (Revised 2026-07-01 post-live-test — was "engage stays paused"; live use showed you want your video back after answering. Notification OK-pause is untracked by `auto_paused`, so it stays paused, unchanged.) |
+| Pause/play button | Manual toggle of the current session on the box; using it clears `auto_paused` (user took manual control → the box-hide handler won't also auto-resume). |
 | Settings | New "Answer questions from the box" toggle. `pause_on_alert` reinterpreted as "auto-pause on appearance (+ resume on ignore)". No other new pause toggles. |
 
 ## Non-goals (YAGNI / deferred)
 
 - **Answering via the hook / Agent SDK.** Blocked at the platform level today; if a
   native `AskUserQuestion` hook (GitHub #12605) ever ships, revisit.
-- **Auto-resume after you answer.** Only *ignore* resumes; engaging leaves media
-  paused (you resume when ready, via the button or media keys).
+- **Keeping a Question paused after you answer.** Superseded 2026-07-01: answering a
+  Question now resumes media (see the resume row). To keep it paused, use the pause/play
+  button (clears `auto_paused`) or your media keys.
 - **Approval click-to-answer / auto-pause on Approvals.** Scope is Question +
   Notification, matching the existing `engage` qualifying kinds.
 - **Multi-session targeting fix.** Same daemon-wide-cache caveat as Quick Replies;
