@@ -42,8 +42,10 @@ pub struct AppState {
     /// the target for `answer_question`'s click-to-answer keystroke. `None` when no unique
     /// match was found (or the kind doesn't qualify), in which case answering is a no-op.
     pub answer_target: std::sync::Mutex<Option<isize>>,
-    /// Set/cleared around the pause/exit-fullscreen and answer-question engage actions;
-    /// used by later tasks (8-9) to distinguish an auto-triggered action from a user one.
+    /// True when `present()` auto-paused media for a Question box (only on a real Playing→Paused
+    /// transition). Read + cleared (`swap`) at box-hide to decide whether to auto-resume, gated by
+    /// `stay_paused_on_hide`. Also cleared by the manual pause/play button (`toggle_media`) so the
+    /// user's own control isn't fought. `engage_alert`/`answer_question` do NOT touch it.
     pub auto_paused: AtomicBool,
     /// Set when the current box's resolution means the user is "heading to the terminal"
     /// (OK/engage click, or focusing the matching VS Code window) — in that case the
