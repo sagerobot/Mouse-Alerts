@@ -19,11 +19,12 @@ pub fn suppress_notification(kind: RequestKind, has_bg: bool, flag: bool) -> boo
     flag && has_bg && matches!(kind, RequestKind::Notification)
 }
 
-/// Whether to auto-pause media when an alert box appears: only for the qualifying kinds
-/// (Question/Notification), only when `pause_on_alert` is on and `game_mode` (master switch)
-/// is off. Pure → unit-tested; the SMTC pause itself is untestable glue in the presenter.
+/// Whether to auto-pause media when an alert box appears: only for Question, only when
+/// `pause_on_alert` is on and `game_mode` (master switch) is off. Notifications do NOT
+/// auto-pause on appearance — they already pause on the user's OK click (`engage_alert`).
+/// Pure → unit-tested; the SMTC pause itself is untestable glue in the presenter.
 pub fn should_auto_pause(kind: RequestKind, pause_on_alert: bool, game_mode: bool) -> bool {
-    pause_on_alert && !game_mode && matches!(kind, RequestKind::Notification | RequestKind::Question)
+    pause_on_alert && !game_mode && matches!(kind, RequestKind::Question)
 }
 
 pub async fn handle_request(
@@ -221,7 +222,7 @@ mod tests {
     fn auto_pause_only_for_qualifying_kinds_when_enabled() {
         use protocol::RequestKind::*;
         assert!(should_auto_pause(Question, true, false));
-        assert!(should_auto_pause(Notification, true, false));
+        assert!(!should_auto_pause(Notification, true, false));  // notifications pause on OK click, not appearance
         assert!(!should_auto_pause(Approval, true, false));      // approvals never auto-pause
         assert!(!should_auto_pause(Question, false, false));     // pause disabled
         assert!(!should_auto_pause(Question, true, true));       // game mode master-suppresses

@@ -69,7 +69,7 @@ impl Presenter for TauriPresenter {
                 *st.engage_hwnd.lock().unwrap() =
                     if qualifying { foreground::foreground_window_handle() } else { None };
                 *st.answer_target.lock().unwrap() =
-                    if qualifying { foreground::find_project_vscode_window(&req.project) } else { None };
+                    if matches!(req.kind, RequestKind::Question) { foreground::find_project_vscode_window(&req.project) } else { None };
             }
 
             // Auto-pause media the moment the box appears (Question/Notification only, per

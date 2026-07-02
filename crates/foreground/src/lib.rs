@@ -238,8 +238,7 @@ pub fn pause_active_media(keep_spotify: bool) -> bool {
             }
         }
         if session.GetPlaybackInfo()?.PlaybackStatus()? == PlaybackStatus::Playing {
-            session.TryPauseAsync()?.get()?;
-            return Ok(true);
+            return Ok(session.TryPauseAsync()?.get()?);
         }
         Ok(false)
     })()
