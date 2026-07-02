@@ -79,7 +79,7 @@ button). No guessing.
 | Multi-select | Cards become toggle chips + a **Submit** button; on submit, replay toggles + the "Submit answers" commit keystroke. Best-effort. |
 | Multi-question | **Collect-then-replay**: answer all questions in the box (no terminal contact), then one **Send** replays the whole macro. Falls back to "show Q1, defer all" if the spike shows it's unreliable. |
 | Exit-fullscreen | **Unchanged** — stays gated on the answer/OK click (needs the SetForegroundWindow privilege; disruptive). Only *media pause* moves earlier. |
-| Auto-pause | On appearance for Question/Notification (respecting `pause_on_alert` + `game_mode`); pause current SMTC session only if `Playing`; set `auto_paused`. |
+| Auto-pause | On appearance for **Question only** (respecting `pause_on_alert` + `game_mode`); pause current SMTC session only if `Playing`; set `auto_paused`. **Notification ("waiting") alerts do NOT auto-pause on appearance** — they pause only on the OK click (`engage_alert`), as before. (Revised 2026-07-01 post-live-test.) |
 | Resume-on-ignore | If the box auto-dismisses (mouse-away / focus-into-VS-Code / backstop) and `auto_paused` is still set, resume playback. |
 | Pause/play button | Manual toggle of the current session on the box; using it clears `auto_paused` (user took control → no auto-resume). |
 | Settings | New "Answer questions from the box" toggle. `pause_on_alert` reinterpreted as "auto-pause on appearance (+ resume on ignore)". No other new pause toggles. |
