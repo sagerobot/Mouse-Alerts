@@ -161,7 +161,7 @@ export function renderBox(
 
   // Actions. Notification + question get a single OK that engages then defers ("ask").
   if (p.kind === "notification" || p.kind === "question") {
-    const ok = button("ask", "OK");
+    const ok = button("ask", p.kind === "question" ? "Answer in terminal" : "OK");
     ok.addEventListener("click", async () => {
       // Engage (pause / exit-fullscreen) is best-effort: if it rejects, swallow it so the
       // deferral below always runs. The user's decision must never hang on a side-effect.

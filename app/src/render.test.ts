@@ -62,9 +62,9 @@ describe("renderBox", () => {
     expect(el.querySelector(".ma-glance")?.textContent).toContain("Which database?");
     expect(el.querySelector(".ma-detail")?.textContent).toContain("Postgres");
     expect(el.querySelector(".ma-detail")?.textContent).toContain("SQLite");
-    // Single OK button in the actions row (the × close button also uses "ask").
+    // Single "Answer in terminal" button in the actions row (the × close button also uses "ask").
     const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
-    expect(ok?.textContent).toContain("OK");
+    expect(ok?.textContent).toContain("Answer in terminal");
     expect(el.querySelector('[data-action="deny"]')).toBeNull();
     // OK defers to the terminal ("ask") instead of auto-answering ("allow").
     ok.click();
