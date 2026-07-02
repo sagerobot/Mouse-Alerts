@@ -16,6 +16,14 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
   and "done, your turn" moments, not just tool approvals.
 - **Smart dismiss**: suppressed when you're focused on the project's VS Code window; auto-closes on
   mouse-away (5s past the box + buffer), on focus-into-VS-Code, or via an × button. Never jams the queue.
+- **Click-to-answer a question from the box** (2026-07-01): click an option card and it answers
+  Claude's live terminal picker via a synthesized keystroke — works from *any* focused window
+  (over fullscreen video, in the browser), targeting the project's VS Code window and returning
+  focus afterward. Single-select single-question only (multi-select/multi-question defer to the
+  terminal); safely disabled unless exactly one project VS Code window is found.
+- **Media controls on the box** (2026-07-01): auto-pause media when a *question* appears and
+  resume once it's resolved — staying paused only when you head to the terminal (OK / click into
+  VS Code); plus a manual pause/play button. "Waiting" notifications pause only on the OK click.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
 - Autostarts at login (system-tray app).
