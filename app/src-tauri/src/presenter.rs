@@ -73,9 +73,10 @@ impl Presenter for TauriPresenter {
             }
 
             // Auto-pause media the moment the box appears (Question only, per pause_on_alert/
-            // game_mode; waiting/Notification alerts pause on the OK click instead). Resumed
-            // later if the box is ignored (see below); an engage (OK / answer_question) clears
-            // the flag so an answered box stays paused.
+            // game_mode; waiting/Notification alerts pause on the OK click instead). The pause
+            // only holds while the box is up: the box-hide handler below resumes it once the
+            // question is resolved (answered OR ignored). Only the manual pause/play button
+            // clears `auto_paused` to suppress that auto-resume (the user took control).
             if server::should_auto_pause(req.kind, pause_on_alert, game_mode)
                 && foreground::pause_active_media(keep_spotify)
             {
