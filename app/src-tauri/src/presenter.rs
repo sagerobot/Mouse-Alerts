@@ -72,9 +72,10 @@ impl Presenter for TauriPresenter {
                     if matches!(req.kind, RequestKind::Question) { foreground::find_project_vscode_window(&req.project) } else { None };
             }
 
-            // Auto-pause media the moment the box appears (Question/Notification only, per
-            // pause_on_alert/game_mode). Resumed later if the box is ignored (see below); an
-            // engage (OK / answer_question) clears the flag so an answered box stays paused.
+            // Auto-pause media the moment the box appears (Question only, per pause_on_alert/
+            // game_mode; waiting/Notification alerts pause on the OK click instead). Resumed
+            // later if the box is ignored (see below); an engage (OK / answer_question) clears
+            // the flag so an answered box stays paused.
             if server::should_auto_pause(req.kind, pause_on_alert, game_mode)
                 && foreground::pause_active_media(keep_spotify)
             {
