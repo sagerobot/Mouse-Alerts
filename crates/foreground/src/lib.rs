@@ -312,6 +312,68 @@ pub fn toggle_active_media(keep_spotify: bool) {
 #[cfg(not(windows))]
 pub fn toggle_active_media(_keep_spotify: bool) {}
 
+/// Find the unique visible `Code.exe` top-level window whose title matches `project`.
+/// Enumerates all top-level windows, collects `(hwnd, process_name, title)`, and defers the
+/// choice to `unique_match` (Some iff exactly one matches). Best-effort; `None` on any failure.
+#[cfg(windows)]
+pub fn find_project_vscode_window(project: &str) -> Option<isize> {
+    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, MAX_PATH};
+    use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: lparam is a &mut Vec<(isize,String,String)> passed in below.
+        let out = &mut *(lparam.0 as *mut Vec<(isize, String, String)>);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return true.into();
+        }
+        let mut title_buf = [0u16; 512];
+        let n = GetWindowTextW(hwnd, &mut title_buf);
+        if n == 0 {
+            return true.into();
+        }
+        let title = String::from_utf16_lossy(&title_buf[..n as usize]);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let process_name = if pid == 0 {
+            String::new()
+        } else {
+            (|| {
+                let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
+                let mut path_buf = [0u16; MAX_PATH as usize];
+                let len = GetModuleFileNameExW(handle, None, &mut path_buf);
+                let _ = CloseHandle(handle);
+                Some(String::from_utf16_lossy(&path_buf[..len as usize]).rsplit(['\\', '/']).next().unwrap_or("").to_string())
+            })().unwrap_or_default()
+        };
+        out.push((hwnd.0 as isize, process_name, title));
+        true.into()
+    }
+
+    let mut candidates: Vec<(isize, String, String)> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut candidates as *mut _ as isize));
+    }
+    unique_match(&candidates, project)
+}
+
+#[cfg(not(windows))]
+pub fn find_project_vscode_window(_project: &str) -> Option<isize> { None }
+
+/// Bring `hwnd` to the foreground (used to return focus after answering). Best-effort.
+#[cfg(windows)]
+pub fn focus_window(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe { let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void)); }
+}
+
+#[cfg(not(windows))]
+pub fn focus_window(_hwnd: isize) {}
+
 /// Bring `hwnd` to the foreground and send it Esc, to drop a fullscreen video back to windowed.
 /// `SetForegroundWindow` is allowed here because the caller fires this right after the user
 /// clicked our box, so our process holds the last-input privilege Windows requires.

@@ -38,9 +38,10 @@ pub struct AppState {
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
     pub engage_hwnd: Mutex<Option<isize>>,
-    /// Whether `engage_hwnd` (for the current alert) is a VS Code window — gates
-    /// `answer_question` to click-to-answer targets only.
-    pub engage_is_code: AtomicBool,
+    /// The project's VS Code window found (via enumeration) for the current qualifying alert —
+    /// the target for `answer_question`'s click-to-answer keystroke. `None` when no unique
+    /// match was found (or the kind doesn't qualify), in which case answering is a no-op.
+    pub answer_target: std::sync::Mutex<Option<isize>>,
     /// Set/cleared around the pause/exit-fullscreen and answer-question engage actions;
     /// used by later tasks (8-9) to distinguish an auto-triggered action from a user one.
     pub auto_paused: AtomicBool,

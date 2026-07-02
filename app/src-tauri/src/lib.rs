@@ -300,7 +300,7 @@ pub fn run() {
                 paused: std::sync::atomic::AtomicBool::new(false),
                 sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
                 engage_hwnd: std::sync::Mutex::new(None),
-                engage_is_code: std::sync::atomic::AtomicBool::new(false),
+                answer_target: std::sync::Mutex::new(None),
                 auto_paused: std::sync::atomic::AtomicBool::new(false),
                 last_message: std::sync::Mutex::new(String::new()),
                 reply_hwnd: std::sync::Mutex::new(None),

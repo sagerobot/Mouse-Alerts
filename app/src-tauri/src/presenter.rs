@@ -66,12 +66,10 @@ impl Presenter for TauriPresenter {
             {
                 let st = app.state::<crate::settings_window::AppState>();
                 let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
-                let fg = foreground::current_foreground();
                 *st.engage_hwnd.lock().unwrap() =
                     if qualifying { foreground::foreground_window_handle() } else { None };
-                st.engage_is_code.store(
-                    qualifying && foreground::is_vscode_foreground(fg.as_ref()),
-                    std::sync::atomic::Ordering::Relaxed);
+                *st.answer_target.lock().unwrap() =
+                    if qualifying { foreground::find_project_vscode_window(&req.project) } else { None };
             }
 
             // Auto-pause media the moment the box appears (Question/Notification only, per
@@ -106,7 +104,7 @@ impl Presenter for TauriPresenter {
                 && req.questions.len() == 1
                 && !req.questions.first().map(|q| q.multi_select).unwrap_or(false)
                 && app.state::<crate::settings_window::AppState>()
-                    .engage_is_code.load(std::sync::atomic::Ordering::Relaxed);
+                    .answer_target.lock().unwrap().is_some();
             let payload = json!({
                 "kind":         kind,
                 "project":      req.project,
@@ -155,9 +153,13 @@ impl Presenter for TauriPresenter {
                 }
             });
 
-            // The captured handle is only valid while this box is up; clear it on hide so a
-            // stale handle can never be consumed by a later engage.
-            *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap() = None;
+            // The captured handle/target are only valid while this box is up; clear them on hide
+            // so a stale handle can never be consumed by a later engage.
+            {
+                let st = app.state::<crate::settings_window::AppState>();
+                *st.engage_hwnd.lock().unwrap() = None;
+                *st.answer_target.lock().unwrap() = None;
+            }
 
             // Undo the auto-pause if the box was ignored: any engage (OK / answer_question)
             // clears `auto_paused`, so if it's still set here the user never engaged.
@@ -310,22 +312,20 @@ pub fn toggle_media(app: AppHandle) {
 }
 
 /// Answer a single-select question by selecting option `index` (1-based) in the live terminal
-/// picker: focus the captured VS Code window and type the digit. Gated to VS Code targets; a
-/// no-op otherwise (the frontend then defers to the terminal as usual). Best-effort: any failure
-/// just leaves the picker untouched. Clears `auto_paused` — the user engaged.
+/// picker: focus the project's VS Code window (found by enumeration in `present()`) and type the
+/// digit. A no-op when no unique match was found (the frontend then defers to the terminal as
+/// usual). Best-effort: any failure just leaves the picker untouched. Clears `auto_paused` — the
+/// user engaged. NOTE: no return-focus hop yet — the user lands on VS Code (added next task).
 #[tauri::command]
 pub fn answer_question(app: AppHandle, index: usize) {
     let st = app.state::<crate::settings_window::AppState>();
-    st.auto_paused.store(false, std::sync::atomic::Ordering::Relaxed); // field defined in Step 1
-    if !st.engage_is_code.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
-    let hwnd = { let x = *st.engage_hwnd.lock().unwrap(); x };
-    let Some(h) = hwnd else { return };
+    st.auto_paused.store(false, std::sync::atomic::Ordering::Relaxed); // engaged
+    let target = { *st.answer_target.lock().unwrap() };
+    let Some(target) = target else { return }; // no unique VS Code window → no-op (frontend defers)
     let Some(keys) = foreground::single_select_input(index) else { return };
     // SINGLE_SELECT_COMMIT_WITH_ENTER from the Task 1 spike (default false = bare digit commits).
     const COMMIT_WITH_ENTER: bool = false;
-    foreground::type_text(h, &keys, COMMIT_WITH_ENTER);
+    foreground::type_text(target, &keys, COMMIT_WITH_ENTER);
 }
 
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
