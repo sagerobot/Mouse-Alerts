@@ -24,6 +24,7 @@ root.innerHTML =
   `<button class="view-sbs" type="button">Side by side</button>` +
   `<select class="sbs-scenario"></select>` +
   `<button class="bench-open-file" type="button">Open results file</button>` +
+  `<button class="bench-judge-now" type="button">Judge results</button>` +
   `<span class="bench-caption"></span></div>` +
   `<div data-results-mount></div>` +
   `</section>` +
@@ -76,6 +77,13 @@ listen<BenchResult>("ma://benchmark", (e) => {
   if (status === "cancelled") {
     running = false;
     syncRunButton();
+    return;
+  }
+  if (status === "judge_done") {
+    const p = e.payload as unknown as { judged: number; failed: number; error: string | null };
+    caption.textContent = p.failed
+      ? `judged ${p.judged}, ${p.failed} failed: ${p.error}`
+      : `judged ${p.judged} models`;
     return;
   }
   results.set(e.payload.model, e.payload);
@@ -200,6 +208,10 @@ updateViewButtons();
 scenarioPick.addEventListener("change", renderResults);
 root.querySelector<HTMLButtonElement>(".bench-open-file")!.addEventListener("click", () => {
   invoke("open_benchmark_file").catch(() => {});
+});
+root.querySelector<HTMLButtonElement>(".bench-judge-now")!.addEventListener("click", () => {
+  caption.textContent = "judging…";
+  invoke("judge_results").catch(() => {});
 });
 
 // ---- hydrate last run from disk ----

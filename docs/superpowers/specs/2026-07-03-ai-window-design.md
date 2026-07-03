@@ -129,3 +129,23 @@ the benchmark controls (model picks scroll under a sticky head/run via `.bench-p
 change needed), and a results pane with a small tabbed view toggle and a themed comparison
 table/side-by-side view. Pure builders (`ai-settings.ts`, `bench-table.ts`, `benchmark-ui.ts`)
 were untouched — only their container markup and CSS changed.
+
+## Post-review additions (2026-07-03, approved)
+
+- **Benchmark timeouts:** `suggest::chat`'s hard-coded 15s reqwest timeout blew up on cold LM
+  Studio JIT model loads; `chat_with_timeout` takes a caller timeout (`chat` keeps 15s for the
+  live path), and `benchmark.rs` uses a 360s cold / 120s warm budget; `judge` uses a 60s budget.
+- **Error causes:** reqwest's `Display` hides the cause; a new `err_chain` walks
+  `Error::source()` so failures read "...: operation timed out" / "...: connection refused"
+  instead of a bare URL.
+- **Stop button:** `AppState.bench_abort` holds the in-flight run/judge's `AbortHandle`; a new
+  `stop_benchmark` command cancels it and emits a `cancelled` control event. The Run button is
+  now a Run/Stop toggle.
+- **Open results file:** `open_benchmark_file` command + a small button opens `benchmark.json`
+  in the OS default viewer, mirroring `open_config`.
+- **Judge UX:** the judge `<details>` section gained placeholders, an explanatory help line, and
+  a "Use Gemini" preset button that fills the endpoint/model (without clobbering existing values).
+- **Post-hoc judging:** a new `judge_results` command re-scores every already-`done` result
+  against the current judge endpoint without re-running generation, sharing the `bench_abort`
+  slot with the run command (so Stop also cancels a judge pass); a "Judge results" button
+  triggers it and a `judge_done` control event reports the summary in the caption.

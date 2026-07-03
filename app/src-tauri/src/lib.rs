@@ -259,6 +259,7 @@ pub fn run() {
             benchmark::stop_benchmark,
             benchmark::get_benchmark_results,
             benchmark::open_benchmark_file,
+            benchmark::judge_results,
         ])
         .setup(move |app| {
             // Register the daemon to launch at login.

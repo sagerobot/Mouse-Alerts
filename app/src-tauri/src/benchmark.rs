@@ -77,6 +77,13 @@ pub fn open_benchmark_file() {
     }
 }
 
+/// Patch a "done" result payload's score/verdict in place from a fresh judge verdict —
+/// everything else (model, timings, suggestions) is left untouched. Pure, unit-tested.
+fn apply_judge(result: &mut Value, avg: f64, verdict: &str) {
+    result["score"] = json!(avg);
+    result["verdict"] = json!(verdict);
+}
+
 /// Pure payload builder for a finished model (unit-tested).
 fn benchmark_payload_done(
     model: &str,
@@ -211,6 +218,84 @@ async fn run_benchmark_inner(app: AppHandle, models: Vec<String>, use_judge: boo
     *app.state::<AppState>().bench_abort.lock().unwrap() = None;
 }
 
+/// Pull a stored result's per-scenario suggestions back into the shape `suggest::judge` wants.
+fn suggestions_from_result(result: &Value) -> Vec<(String, Vec<String>)> {
+    result["suggestions"].as_array().map(|arr| {
+        arr.iter().map(|s| {
+            let scenario = s["scenario"].as_str().unwrap_or_default().to_string();
+            let replies = s["replies"].as_array()
+                .map(|r| r.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            (scenario, replies)
+        }).collect()
+    }).unwrap_or_default()
+}
+
+/// Re-score every already-"done" result in benchmark.json against the current judge endpoint,
+/// without re-running the (slow) suggestion generation. Shares `bench_abort` with the run
+/// command — starting a judge pass aborts any in-flight run and vice versa.
+#[tauri::command]
+pub async fn judge_results(app: AppHandle) {
+    let task = tokio::spawn(judge_results_inner(app.clone()));
+    let state = app.state::<AppState>();
+    let mut slot = state.bench_abort.lock().unwrap();
+    if let Some(old) = slot.take() { old.abort(); }
+    *slot = Some(task.abort_handle());
+}
+
+async fn judge_results_inner(app: AppHandle) {
+    let judge_ep = {
+        let st = app.state::<AppState>();
+        let cfg = st.config.lock().unwrap();
+        judge_endpoint_from(&cfg.quick_reply.judge)
+    };
+    if judge_ep.base_url.is_empty() {
+        emit(&app, json!({
+            "model": "", "status": "judge_done",
+            "judged": 0, "failed": 0, "error": "no judge endpoint configured",
+        }));
+        return;
+    }
+    let Some(path) = bench_file_path() else {
+        emit(&app, json!({
+            "model": "", "status": "judge_done",
+            "judged": 0, "failed": 0, "error": "could not resolve benchmark.json path",
+        }));
+        return;
+    };
+
+    let file = read_results_file(&path);
+    let stored: Vec<Value> = file["results"].as_array().cloned().unwrap_or_default();
+
+    let mut judged = 0u32;
+    let mut failed = 0u32;
+    let mut first_error: Option<String> = None;
+
+    for mut result in stored {
+        if result["status"] != "done" { continue; }
+        let suggestions = suggestions_from_result(&result);
+        if suggestions.is_empty() { continue; }
+        match suggest::judge(&judge_ep, &suggestions).await {
+            Ok(v) => {
+                apply_judge(&mut result, v.avg, &v.verdict);
+                upsert_result(&path, &result);
+                emit(&app, result); // status stays "done" — flows through the normal results.set path
+                judged += 1;
+            }
+            Err(e) => {
+                failed += 1;
+                if first_error.is_none() { first_error = Some(e); }
+            }
+        }
+    }
+
+    emit(&app, json!({
+        "model": "", "status": "judge_done",
+        "judged": judged, "failed": failed, "error": first_error,
+    }));
+    *app.state::<AppState>().bench_abort.lock().unwrap() = None;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +361,28 @@ mod tests {
         assert_eq!(v["savedAt"], "2026-07-03T11:00:00Z");
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn apply_judge_overwrites_score_and_verdict_only() {
+        let mut v = json!({
+            "model": "m1", "status": "done", "coldMs": 9000, "warmMs": 1800,
+            "score": null, "verdict": null,
+            "suggestions": [{ "scenario": "s1", "replies": ["a"] }],
+        });
+        apply_judge(&mut v, 7.5, "solid");
+        assert_eq!(v["score"], 7.5);
+        assert_eq!(v["verdict"], "solid");
+        // Everything else untouched.
+        assert_eq!(v["model"], "m1");
+        assert_eq!(v["coldMs"], 9000);
+        assert_eq!(v["warmMs"], 1800);
+        assert_eq!(v["suggestions"][0]["scenario"], "s1");
+
+        // Re-patching (re-judging) overwrites the previous score/verdict, not appends.
+        apply_judge(&mut v, 3.0, "meh");
+        assert_eq!(v["score"], 3.0);
+        assert_eq!(v["verdict"], "meh");
     }
 
     #[test]
