@@ -61,6 +61,22 @@ pub fn get_benchmark_results() -> Value {
     }
 }
 
+/// Open benchmark.json in the user's default JSON/text viewer (mirrors settings_window's
+/// open_config). Creates the file with the empty shape first if it doesn't exist yet, so there's
+/// always something to open.
+#[tauri::command]
+pub fn open_benchmark_file() {
+    if let Some(path) = bench_file_path() {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if !path.exists() {
+            let _ = std::fs::write(&path, json!({ "savedAt": null, "results": [] }).to_string());
+        }
+        let _ = open::that(path);
+    }
+}
+
 /// Pure payload builder for a finished model (unit-tested).
 fn benchmark_payload_done(
     model: &str,

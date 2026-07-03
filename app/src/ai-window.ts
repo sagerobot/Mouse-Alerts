@@ -22,7 +22,9 @@ root.innerHTML =
   `<section class="aiw-results">` +
   `<div class="bench-view-toggle"><button class="view-table" type="button">Table</button>` +
   `<button class="view-sbs" type="button">Side by side</button>` +
-  `<select class="sbs-scenario"></select><span class="bench-caption"></span></div>` +
+  `<select class="sbs-scenario"></select>` +
+  `<button class="bench-open-file" type="button">Open results file</button>` +
+  `<span class="bench-caption"></span></div>` +
   `<div data-results-mount></div>` +
   `</section>` +
   `</div>`;
@@ -189,6 +191,9 @@ viewTableBtn.addEventListener("click", () => { view = "table"; updateViewButtons
 viewSbsBtn.addEventListener("click", () => { view = "sbs"; updateViewButtons(); renderResults(); });
 updateViewButtons();
 scenarioPick.addEventListener("change", renderResults);
+root.querySelector<HTMLButtonElement>(".bench-open-file")!.addEventListener("click", () => {
+  invoke("open_benchmark_file").catch(() => {});
+});
 
 // ---- hydrate last run from disk ----
 invoke<{ savedAt: string | null; results: BenchResult[] }>("get_benchmark_results").then((v) => {
