@@ -64,11 +64,33 @@ pub fn spawn_suggestion_generation(
     let project2 = project.clone();
     let task = tauri::async_runtime::handle().inner().spawn(async move {
         match suggest::generate(&ep, &exchanges, &rule_replies).await {
-            Ok(gen) => { crate::palette::ai_ready(&app2, &project2, turn, gen.replies, gen.summary); }
+            Ok(gen) => {
+                let summary = gen.summary.clone();
+                // ai_ready stores the result (false = superseded by a newer turn) — only a
+                // stored summary may reach the box, same staleness rule as the palette.
+                if crate::palette::ai_ready(&app2, &project2, turn, gen.replies, gen.summary) {
+                    if let Some(s) = summary {
+                        alert_summary_ready(&app2, &project2, turn, s);
+                    }
+                }
+            }
             Err(e) => eprintln!("mouse-alerts: AI suggestions failed: {e}"),
         }
     });
     st.turns.lock().unwrap().set_abort(&project, turn, task.abort_handle());
+}
+
+/// A generation with a summary finished and was stored: push it at the box window. Emitted
+/// unconditionally — the frontend applies it only when the visible box is a Notification for
+/// this exact project+turn (`summaryEventMatches`), so a stale or mistargeted event no-ops.
+fn alert_summary_ready(app: &AppHandle, project: &str, turn: u64, summary: String) {
+    let payload = serde_json::json!({ "project": project, "turn": turn, "summary": summary });
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app2.get_webview_window("box") {
+            let _ = win.emit("ma://alert-summary", payload);
+        }
+    });
 }
 
 impl Presenter for TauriPresenter {
@@ -95,12 +117,12 @@ impl Presenter for TauriPresenter {
         Box::pin(async move {
             // Read live settings up front (clone out, drop the lock before any await), and record
             // this project as an active Claude Code session (for the panel's instance count).
-            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume, answer_from_box, pause_on_alert, game_mode, keep_spotify) = {
+            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume, answer_from_box, pause_on_alert, game_mode, keep_spotify, ai_enabled) = {
                 let st = app.state::<crate::settings_window::AppState>();
                 crate::settings_window::record_session(&st, &req.project_dir);
                 let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
                 let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume, cfg.answer_from_box, cfg.pause_on_alert, cfg.game_mode, cfg.keep_spotify_playing)
+                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume, cfg.answer_from_box, cfg.pause_on_alert, cfg.game_mode, cfg.keep_spotify_playing, cfg.quick_reply.ai.enabled)
             };
             if crate::settings_window::should_defer(paused) {
                 return Decision::Ask; // global mute: defer without showing
@@ -154,6 +176,18 @@ impl Presenter for TauriPresenter {
             };
             let cat = category(&req.tool, &req.detail).as_str();
             let peacock = crate::peacock::resolve(&req.project_dir);
+
+            // Freshest turn state for the summary slot — read AFTER the semaphore so a box
+            // that queued behind another alert shows the summary that landed meanwhile.
+            let (turn, cached_summary, has_context) = {
+                let st = app.state::<crate::settings_window::AppState>();
+                let turns = st.turns.lock().unwrap();
+                turns.get(&req.project)
+                    .map(|e| (e.turn, e.ai_summary.clone(), !e.recent_messages.is_empty()))
+                    .unwrap_or((0, None, false))
+            };
+            let summary_expected = server::summary_expected(req.kind, ai_enabled, game_mode, has_context);
+
             let answerable = answer_from_box
                 && matches!(req.kind, RequestKind::Question)
                 && req.questions.len() == 1
@@ -179,6 +213,9 @@ impl Presenter for TauriPresenter {
                 "soundChime":    sound_chime,
                 "soundVolume":   sound_volume,
                 "answerable":    answerable,
+                "summaryPending": summary_expected && cached_summary.is_none(),
+                "aiSummary":      if summary_expected { cached_summary } else { None },
+                "turn":           turn,
             });
 
             // Emit the payload to the hidden box window; the frontend will resize the window

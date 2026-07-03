@@ -27,6 +27,14 @@ pub fn should_auto_pause(kind: RequestKind, pause_on_alert: bool, game_mode: boo
     pause_on_alert && !game_mode && matches!(kind, RequestKind::Question)
 }
 
+/// Whether a Notification box should reserve the AI-summary slot: AI suggestions enabled,
+/// `game_mode` (master switch) off, and the turn actually has conversation context — without
+/// context no generation was ever spawned, so a slot would shimmer forever. Never for
+/// Approval/Question. Pure → unit-tested; the payload plumbing is presenter glue.
+pub fn summary_expected(kind: RequestKind, ai_enabled: bool, game_mode: bool, has_context: bool) -> bool {
+    ai_enabled && !game_mode && has_context && matches!(kind, RequestKind::Notification)
+}
+
 pub async fn handle_request(
     req: Request,
     cfg: &Config,
@@ -227,6 +235,17 @@ mod tests {
         assert!(!should_auto_pause(Approval, true, false));      // approvals never auto-pause
         assert!(!should_auto_pause(Question, false, false));     // pause disabled
         assert!(!should_auto_pause(Question, true, true));       // game mode master-suppresses
+    }
+
+    #[test]
+    fn summary_expected_only_for_notifications_with_ai_on_and_context() {
+        use RequestKind::*;
+        assert!(summary_expected(Notification, true, false, true));
+        assert!(!summary_expected(Notification, false, false, true)); // AI off
+        assert!(!summary_expected(Notification, true, true, true));   // game mode suppresses
+        assert!(!summary_expected(Notification, true, false, false)); // no context -> no generation ran
+        assert!(!summary_expected(Approval, true, false, true));
+        assert!(!summary_expected(Question, true, false, true));
     }
 
     #[tokio::test]
