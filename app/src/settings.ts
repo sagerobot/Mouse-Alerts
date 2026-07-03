@@ -156,6 +156,11 @@ listen("ma://focus-updates", () => {
   setTimeout(() => drawer?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
 });
 
+// Tray-originated setting change (currently just Game mode) — re-read and reflect.
+listen("ma://settings-changed", () => {
+  invoke<Settings>("get_settings").then(reflect).catch(() => {});
+});
+
 // ---- Claude Code hook setup (General drawer) ----
 const hookMount = panel.querySelector<HTMLElement>("[data-hook-mount]")!;
 function renderHook(status: HookStatus, justChanged = false) {

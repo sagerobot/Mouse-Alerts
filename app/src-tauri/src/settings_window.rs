@@ -228,7 +228,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
 }
 
 /// Persist the current config to %APPDATA%\mouse-alerts\config.toml (best-effort).
-fn persist(cfg: &classify::Config) {
+pub(crate) fn persist(cfg: &classify::Config) {
     if let Some(dir) = dirs::config_dir() {
         let dir = dir.join("mouse-alerts");
         let _ = std::fs::create_dir_all(&dir);
@@ -381,6 +381,11 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "theme": theme, "textScale": text_scale, "reduceMotion": reduce_motion,
             "themeFaithful": theme_faithful,
         }));
+    }
+    // A panel game-mode flip must be mirrored by the tray menu's checkmark.
+    if key == "game_mode" {
+        let update = state.update.lock().unwrap().clone();
+        crate::refresh_tray(&app, update.as_ref());
     }
 }
 

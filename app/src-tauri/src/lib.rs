@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
@@ -146,17 +146,22 @@ fn build_tray_menu(
     app: &tauri::AppHandle,
     update: Option<&updater::UpdateInfo>,
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    let items: Vec<MenuItem<tauri::Wry>> = updater::tray_labels(update)
-        .into_iter()
-        .map(|(id, label)| MenuItem::with_id(app, id, label, true, None::<&str>))
-        .collect::<tauri::Result<_>>()?;
-    let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
-        items.iter().map(|i| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect();
+    // Checked state read at build time; every game_mode change rebuilds the menu.
+    let game_mode = app.state::<AppState>().config.lock().unwrap().game_mode;
+    let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
+    for (id, label) in updater::tray_labels(update) {
+        if id == "game_mode" {
+            items.push(Box::new(CheckMenuItem::with_id(app, id, label, true, game_mode, None::<&str>)?));
+        } else {
+            items.push(Box::new(MenuItem::with_id(app, id, label, true, None::<&str>)?));
+        }
+    }
+    let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = items.iter().map(|i| i.as_ref()).collect();
     Menu::with_items(app, &refs)
 }
 
-/// Rebuild the tray menu to reflect the current update state (no-op if the tray isn't stored yet).
-#[cfg_attr(not(feature = "updater"), allow(dead_code))]
+/// Rebuild the tray menu to reflect the current update and game-mode state (no-op if the
+/// tray isn't stored yet).
 pub(crate) fn refresh_tray(app: &tauri::AppHandle, update: Option<&updater::UpdateInfo>) {
     if let Ok(menu) = build_tray_menu(app, update) {
         let state = app.state::<AppState>();
@@ -287,6 +292,19 @@ pub fn run() {
                     "update" => {
                         settings_window::show_settings(app);
                         let _ = app.emit("ma://focus-updates", ());
+                    }
+                    "game_mode" => {
+                        let on = {
+                            let state = app.state::<AppState>();
+                            let mut cfg = state.config.lock().unwrap();
+                            cfg.game_mode = !cfg.game_mode;
+                            settings_window::persist(&cfg);
+                            cfg.game_mode
+                        };
+                        let update = app.state::<AppState>().update.lock().unwrap().clone();
+                        refresh_tray(app, update.as_ref());
+                        // Panel webview persists across shows — tell it to re-read settings.
+                        let _ = app.emit("ma://settings-changed", on);
                     }
                     "quit" => app.exit(0),
                     _ => {}
