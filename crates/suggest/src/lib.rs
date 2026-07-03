@@ -5,5 +5,5 @@ mod client;
 mod parse;
 mod prompt;
 pub use client::*;
-pub use parse::{parse_suggestions, parse_judge};
+pub use parse::{parse_suggestions, parse_generation, parse_judge, Generation};
 pub use prompt::*;

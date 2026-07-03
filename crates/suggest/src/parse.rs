@@ -4,6 +4,39 @@ use crate::prompt::JudgeVerdict;
 
 const MAX_REPLIES: usize = 4;
 const MAX_REPLY_CHARS: usize = 80;
+const MAX_SUMMARY_CHARS: usize = 100;
+
+/// One generation-call result: an optional one-line summary of Claude's last message
+/// (shown in the Notification alert box) plus the reply suggestions (the palette).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Generation {
+    pub summary: Option<String>,
+    pub replies: Vec<String>,
+}
+
+/// Flatten to one terminal-safe line: control chars (incl. \r \n \t) become spaces before
+/// collapsing/truncation, so a model-emitted newline can't be typed as an Enter keypress by
+/// `foreground::type_text` and submit an extra message. None if nothing printable remains.
+fn clean_line(s: &str, max: usize) -> Option<String> {
+    let flattened: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let s: String = flattened.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.is_empty() { return None; }
+    Some(s.chars().take(max).collect())
+}
+
+/// Reply hygiene over a parsed JSON array: strings only, cleaned, deduped
+/// case-insensitively, capped at MAX_REPLIES.
+fn clean_replies(values: &[serde_json::Value]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in values {
+        let Some(s) = v.as_str() else { continue };
+        let Some(s) = clean_line(s.trim(), MAX_REPLY_CHARS) else { continue };
+        if out.iter().any(|e| e.eq_ignore_ascii_case(&s)) { continue; }
+        out.push(s);
+        if out.len() == MAX_REPLIES { break; }
+    }
+    out
+}
 
 /// Extract up to 4 clean reply strings from raw model output: strip `<think>` blocks, find the
 /// first parseable JSON array anywhere in the text (fences/prose are skipped naturally), then
@@ -11,23 +44,25 @@ const MAX_REPLY_CHARS: usize = 80;
 pub fn parse_suggestions(raw: &str) -> Vec<String> {
     let cleaned = strip_think(raw);
     let Some(values) = first_json_array(&cleaned) else { return Vec::new() };
-    let mut out: Vec<String> = Vec::new();
-    for v in values {
-        let Some(s) = v.as_str() else { continue };
-        let s = s.trim();
-        if s.is_empty() { continue; }
-        // Flatten to a single terminal-safe line: control chars (incl. \r \n \t) become spaces
-        // before collapsing/truncation, so a model-emitted newline can't be typed as an Enter
-        // keypress by `foreground::type_text` and submit an extra message.
-        let flattened: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-        let s: String = flattened.split_whitespace().collect::<Vec<_>>().join(" ");
-        if s.is_empty() { continue; }
-        let s: String = s.chars().take(MAX_REPLY_CHARS).collect();
-        if out.iter().any(|e| e.eq_ignore_ascii_case(&s)) { continue; }
-        out.push(s);
-        if out.len() == MAX_REPLIES { break; }
+    clean_replies(&values)
+}
+
+/// Parse a generation-call response under the OBJECT contract
+/// `{"summary": "...", "replies": [...]}`, falling back to the legacy bare-array scan
+/// (replies only, no summary) when the model ignored the object shape. Both branches are
+/// `strip_think`-cleaned; the summary gets the same one-line hygiene as replies, capped
+/// at 100 chars.
+pub fn parse_generation(raw: &str) -> Generation {
+    let cleaned = strip_think(raw);
+    if let Some(obj) = first_json_object(&cleaned) {
+        if let Some(arr) = obj["replies"].as_array() {
+            return Generation {
+                summary: obj["summary"].as_str().and_then(|s| clean_line(s.trim(), MAX_SUMMARY_CHARS)),
+                replies: clean_replies(arr),
+            };
+        }
     }
-    out
+    Generation { summary: None, replies: parse_suggestions(raw) }
 }
 
 /// Remove `<think>…</think>` blocks (reasoning models). An unclosed `<think>` drops the tail.
@@ -187,5 +222,74 @@ mod tests {
         assert_eq!(parse_suggestions("[\"a\\r\\n\\tb   c\"]"), vec!["a b c"]);
         // A reply that is ONLY control chars/whitespace is dropped entirely.
         assert!(parse_suggestions("[\"\\n\\t\"]").is_empty());
+    }
+
+    #[test]
+    fn parse_generation_reads_object_with_summary_and_replies() {
+        let raw = r#"{"summary": "Refactor done - asking whether to commit", "replies": ["commit it", "show me the diff"]}"#;
+        let g = parse_generation(raw);
+        assert_eq!(g.summary.as_deref(), Some("Refactor done - asking whether to commit"));
+        assert_eq!(g.replies, vec!["commit it", "show me the diff"]);
+    }
+
+    #[test]
+    fn parse_generation_tolerates_fences_prose_and_think_blocks() {
+        let raw = "<think>{\"summary\": \"wrong\", \"replies\": []}</think>Here:\n```json\n{\"summary\": \"Tests pass\", \"replies\": [\"commit it\"]}\n```";
+        let g = parse_generation(raw);
+        assert_eq!(g.summary.as_deref(), Some("Tests pass"));
+        assert_eq!(g.replies, vec!["commit it"]);
+    }
+
+    #[test]
+    fn parse_generation_falls_back_to_bare_array_with_no_summary() {
+        // A weak model that ignores the object contract and answers the OLD way still works.
+        let g = parse_generation(r#"["yes", "no"]"#);
+        assert_eq!(g.summary, None);
+        assert_eq!(g.replies, vec!["yes", "no"]);
+    }
+
+    #[test]
+    fn parse_generation_object_without_replies_key_falls_back_to_array_scan() {
+        // An object lacking "replies" is not the contract shape; the array scan may still
+        // salvage replies elsewhere in the text.
+        let g = parse_generation(r#"{"summary": "x"} ["ok"]"#);
+        assert_eq!(g.summary, None);
+        assert_eq!(g.replies, vec!["ok"]);
+    }
+
+    #[test]
+    fn parse_generation_flattens_and_caps_the_summary_at_100_chars() {
+        let long = "s".repeat(300);
+        let raw = format!(r#"{{"summary": "a\nb\t {long}", "replies": ["ok"]}}"#);
+        let g = parse_generation(&raw);
+        let s = g.summary.unwrap();
+        assert!(s.starts_with("a b s"));
+        assert!(!s.contains('\n'));
+        assert_eq!(s.chars().count(), 100);
+    }
+
+    #[test]
+    fn parse_generation_blank_or_missing_summary_is_none() {
+        assert_eq!(parse_generation(r#"{"summary": "  \n ", "replies": ["ok"]}"#).summary, None);
+        assert_eq!(parse_generation(r#"{"replies": ["ok"]}"#).summary, None);
+        // Non-string summary is ignored, replies still parse.
+        let g = parse_generation(r#"{"summary": 42, "replies": ["ok"]}"#);
+        assert_eq!(g.summary, None);
+        assert_eq!(g.replies, vec!["ok"]);
+    }
+
+    #[test]
+    fn parse_generation_object_replies_get_reply_hygiene() {
+        // Same rules as parse_suggestions: dedup, 80-char cap, max 4, skip empties/non-strings.
+        let raw = r#"{"summary": "s", "replies": ["Yes", "yes", 1, "", "a", "b", "c", "d"]}"#;
+        let g = parse_generation(raw);
+        assert_eq!(g.replies, vec!["Yes", "a", "b", "c"]);
+    }
+
+    #[test]
+    fn parse_generation_garbage_yields_empty() {
+        let g = parse_generation("Sorry, I can't help with that.");
+        assert_eq!(g.summary, None);
+        assert!(g.replies.is_empty());
     }
 }
