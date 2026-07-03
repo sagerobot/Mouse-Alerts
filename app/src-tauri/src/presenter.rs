@@ -64,7 +64,7 @@ pub fn spawn_suggestion_generation(
     let project2 = project.clone();
     let task = tauri::async_runtime::handle().inner().spawn(async move {
         match suggest::generate(&ep, &exchanges, &rule_replies).await {
-            Ok(gen) => crate::palette::ai_ready(&app2, &project2, turn, gen.replies),
+            Ok(gen) => { crate::palette::ai_ready(&app2, &project2, turn, gen.replies, gen.summary); }
             Err(e) => eprintln!("mouse-alerts: AI suggestions failed: {e}"),
         }
     });

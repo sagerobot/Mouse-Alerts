@@ -15,6 +15,9 @@ pub struct TurnEntry {
     pub turn: u64,
     /// None = not generated (yet / failed / disabled). Some = ready to show.
     pub ai_replies: Option<Vec<String>>,
+    /// One-line AI summary of this turn's last message, for the Notification box.
+    /// None = not generated (yet / failed / disabled / model omitted it).
+    pub ai_summary: Option<String>,
     /// In-flight generation for this turn, aborted when a new turn supersedes it.
     pub abort: Option<AbortHandle>,
 }
@@ -37,9 +40,10 @@ impl TurnStore {
             e.recent_messages = recent;
             e.turn = turn;
             e.ai_replies = None;
+            e.ai_summary = None;
         } else {
             self.entries.insert(project.to_string(), TurnEntry {
-                last_message, recent_messages: recent, turn, ai_replies: None, abort: None,
+                last_message, recent_messages: recent, turn, ai_replies: None, ai_summary: None, abort: None,
             });
             if self.entries.len() > MAX_PROJECTS {
                 if let Some(oldest) = self.entries.iter().min_by_key(|(_, e)| e.turn).map(|(k, _)| k.clone()) {
@@ -60,9 +64,14 @@ impl TurnStore {
     }
 
     /// Store generation output; false (dropped) if the turn was superseded meanwhile.
-    pub fn store_ai(&mut self, project: &str, turn: u64, replies: Vec<String>) -> bool {
+    pub fn store_ai(&mut self, project: &str, turn: u64, replies: Vec<String>, summary: Option<String>) -> bool {
         match self.entries.get_mut(project) {
-            Some(e) if e.turn == turn => { e.ai_replies = Some(replies); e.abort = None; true }
+            Some(e) if e.turn == turn => {
+                e.ai_replies = Some(replies);
+                e.ai_summary = summary;
+                e.abort = None;
+                true
+            }
             _ => false,
         }
     }
@@ -120,15 +129,15 @@ mod tests {
     fn store_ai_rejects_stale_turns_and_new_turn_clears_replies() {
         let mut s = TurnStore::default();
         let t1 = s.record_turn("A", "one".into(), rm("1"));
-        assert!(s.store_ai("A", t1, vec!["r1".into()]));
+        assert!(s.store_ai("A", t1, vec!["r1".into()], None));
         assert_eq!(s.get("A").unwrap().ai_replies.as_deref(), Some(&["r1".to_string()][..]));
 
         let t2 = s.record_turn("A", "two".into(), rm("2"));
         assert!(s.get("A").unwrap().ai_replies.is_none()); // cleared by the new turn
-        assert!(!s.store_ai("A", t1, vec!["stale".into()])); // old turn rejected
+        assert!(!s.store_ai("A", t1, vec!["stale".into()], None)); // old turn rejected
         assert!(s.get("A").unwrap().ai_replies.is_none());
-        assert!(s.store_ai("A", t2, vec!["fresh".into()]));
-        assert!(!s.store_ai("unknown", t2, vec!["x".into()]));
+        assert!(s.store_ai("A", t2, vec!["fresh".into()], None));
+        assert!(!s.store_ai("unknown", t2, vec!["x".into()], None));
     }
 
     #[test]
@@ -168,8 +177,23 @@ mod tests {
     fn ai_retry_context_none_when_replies_present() {
         let mut s = TurnStore::default();
         let t = s.record_turn("A", "msg".into(), rm("m"));
-        assert!(s.store_ai("A", t, vec!["r".into()]));
+        assert!(s.store_ai("A", t, vec!["r".into()], None));
         assert!(s.ai_retry_context("A").is_none());
+    }
+
+    #[test]
+    fn store_ai_keeps_the_summary_and_new_turn_clears_it() {
+        let mut s = TurnStore::default();
+        let t1 = s.record_turn("A", "one".into(), rm("1"));
+        assert!(s.store_ai("A", t1, vec!["r".into()], Some("did the thing".into())));
+        assert_eq!(s.get("A").unwrap().ai_summary.as_deref(), Some("did the thing"));
+
+        let t2 = s.record_turn("A", "two".into(), rm("2"));
+        assert!(s.get("A").unwrap().ai_summary.is_none()); // cleared by the new turn
+        assert!(!s.store_ai("A", t1, vec![], Some("stale".into()))); // old turn rejected
+        assert!(s.get("A").unwrap().ai_summary.is_none());
+        assert!(s.store_ai("A", t2, vec![], None)); // summary-less generation stores fine
+        assert!(s.get("A").unwrap().ai_summary.is_none());
     }
 
     #[test]

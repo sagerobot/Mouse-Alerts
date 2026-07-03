@@ -172,17 +172,22 @@ pub fn trigger_palette(app: AppHandle) {
 }
 
 /// A background generation finished. Store it (dropped if the turn was superseded); if the
-/// palette is up and showing this project, push the AI section live.
-pub fn ai_ready(app: &AppHandle, project: &str, turn: u64, replies: Vec<String>) {
+/// palette is up and showing this project, push the AI section live. Returns whether the
+/// result was stored — the caller gates the alert-box summary push on it, so a stale
+/// generation can neither pop into the palette nor into the Notification box.
+pub fn ai_ready(app: &AppHandle, project: &str, turn: u64, replies: Vec<String>, summary: Option<String>) -> bool {
     let st = app.state::<AppState>();
-    if !st.turns.lock().unwrap().store_ai(project, turn, replies.clone()) {
-        return; // stale — a newer turn owns this project now
+    if !st.turns.lock().unwrap().store_ai(project, turn, replies.clone(), summary) {
+        return false; // stale — a newer turn owns this project now
+    }
+    if replies.is_empty() {
+        return true; // summary-only result: stored, but nothing to push at the palette
     }
     if !PALETTE_VISIBLE.load(Ordering::Relaxed) {
-        return;
+        return true;
     }
     if st.palette_project.lock().unwrap().as_deref() != Some(project) {
-        return;
+        return true;
     }
     let payload = json!({ "replies": replies });
     let app2 = app.clone();
@@ -191,6 +196,7 @@ pub fn ai_ready(app: &AppHandle, project: &str, turn: u64, replies: Vec<String>)
             let _ = win.emit("ma://palette-ai", payload);
         }
     });
+    true
 }
 
 /// Frontend re-measured after the AI section popped in: resize KEEPING THE BOTTOM EDGE anchored
