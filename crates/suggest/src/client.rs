@@ -1,0 +1,81 @@
+//! Async OpenAI-compatible HTTP client (works with LM Studio, Ollama, Gemini's compat endpoint).
+//! Best-effort: every failure is an Err(String); callers on the live path log and move on.
+
+use crate::prompt::{build_judge_prompt, build_user_prompt, JudgeVerdict, JUDGE_SYSTEM_PROMPT, SYSTEM_PROMPT};
+use protocol::RecentMessage;
+use std::time::Duration;
+
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// One OpenAI-compatible endpoint. Empty `model` = resolve via /models (first entry).
+#[derive(Debug, Clone)]
+pub struct Endpoint {
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+}
+
+fn client() -> reqwest::Client {
+    reqwest::Client::builder().timeout(TIMEOUT).build().expect("reqwest client")
+}
+
+fn auth(req: reqwest::RequestBuilder, ep: &Endpoint) -> reqwest::RequestBuilder {
+    if ep.api_key.is_empty() { req } else { req.bearer_auth(&ep.api_key) }
+}
+
+fn url(ep: &Endpoint, tail: &str) -> String {
+    format!("{}/{tail}", ep.base_url.trim_end_matches('/'))
+}
+
+/// GET /models -> model ids, in server order.
+pub async fn list_models(ep: &Endpoint) -> Result<Vec<String>, String> {
+    let resp = auth(client().get(url(ep, "models")), ep).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("GET /models: HTTP {}", resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(v["data"].as_array()
+        .map(|a| a.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
+        .unwrap_or_default())
+}
+
+async fn resolve_model(ep: &Endpoint) -> Result<String, String> {
+    if !ep.model.is_empty() { return Ok(ep.model.clone()); }
+    list_models(ep).await?.into_iter().next().ok_or_else(|| "no models available".to_string())
+}
+
+/// One chat-completions call; returns the assistant message content verbatim.
+pub async fn chat(ep: &Endpoint, model: &str, system: &str, user: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user",   "content": user },
+        ],
+        "temperature": 0.4,
+        "max_tokens": 1200,
+    });
+    let resp = auth(client().post(url(ep, "chat/completions")), ep)
+        .json(&body).send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("POST /chat/completions: HTTP {}", resp.status()));
+    }
+    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    v["choices"][0]["message"]["content"].as_str().map(String::from)
+        .ok_or_else(|| "no content in response".to_string())
+}
+
+/// The live-path entry point: context + canned replies in, up to 4 suggestions out.
+pub async fn generate(ep: &Endpoint, exchanges: &[RecentMessage], rule_replies: &[String]) -> Result<Vec<String>, String> {
+    let model = resolve_model(ep).await?;
+    let raw = chat(ep, &model, SYSTEM_PROMPT, &build_user_prompt(exchanges, rule_replies)).await?;
+    let out = crate::parse_suggestions(&raw);
+    if out.is_empty() { Err("no usable suggestions in model output".into()) } else { Ok(out) }
+}
+
+/// Benchmark-only: score one model's scenario outputs with the judge endpoint.
+pub async fn judge(ep: &Endpoint, results: &[(String, Vec<String>)]) -> Result<JudgeVerdict, String> {
+    let model = resolve_model(ep).await?;
+    let raw = chat(ep, &model, JUDGE_SYSTEM_PROMPT, &build_judge_prompt(results)).await?;
+    crate::parse_judge(&raw).ok_or_else(|| "unparseable judge output".into())
+}
