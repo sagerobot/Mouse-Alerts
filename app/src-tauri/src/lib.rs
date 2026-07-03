@@ -186,7 +186,11 @@ pub fn run() {
     // Loaded before the builder chain so `AppState` can be `manage()`d before any webview
     // exists — a webview's IPC can race `setup()` and call in before it gets there, and
     // `state::<AppState>()` panics if the state isn't managed yet (see the `ai` window,
-    // whose `ai-window.ts` module init calls `get_quick_replies` on load).
+    // whose `ai-window.ts` module init calls `get_quick_replies` on load). This is proof
+    // that a *hidden* window's webview can initialize and run page JS well before it's
+    // ever shown — see the box/palette warm-up comment in `setup()` below, which relies on
+    // this same async-init behavior instead of the (incorrect) old assumption that hidden
+    // webviews don't run JS at all.
     let cfg = load_config();
 
     let builder = tauri::Builder::default()
@@ -285,13 +289,18 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            // Warm up the box window's WebView2 at launch. A window created hidden does NOT
-            // initialize its webview or run its page JS (the `ma://show` listener) until it
-            // has been shown at least once. Without this, the FIRST box after launch is lost:
-            // present() emits `ma://show` to a webview that isn't listening yet, so the box
-            // never appears and the hook blocks until its timeout. We show the window far
-            // off-screen to drive initialization; the frontend calls `warm_done` once its
-            // listener is registered, which hides it again.
+            // Warm up the box window's WebView2 at launch. WebView2 initialization is
+            // ASYNCHRONOUS and its timing isn't guaranteed relative to the rest of setup() —
+            // for the box/palette specifically, the risk is that the `ma://show` event
+            // listener registered by the page's JS may not be wired up yet when the first
+            // emit fires (a hidden window's webview CAN start running page JS well before
+            // it's ever shown — see the `ai` window, whose module-level JS raced `setup()`
+            // and `manage()` itself, per the `AppState` comment above). Without this warm-up,
+            // the FIRST box after launch can be lost: present() emits `ma://show` before the
+            // listener exists, so the box never appears and the hook blocks until its
+            // timeout. We show the window far off-screen to force early initialization; the
+            // frontend calls `warm_done` once its listener is registered, which hides it
+            // again.
             if let Some(win) = app.get_webview_window("box") {
                 let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
                 let _ = win.show();
