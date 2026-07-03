@@ -306,9 +306,9 @@ pub fn run() {
                 let _ = win.show();
             }
 
-            // Warm up the palette window's WebView2 (same reason as the box: a never-shown
-            // window won't run its page JS / event listeners). palette.ts calls palette_warm_done
-            // once ready, which hides it again.
+            // Warm up the palette window's WebView2 (same reason as the box: webview init is
+            // asynchronous, so its event listeners may not be registered when the first emit
+            // fires). palette.ts calls palette_warm_done once ready, which hides it again.
             if let Some(win) = app.get_webview_window("palette") {
                 let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
                 let _ = win.show();
