@@ -183,6 +183,12 @@ fn load_config() -> classify::Config {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Loaded before the builder chain so `AppState` can be `manage()`d before any webview
+    // exists — a webview's IPC can race `setup()` and call in before it gets there, and
+    // `state::<AppState>()` panics if the state isn't managed yet (see the `ai` window,
+    // whose `ai-window.ts` module init calls `get_quick_replies` on load).
+    let cfg = load_config();
+
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -194,6 +200,21 @@ pub fn run() {
 
     builder
         .manage(Pending::default())
+        .manage(settings_window::AppState {
+            config: std::sync::Mutex::new(cfg.clone()),
+            paused: std::sync::atomic::AtomicBool::new(false),
+            sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
+            engage_hwnd: std::sync::Mutex::new(None),
+            answer_target: std::sync::Mutex::new(None),
+            auto_paused: std::sync::atomic::AtomicBool::new(false),
+            stay_paused_on_hide: std::sync::atomic::AtomicBool::new(false),
+            turns: std::sync::Mutex::new(turn_cache::TurnStore::default()),
+            palette_project: std::sync::Mutex::new(None),
+            reply_hwnd: std::sync::Mutex::new(None),
+            update: std::sync::Mutex::new(None),
+            update_checked: std::sync::atomic::AtomicBool::new(false),
+            tray: std::sync::Mutex::new(None),
+        })
         .invoke_handler(tauri::generate_handler![
             presenter::submit_decision,
             presenter::box_ready,
@@ -232,7 +253,7 @@ pub fn run() {
             benchmark::run_benchmark,
             benchmark::get_benchmark_results,
         ])
-        .setup(|app| {
+        .setup(move |app| {
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;
             if let Err(e) = app.autolaunch().enable() {
@@ -310,28 +331,15 @@ pub fn run() {
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();
-            let cfg = load_config();
             // Enable/disable autostart to match the persisted setting.
             // (autolaunch already enabled above; if cfg.launch_at_login is false, disable it.)
             if !cfg.launch_at_login {
                 use tauri_plugin_autostart::ManagerExt;
                 let _ = app.autolaunch().disable();
             }
-            app.manage(settings_window::AppState {
-                config: std::sync::Mutex::new(cfg.clone()),
-                paused: std::sync::atomic::AtomicBool::new(false),
-                sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
-                engage_hwnd: std::sync::Mutex::new(None),
-                answer_target: std::sync::Mutex::new(None),
-                auto_paused: std::sync::atomic::AtomicBool::new(false),
-                stay_paused_on_hide: std::sync::atomic::AtomicBool::new(false),
-                turns: std::sync::Mutex::new(turn_cache::TurnStore::default()),
-                palette_project: std::sync::Mutex::new(None),
-                reply_hwnd: std::sync::Mutex::new(None),
-                update: std::sync::Mutex::new(None),
-                update_checked: std::sync::atomic::AtomicBool::new(false),
-                tray: std::sync::Mutex::new(Some(tray)),
-            });
+            // `AppState` is already managed (pre-builder, so webview IPC can never race it);
+            // just stash the tray icon now that it exists.
+            *app.state::<AppState>().tray.lock().unwrap() = Some(tray);
 
             #[cfg(feature = "updater")]
             {
