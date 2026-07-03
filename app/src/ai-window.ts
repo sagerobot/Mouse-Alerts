@@ -88,7 +88,7 @@ async function mountStrip() {
     }).catch(() => {});
   };
   strip.addEventListener("change", save); // in place — never re-mounts (mid-edit safety)
-  strip.querySelector(".ai-refresh")?.addEventListener("click", () => { mountStrip(); mountControls(); });
+  strip.querySelector(".ai-refresh")?.addEventListener("click", () => { mountStrip(); });
   strip.querySelector(".ai-test")?.addEventListener("click", async () => {
     const status = strip.querySelector<HTMLElement>(".ai-status")!;
     status.removeAttribute("data-err");
