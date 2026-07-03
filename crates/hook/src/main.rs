@@ -161,6 +161,60 @@ fn extract_last_assistant_message(jsonl: &str) -> Option<String> {
     last
 }
 
+/// Keep the LAST `max` chars of `s` (newest-biased truncation for long messages).
+fn tail_chars(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max { s.to_string() } else { s.chars().skip(n - max).collect() }
+}
+
+/// Collect the last up-to-4 user/assistant text messages (≈ two exchanges) from a Claude Code
+/// transcript (JSONL), oldest first, each truncated to 2,000 chars keeping the newest end.
+/// User `content` can be a plain string or an array of blocks; non-text blocks are skipped.
+fn extract_recent_messages(jsonl: &str) -> Vec<protocol::RecentMessage> {
+    const MAX_MSGS: usize = 4;
+    const MAX_CHARS: usize = 2000;
+    let mut msgs: Vec<protocol::RecentMessage> = Vec::new();
+    for line in jsonl.lines() {
+        let line = line.trim();
+        if line.is_empty() { continue; }
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let role = match v["type"].as_str() {
+            Some("user") => "user",
+            Some("assistant") => "assistant",
+            _ => continue,
+        };
+        let content = &v["message"]["content"];
+        let text: String = if let Some(s) = content.as_str() {
+            s.to_string()
+        } else if let Some(arr) = content.as_array() {
+            arr.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("")
+        } else {
+            String::new()
+        };
+        if text.is_empty() { continue; }
+        msgs.push(protocol::RecentMessage { role: role.into(), text });
+    }
+    let skip = msgs.len().saturating_sub(MAX_MSGS);
+    msgs.into_iter()
+        .skip(skip)
+        .map(|mut m| { m.text = tail_chars(&m.text, MAX_CHARS); m })
+        .collect()
+}
+
+/// Context for AI suggestions: prefer the transcript (real exchanges); fall back to the Stop
+/// payload's `last_assistant_message` as a single-message context; else empty.
+fn read_recent_messages(v: &Value) -> Vec<protocol::RecentMessage> {
+    if let Some(path) = v["transcript_path"].as_str() {
+        if let Ok(contents) = std::fs::read_to_string(path) {
+            let msgs = extract_recent_messages(&contents);
+            if !msgs.is_empty() { return msgs; }
+        }
+    }
+    let last = read_last_message(v);
+    if last.is_empty() { return Vec::new(); }
+    vec![protocol::RecentMessage { role: "assistant".into(), text: last }]
+}
+
 /// Best-effort: read Claude's last message for the Stop payload — prefer the inline
 /// `last_assistant_message` field, else parse it from the transcript file.
 fn read_last_message(v: &Value) -> String {
@@ -200,7 +254,7 @@ fn stop_notification(v: &Value) -> Request {
         has_background_tasks: has_background_tasks(v),
         options: Vec::new(),
         questions: Vec::new(),
-        recent_messages: Vec::new(),
+        recent_messages: read_recent_messages(v),
     }
 }
 
@@ -459,5 +513,64 @@ mod tests {
         );
         assert_eq!(name, "proj");
         assert_eq!(dir, "/home/me/proj");
+    }
+
+    #[test]
+    fn extract_recent_messages_takes_last_four_in_order() {
+        let jsonl = concat!(
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"m1"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"m2"}]}}"#, "\n",
+            r#"{"type":"user","message":{"role":"user","content":"m3 plain string"}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"m4"}]}}"#, "\n",
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"m5"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"m6"}]}}"#, "\n",
+        );
+        let msgs = extract_recent_messages(jsonl);
+        assert_eq!(msgs.len(), 4);
+        assert_eq!(msgs[0].text, "m3 plain string"); // plain-string user content works
+        assert_eq!(msgs[0].role, "user");
+        assert_eq!(msgs[3].text, "m6");
+    }
+
+    #[test]
+    fn extract_recent_messages_skips_non_text_and_unparseable_lines() {
+        let jsonl = concat!(
+            "not json\n",
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"only me"}]}}"#, "\n",
+        );
+        let msgs = extract_recent_messages(jsonl);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].text, "only me");
+    }
+
+    #[test]
+    fn recent_messages_truncate_keeping_the_tail() {
+        assert_eq!(tail_chars("abcdef", 4), "cdef");
+        assert_eq!(tail_chars("abc", 4), "abc");
+        let long = "x".repeat(3000);
+        let jsonl = format!(
+            r#"{{"type":"assistant","message":{{"role":"assistant","content":[{{"type":"text","text":"{long}"}}]}}}}"#
+        );
+        let msgs = extract_recent_messages(&jsonl);
+        assert_eq!(msgs[0].text.chars().count(), 2000);
+    }
+
+    #[test]
+    fn read_recent_messages_falls_back_to_last_assistant_field() {
+        // No transcript_path -> use last_assistant_message as a single assistant message.
+        let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "over to you" });
+        let msgs = read_recent_messages(&v);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].role, "assistant");
+        assert_eq!(msgs[0].text, "over to you");
+    }
+
+    #[test]
+    fn stop_notification_carries_recent_messages() {
+        let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "pick 1 or 2" });
+        let req = stop_notification(&v);
+        assert_eq!(req.recent_messages.len(), 1);
+        assert_eq!(req.recent_messages[0].text, "pick 1 or 2");
     }
 }
