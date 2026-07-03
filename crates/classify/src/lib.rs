@@ -92,6 +92,46 @@ pub struct Config {
     pub quick_reply: QuickReplyConfig,
 }
 
+/// The AI-suggestions endpoint (any OpenAI-compatible server; LM Studio by default).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct AiConfig {
+    #[serde(default = "default_ai_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_ai_base_url")]
+    pub base_url: String,
+    /// Empty = resolve via GET /v1/models (first entry).
+    #[serde(default)]
+    pub model: String,
+    /// Sent as a Bearer token when non-empty. Stored plaintext (documented trade-off).
+    #[serde(default)]
+    pub api_key: String,
+}
+
+fn default_ai_enabled() -> bool { false }
+fn default_ai_base_url() -> String { "http://localhost:1234/v1".to_string() }
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_ai_enabled(),
+            base_url: default_ai_base_url(),
+            model: String::new(),
+            api_key: String::new(),
+        }
+    }
+}
+
+/// Benchmark-only judge endpoint. Empty base_url = judging unavailable.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
+pub struct JudgeConfig {
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub api_key: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct QuickReplyRule {
     /// Case-insensitive substring to look for in Claude's last message.
@@ -113,6 +153,12 @@ pub struct QuickReplyConfig {
     /// Trigger rules. (toml key is `[[quick_reply.rule]]`.)
     #[serde(default)]
     pub rule: Vec<QuickReplyRule>,
+    /// AI suggestions endpoint. (toml table `[quick_reply.ai]`.)
+    #[serde(default)]
+    pub ai: AiConfig,
+    /// Benchmark judge endpoint. (toml table `[quick_reply.judge]`.)
+    #[serde(default)]
+    pub judge: JudgeConfig,
 }
 
 fn default_qr_enabled() -> bool { true }
@@ -128,6 +174,8 @@ impl Default for QuickReplyConfig {
             button: default_qr_button(),
             default: default_qr_default(),
             rule: Vec::new(),
+            ai: AiConfig::default(),
+            judge: JudgeConfig::default(),
         }
     }
 }
@@ -462,6 +510,8 @@ mod tests {
                 when_contains: "Subagent-Driven".into(),
                 responses: vec!["1. Subagent".into()],
             }],
+            ai: AiConfig::default(),
+            judge: JudgeConfig::default(),
         }
     }
 
@@ -520,5 +570,49 @@ mod tests {
         assert_eq!(c.theme_faithful, false);
         assert_eq!(c.sound_volume, 0.6);
         assert_eq!(c.sound_chime, "chime");
+    }
+
+    #[test]
+    fn ai_config_defaults_and_round_trip() {
+        let c = Config::default();
+        assert_eq!(c.quick_reply.ai.enabled, false);
+        assert_eq!(c.quick_reply.ai.base_url, "http://localhost:1234/v1");
+        assert_eq!(c.quick_reply.ai.model, "");
+        assert_eq!(c.quick_reply.ai.api_key, "");
+        assert_eq!(c.quick_reply.judge.base_url, "");
+
+        // Absent from TOML -> defaults.
+        let from_empty = Config::from_toml("").unwrap();
+        assert_eq!(from_empty.quick_reply.ai.enabled, false);
+        assert_eq!(from_empty.quick_reply.ai.base_url, "http://localhost:1234/v1");
+
+        // Round-trip preserves values.
+        let mut c2 = Config::default();
+        c2.quick_reply.ai.enabled = true;
+        c2.quick_reply.ai.model = "qwen3-8b".into();
+        c2.quick_reply.judge.base_url = "https://example.test/v1".into();
+        c2.quick_reply.judge.model = "gemini-2.5-flash".into();
+        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
+        assert!(back.quick_reply.ai.enabled);
+        assert_eq!(back.quick_reply.ai.model, "qwen3-8b");
+        assert_eq!(back.quick_reply.judge.model, "gemini-2.5-flash");
+    }
+
+    #[test]
+    fn ai_config_parses_from_toml_tables() {
+        let toml = r#"
+[quick_reply.ai]
+enabled = true
+base_url = "http://localhost:11434/v1"
+model = "llama3.1"
+
+[quick_reply.judge]
+base_url = "https://g.test/v1"
+api_key = "sk-x"
+"#;
+        let c = Config::from_toml(toml).unwrap();
+        assert!(c.quick_reply.ai.enabled);
+        assert_eq!(c.quick_reply.ai.base_url, "http://localhost:11434/v1");
+        assert_eq!(c.quick_reply.judge.api_key, "sk-x");
     }
 }
