@@ -9,6 +9,7 @@ mod palette;
 mod peacock;
 mod presenter;
 mod settings_window;
+mod turn_cache;
 mod updater;
 use presenter::{Pending, TauriPresenter};
 use settings_window::AppState;
