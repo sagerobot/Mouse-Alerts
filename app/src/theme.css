@@ -363,12 +363,21 @@ body { padding: 40px; box-sizing: border-box; }
    these via var(--sp-*) but never redeclare them.
    ============================================================================ */
 :root {
-  --sp-bg: #191925;       /* panel surface */
-  --sp-bg-2: #1d1d2b;     /* elevated (command center, tiles, action) */
-  --sp-border: #2c2c3e;
-  --sp-fg: #e6e6f0;
-  --sp-fg-dim: #8a8a9a;
-  --sp-accent: #89b4fa;   /* toggles / slider / selected swatch */
+  --sp-bg: #141420;        /* panel surface (neon default) */
+  --sp-bg-2: #1c1c2a;      /* elevated surface */
+  --sp-card: var(--sp-bg-2);            /* card surface (themes restyle via --sp-bg-2) */
+  --sp-card-border: #2a2a3c;
+  --sp-border: #262636;
+  --sp-fg: #eceaf4;
+  --sp-fg-dim: #8a8a9c;
+  --sp-accent: #8b5cf6;    /* toggles / slider / selected swatch */
+  /* semantic per-control accents (themes may override) */
+  --sp-ok: #4ade80;        /* alerts hero, status pill */
+  --sp-media: #8b5cf6;     /* sound / volume */
+  --sp-code: #3b82f6;      /* VS Code */
+  --sp-game: #f97316;      /* game mode */
+  --sp-warn: #fbbf24;      /* focus section */
+  --sp-danger: #ef4444;    /* quit */
   --sp-radius: 16px;
   --sp-font: var(--ma-font, "Segoe UI", system-ui, sans-serif);
 }
@@ -377,17 +386,20 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="glass"] {
   --sp-bg: rgba(25, 25, 37, .55); --sp-bg-2: rgba(40, 40, 60, .45);
   --sp-border: rgba(180, 190, 254, .25); --sp-accent: #94e2d5; --sp-radius: 18px;
+  --sp-card: rgba(40, 40, 60, .45); --sp-card-border: rgba(180, 190, 254, .25);
 }
 /* Brutalist */
 [data-theme="brutal"] {
   --sp-bg: #111111; --sp-bg-2: #1b1b1b; --sp-border: #ffffff; --sp-fg: #ffffff;
   --sp-accent: #fab387; --sp-radius: 4px;
+  --sp-card: #1b1b1b; --sp-card-border: #ffffff;
 }
 /* Terminal / CRT */
 [data-theme="terminal"] {
   --sp-bg: #0b0e0b; --sp-bg-2: #0d130d; --sp-border: #1d3a1d;
   --sp-fg: #b9f5c0; --sp-fg-dim: #5e8c63; --sp-accent: #7CFC9E; --sp-radius: 7px;
   --sp-font: var(--ma-mono, ui-monospace, monospace);
+  --sp-card: #0d130d; --sp-card-border: #1d3a1d; --sp-ok: #7CFC9E; --sp-media: #7CFC9E; --sp-code: #7CFC9E; --sp-game: #ffd866; --sp-warn: #ffd866; --sp-danger: #ff6b6b;
 }
 /* Big-icon panel — keeps the dark surface but uses the panel accent. */
 [data-theme="panel"] { --sp-accent: #fab387; }
