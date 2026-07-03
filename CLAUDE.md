@@ -28,7 +28,7 @@ terminal prompt.
 - `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
   `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
-  (the panel), tested with Vitest.
+  (the tray panel), `ai-window.ts` (the AI settings & benchmark window), tested with Vitest.
 
 Flow: Claude Code hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` →
 box at cursor → user clicks → decision back through the pipe → hook → Claude Code.
@@ -182,9 +182,16 @@ parse error) is logged to stderr only — the live path never surfaces an error,
 rule-based palette without an AI section. If MB5 is pressed before generation finishes, the
 palette opens rules-only and the AI section pops in live when the result lands
 (`palette::ai_ready` → `ma://palette-ai` event), growing the palette upward without moving it off
-the cursor. The **Quick Replies** drawer also has a model **benchmark** (run several installed
-models against canned scenarios, compare cold/warm latency and output) and an optional
-`[quick_reply.judge]` frontier judge endpoint that scores each model's suggestions.
+the cursor.
+
+**AI settings & benchmark:** AI config and model benchmark live in a dedicated **AI settings &
+benchmark** window (`app/src/ai-window.ts`), opened from the tray context menu or the **Quick
+Replies** drawer's "Open AI settings…" button; the drawer keeps only the enable toggle. The
+benchmark runs several installed models against compiled-in scenarios (plus the latest real
+exchange when cached), timing cold/warm latency; results display in a **sortable comparison table**
+or **side-by-side per-scenario view**. The last run persists to `%APPDATA%\mouse-alerts\benchmark.json`
+(a data file, not config.toml). An optional `[quick_reply.judge]` frontier judge endpoint scores
+each model's suggestions.
 
 ## Testing alerts manually
 
