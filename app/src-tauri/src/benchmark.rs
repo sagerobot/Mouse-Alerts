@@ -76,7 +76,8 @@ fn benchmark_payload_done(
 }
 
 fn emit(app: &AppHandle, payload: Value) {
-    if let Some(win) = app.get_webview_window("settings") {
+    // The benchmark UI lives in the dedicated AI window (a run can only be started from it).
+    if let Some(win) = app.get_webview_window("ai") {
         let _ = win.emit("ma://benchmark", payload);
     }
 }

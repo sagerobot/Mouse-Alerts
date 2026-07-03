@@ -47,6 +47,7 @@ pub fn tray_labels(update: Option<&UpdateInfo>) -> Vec<(&'static str, String)> {
     let mut v = vec![
         ("test", "Test box".to_string()),
         ("test_palette", "Test palette".to_string()),
+        ("ai", "AI settings && benchmark".to_string()),
     ];
     if let Some(info) = update {
         v.push(("update", format!("Install update (v{})", info.version)));
@@ -207,12 +208,12 @@ mod tests {
     #[test]
     fn tray_labels_inserts_update_above_quit() {
         let plain = tray_labels(None);
-        assert_eq!(plain.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ["test", "test_palette", "quit"]);
+        assert_eq!(plain.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ["test", "test_palette", "ai", "quit"]);
 
         let info = UpdateInfo { version: "0.2.0".into(), notes: String::new() };
         let with = tray_labels(Some(&info));
-        assert_eq!(with.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ["test", "test_palette", "update", "quit"]);
-        assert_eq!(with[2].1, "Install update (v0.2.0)");
+        assert_eq!(with.iter().map(|(id, _)| *id).collect::<Vec<_>>(), ["test", "test_palette", "ai", "update", "quit"]);
+        assert_eq!(with[3].1, "Install update (v0.2.0)");
     }
 
     #[test]

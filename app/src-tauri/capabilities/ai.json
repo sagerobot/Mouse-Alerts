@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "ai",
+  "description": "Capability for the AI settings & benchmark window",
+  "windows": ["ai"],
+  "permissions": ["core:default"]
+}

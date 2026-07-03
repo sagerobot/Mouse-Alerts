@@ -218,6 +218,7 @@ pub fn run() {
             settings_window::get_hook_status,
             settings_window::setup_hook,
             settings_window::remove_hook,
+            settings_window::show_ai_window,
             palette::palette_ready,
             palette::pick_reply,
             palette::palette_dismiss,
@@ -253,6 +254,7 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "test" => show_test_box(app),
                     "test_palette" => palette::trigger_palette(app.clone()),
+                    "ai" => settings_window::show_ai_window(app.clone()),
                     "update" => {
                         settings_window::show_settings(app);
                         let _ = app.emit("ma://focus-updates", ());
@@ -290,6 +292,18 @@ pub fn run() {
                         // immediately reopen it (see toggle_settings).
                         settings_window::mark_hidden();
                         let _ = s.hide();
+                    }
+                });
+            }
+
+            // The AI window is a normal decorated window; its close button must HIDE it
+            // (the daemon lives in the tray — destroying the window would break reopen).
+            if let Some(ai) = app.get_webview_window("ai") {
+                let a = ai.clone();
+                ai.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = a.hide();
                     }
                 });
             }

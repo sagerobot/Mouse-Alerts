@@ -171,6 +171,17 @@ pub fn show_settings(app: &tauri::AppHandle) {
     }
 }
 
+/// Show (or surface) the AI settings & benchmark window. The window is declared
+/// `center: true` + `visible: false` in tauri.conf.json; hide-on-close (lib.rs)
+/// means position/size persist for the life of the process.
+#[tauri::command]
+pub fn show_ai_window(app: tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("ai") {
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
 pub fn toggle_settings(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("settings") {
         if win.is_visible().unwrap_or(false) {

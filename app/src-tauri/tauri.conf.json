@@ -52,6 +52,16 @@
         "resizable": false,
         "visible": false,
         "focus": false
+      },
+      {
+        "label": "ai",
+        "url": "ai.html",
+        "title": "AI settings & benchmark",
+        "width": 900,
+        "height": 640,
+        "center": true,
+        "resizable": true,
+        "visible": false
       }
     ],
     "security": {
