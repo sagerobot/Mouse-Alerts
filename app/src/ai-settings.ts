@@ -16,6 +16,49 @@ function esc(s: string): string {
   ));
 }
 
+function modelOptions(model: string, models: string[]): string {
+  const all = models.includes(model) || model === "" ? models : [...models, model];
+  return (
+    `<option value="">(auto — first available)</option>` +
+    all.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("")
+  );
+}
+
+/** Window layout: horizontal config strip. Field classes match the old drawer card so
+ *  readAiCard/applyEnabledState work unchanged. No bench mount — ai-window.ts owns layout. */
+export function buildAiConfigStrip(data: AiData, models: string[]): HTMLElement {
+  const dis = data.enabled ? "" : " disabled";
+  const root = document.createElement("div");
+  root.className = "ai-strip";
+  root.innerHTML =
+    `<div class="ai-strip-row">` +
+    `<label><input class="ai-enabled" type="checkbox"${data.enabled ? " checked" : ""}/> AI suggestions</label>` +
+    `<label>endpoint <input class="ai-base-url" type="text" value="${esc(data.baseUrl)}"${dis}/></label>` +
+    `<label>model <select class="ai-model"${dis}>${modelOptions(data.model, models)}</select></label>` +
+    `<button class="ai-refresh" type="button" title="Refresh model list"${dis}>↻</button>` +
+    `<label>API key <input class="ai-api-key" type="password" value="${esc(data.apiKey)}"${dis}/></label>` +
+    `<button class="ai-test" type="button"${dis}>Test connection</button><span class="ai-status"></span>` +
+    `</div>` +
+    `<details class="ai-judge"><summary>Judging (benchmark only)</summary><div class="ai-strip-row">` +
+    `<label>judge endpoint <input class="ai-judge-base-url" type="text" value="${esc(data.judgeBaseUrl)}"${dis}/></label>` +
+    `<label>judge model <input class="ai-judge-model" type="text" value="${esc(data.judgeModel)}"${dis}/></label>` +
+    `<label>judge API key <input class="ai-judge-api-key" type="password" value="${esc(data.judgeApiKey)}"${dis}/></label>` +
+    `</div></details>`;
+  root.querySelector<HTMLSelectElement>(".ai-model")!.value = data.model; // imperative: happy-dom-safe
+  return root;
+}
+
+/** Drawer keeps a two-control card: the enable toggle + the door to the real window. */
+export function buildAiDrawerCard(enabled: boolean): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "qr-card ai-card";
+  root.innerHTML =
+    `<div class="qr-card-head"><label><input class="ai-enabled" type="checkbox"${enabled ? " checked" : ""}/> AI suggestions</label></div>` +
+    `<button class="ai-open" type="button">Open AI settings…</button>`;
+  return root;
+}
+
+// DELETE in ai-window wiring task (Task 6)
 export function buildAiCard(data: AiData, models: string[]): HTMLElement {
   const dis = data.enabled ? "" : " disabled";
   const all = models.includes(data.model) || data.model === "" ? models : [...models, data.model];
