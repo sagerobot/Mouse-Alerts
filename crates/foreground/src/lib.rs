@@ -40,6 +40,34 @@ pub fn unique_match(candidates: &[(isize, String, String)], project: &str) -> Op
     }
 }
 
+/// The single cached project whose name appears (case-insensitively) in `title`. None for
+/// zero or 2+ matches — an ambiguous title must fall back rather than guess. Pure → unit-tested.
+pub fn match_project_by_title(title: &str, projects: &[String]) -> Option<String> {
+    let mut it = projects.iter().filter(|p| !p.is_empty() && title_matches_project(title, p));
+    match (it.next(), it.next()) {
+        (Some(p), None) => Some(p.clone()),
+        _ => None,
+    }
+}
+
+/// Title of an arbitrary window handle (for resolving which project's VS Code window the
+/// quick-reply trigger fired over). Best-effort; `None` on any failure.
+#[cfg(windows)]
+pub fn window_title(hwnd: isize) -> Option<String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    unsafe {
+        let h = HWND(hwnd as *mut core::ffi::c_void);
+        let mut buf = [0u16; 512];
+        let n = GetWindowTextW(h, &mut buf);
+        if n == 0 { return None; }
+        Some(String::from_utf16_lossy(&buf[..n as usize]))
+    }
+}
+
+#[cfg(not(windows))]
+pub fn window_title(_hwnd: isize) -> Option<String> { None }
+
 /// True when the foreground window belongs to VS Code (`Code.exe`), regardless of project.
 /// The quick-reply palette is not project-specific, so any VS Code window qualifies.
 pub fn is_vscode_foreground(fg: Option<&ForegroundInfo>) -> bool {
@@ -550,5 +578,38 @@ mod tests {
             (2isize, "Code.exe".to_string(), "b — Mouse Alerts — Visual Studio Code".to_string()),
         ];
         assert_eq!(unique_match(&two, "Mouse Alerts"), None);
+    }
+
+    #[test]
+    fn match_project_by_title_unique_match_wins() {
+        let projects = vec!["Mouse Alerts".to_string(), "other-proj".to_string()];
+        assert_eq!(
+            match_project_by_title("main.rs - Mouse Alerts - Visual Studio Code", &projects),
+            Some("Mouse Alerts".to_string())
+        );
+    }
+
+    #[test]
+    fn match_project_by_title_is_case_insensitive() {
+        let projects = vec!["mouse alerts".to_string()];
+        assert_eq!(
+            match_project_by_title("MOUSE ALERTS - Visual Studio Code", &projects),
+            Some("mouse alerts".to_string())
+        );
+    }
+
+    #[test]
+    fn match_project_by_title_none_when_no_or_multiple_matches() {
+        let projects = vec!["alpha".to_string(), "alph".to_string()];
+        // Both names appear in the title -> ambiguous -> None.
+        assert_eq!(match_project_by_title("alpha - Visual Studio Code", &projects), None);
+        assert_eq!(match_project_by_title("unrelated window", &projects), None);
+        assert_eq!(match_project_by_title("anything", &[]), None);
+    }
+
+    #[test]
+    fn match_project_by_title_ignores_empty_project_names() {
+        let projects = vec![String::new(), "real".to_string()];
+        assert_eq!(match_project_by_title("real - VS Code", &projects), Some("real".to_string()));
     }
 }
