@@ -1,14 +1,5 @@
-/* ===== panel palette (default theme); per-theme blocks at the bottom re-skin these ===== */
-:root {
-  --sp-bg: #191925;       /* panel surface */
-  --sp-bg-2: #1d1d2b;     /* elevated (command center, tiles, action) */
-  --sp-border: #2c2c3e;
-  --sp-fg: #e6e6f0;
-  --sp-fg-dim: #8a8a9a;
-  --sp-accent: #89b4fa;   /* toggles / slider / selected swatch */
-  --sp-radius: 16px;
-  --sp-font: var(--ma-font, "Segoe UI", system-ui, sans-serif);
-}
+/* Shared panel surface tokens (--sp-*, base + per-theme overrides) live in theme.css, so the
+   AI window can use the same panel look without loading settings.css. */
 
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: var(--sp-font); }
 /* Fixed-size window (no resizing — a transparent WebView2 window flashes on every resize). The
@@ -93,36 +84,22 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 
 /* ============================ PER-THEME PANEL SKINS ============================ */
 
-/* Glass HUD — frosted translucent panel over the desktop. */
-[data-theme="glass"] {
-  --sp-bg: rgba(25, 25, 37, .55); --sp-bg-2: rgba(40, 40, 60, .45);
-  --sp-border: rgba(180, 190, 254, .25); --sp-accent: #94e2d5; --sp-radius: 18px;
-}
+/* Glass HUD — frosted translucent panel over the desktop. (--sp-* tokens: theme.css) */
 [data-theme="glass"] .sp-panel { backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3); box-shadow: 0 0 28px rgba(148,226,213,.18), 0 14px 40px rgba(0,0,0,.5); }
 
-/* Brutalist — flat, squared, thick borders, solid color header. */
-[data-theme="brutal"] {
-  --sp-bg: #111111; --sp-bg-2: #1b1b1b; --sp-border: #ffffff; --sp-fg: #ffffff;
-  --sp-accent: #fab387; --sp-radius: 4px;
-}
+/* Brutalist — flat, squared, thick borders, solid color header. (--sp-* tokens: theme.css) */
 [data-theme="brutal"] .sp-panel { border-width: 3px; box-shadow: 8px 8px 0 rgba(0,0,0,.5); }
 [data-theme="brutal"] .sp-head { background: var(--sp-accent); border-bottom-width: 3px; }
 [data-theme="brutal"] .sp-title, [data-theme="brutal"] .sp-status { color: #111111; }
 [data-theme="brutal"] .sp-drawer-title, [data-theme="brutal"] .sp-master-label { text-transform: uppercase; letter-spacing: .5px; }
 [data-theme="brutal"] .sp-tile, [data-theme="brutal"] .sp-action, [data-theme="brutal"] .sp-cc { border-radius: 0; }
 
-/* Terminal / CRT — phosphor green, mono, scanlines. */
-[data-theme="terminal"] {
-  --sp-bg: #0b0e0b; --sp-bg-2: #0d130d; --sp-border: #1d3a1d;
-  --sp-fg: #b9f5c0; --sp-fg-dim: #5e8c63; --sp-accent: #7CFC9E; --sp-radius: 7px;
-  --sp-font: var(--ma-mono, ui-monospace, monospace);
-}
+/* Terminal / CRT — phosphor green, mono, scanlines. (--sp-* tokens: theme.css) */
 [data-theme="terminal"] .sp-panel { box-shadow: 0 0 22px rgba(120,255,140,.14), 0 14px 40px rgba(0,0,0,.5); }
 [data-theme="terminal"] .sp-panel::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; background: repeating-linear-gradient(rgba(0,0,0,0) 0 2px, rgba(0,0,0,.16) 2px 3px); }
 [data-theme="terminal"] .sp-title, [data-theme="terminal"] .sp-status { color: #7CFC9E; }
 
-/* Big-icon panel — keep the dark surface but use the panel accent. */
-[data-theme="panel"] { --sp-accent: #fab387; }
+/* Big-icon panel — keeps the dark surface; --sp-accent override lives in theme.css. */
 
 /* ============================ QUICK REPLIES EDITOR ============================ */
 .qr-editor { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }

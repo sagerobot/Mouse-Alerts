@@ -115,3 +115,17 @@ subtleties documented there.
 - No benchmark history beyond the last run; no endpoint fingerprinting.
 - No other drawers move (that's the broader settings overhaul, still pinned).
 - No changes to generation, the palette, the turn cache, or config keys.
+
+## Visual pass (2026-07-03, approved)
+
+The window shipped functional but unthemed (default browser chrome). This pass gives it the
+same panel look as the tray settings window: the shared `--sp-*` surface tokens (base + all
+per-theme overrides) moved from `settings.css` into `theme.css` under one commented section, so
+both windows draw from a single source and stay in sync as themes evolve. `ai-window.ts` now
+fetches `get_theme` at module init and again on window `focus` (mirroring the drawer/window
+toggle-mirroring pattern already used for AI-enabled state), applying it as `data-theme` on
+`<html>`. The layout became a workbench: a config-strip card up top, a 230px sidebar card for
+the benchmark controls (model picks scroll under a sticky head/run via `.bench-panel`, no DOM
+change needed), and a results pane with a small tabbed view toggle and a themed comparison
+table/side-by-side view. Pure builders (`ai-settings.ts`, `bench-table.ts`, `benchmark-ui.ts`)
+were untouched — only their container markup and CSS changed.

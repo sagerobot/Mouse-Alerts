@@ -12,14 +12,20 @@ function esc(s: string): string {
   ));
 }
 
+invoke<string>("get_theme").then((t) => { document.documentElement.dataset.theme = t || "default"; }).catch(() => {});
+
 const root = document.getElementById("ai-root")!;
 root.innerHTML =
-  `<div data-strip-mount></div>` +
-  `<div class="bench-controls" data-controls-mount></div>` +
+  `<div class="aiw-config" data-strip-mount></div>` +
+  `<div class="aiw-body">` +
+  `<aside class="aiw-sidebar bench-controls" data-controls-mount></aside>` +
+  `<section class="aiw-results">` +
   `<div class="bench-view-toggle"><button class="view-table" type="button">Table</button>` +
   `<button class="view-sbs" type="button">Side by side</button>` +
   `<select class="sbs-scenario"></select><span class="bench-caption"></span></div>` +
-  `<div data-results-mount></div>`;
+  `<div data-results-mount></div>` +
+  `</section>` +
+  `</div>`;
 
 const stripMount = root.querySelector<HTMLElement>("[data-strip-mount]")!;
 const controlsMount = root.querySelector<HTMLElement>("[data-controls-mount]")!;
@@ -144,8 +150,15 @@ resultsMount.addEventListener("click", (ev) => {
     renderResults();
   }
 });
-root.querySelector(".view-table")!.addEventListener("click", () => { view = "table"; renderResults(); });
-root.querySelector(".view-sbs")!.addEventListener("click", () => { view = "sbs"; renderResults(); });
+const viewTableBtn = root.querySelector<HTMLButtonElement>(".view-table")!;
+const viewSbsBtn = root.querySelector<HTMLButtonElement>(".view-sbs")!;
+function updateViewButtons() {
+  viewTableBtn.classList.toggle("active", view === "table");
+  viewSbsBtn.classList.toggle("active", view === "sbs");
+}
+viewTableBtn.addEventListener("click", () => { view = "table"; updateViewButtons(); renderResults(); });
+viewSbsBtn.addEventListener("click", () => { view = "sbs"; updateViewButtons(); renderResults(); });
+updateViewButtons();
 scenarioPick.addEventListener("change", renderResults);
 
 // ---- hydrate last run from disk ----
@@ -158,6 +171,7 @@ invoke<{ savedAt: string | null; results: BenchResult[] }>("get_benchmark_result
 
 // ---- focus refresh: ONLY the enable toggle + greying (never rebuild fields mid-edit) ----
 window.addEventListener("focus", async () => {
+  invoke<string>("get_theme").then((t) => { document.documentElement.dataset.theme = t || "default"; }).catch(() => {});
   try {
     const qr = await invoke<any>("get_quick_replies");
     const box = stripMount.querySelector<HTMLInputElement>(".ai-enabled");

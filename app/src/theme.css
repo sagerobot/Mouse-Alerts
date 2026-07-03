@@ -318,3 +318,40 @@ body { padding: 40px; box-sizing: border-box; }
 [data-reduce-motion="1"] .ma-box,
 [data-reduce-motion="1"] .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; }
 [data-reduce-motion="1"] .ma-box.ma-danger::after { animation: none; }
+
+/* ============================================================================
+   SHARED PANEL SURFACE TOKENS (settings panel + AI window)
+   --sp-* custom properties for the two "workbench" windows (tray settings panel,
+   AI settings & benchmark window). Base values here; per-theme blocks re-skin
+   them to match the alert-box theme above. settings.css/ai-window.css consume
+   these via var(--sp-*) but never redeclare them.
+   ============================================================================ */
+:root {
+  --sp-bg: #191925;       /* panel surface */
+  --sp-bg-2: #1d1d2b;     /* elevated (command center, tiles, action) */
+  --sp-border: #2c2c3e;
+  --sp-fg: #e6e6f0;
+  --sp-fg-dim: #8a8a9a;
+  --sp-accent: #89b4fa;   /* toggles / slider / selected swatch */
+  --sp-radius: 16px;
+  --sp-font: var(--ma-font, "Segoe UI", system-ui, sans-serif);
+}
+
+/* Glass HUD */
+[data-theme="glass"] {
+  --sp-bg: rgba(25, 25, 37, .55); --sp-bg-2: rgba(40, 40, 60, .45);
+  --sp-border: rgba(180, 190, 254, .25); --sp-accent: #94e2d5; --sp-radius: 18px;
+}
+/* Brutalist */
+[data-theme="brutal"] {
+  --sp-bg: #111111; --sp-bg-2: #1b1b1b; --sp-border: #ffffff; --sp-fg: #ffffff;
+  --sp-accent: #fab387; --sp-radius: 4px;
+}
+/* Terminal / CRT */
+[data-theme="terminal"] {
+  --sp-bg: #0b0e0b; --sp-bg-2: #0d130d; --sp-border: #1d3a1d;
+  --sp-fg: #b9f5c0; --sp-fg-dim: #5e8c63; --sp-accent: #7CFC9E; --sp-radius: 7px;
+  --sp-font: var(--ma-mono, ui-monospace, monospace);
+}
+/* Big-icon panel — keeps the dark surface but uses the panel accent. */
+[data-theme="panel"] { --sp-accent: #fab387; }
