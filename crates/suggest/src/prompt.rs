@@ -4,29 +4,34 @@ use protocol::RecentMessage;
 
 const MAX_MSG_CHARS: usize = 2000;
 
-/// System prompt for reply suggestions. Few-shots teach the numbered-options / plan-gate /
-/// completion-report patterns from real agentic-workflow traffic.
-pub const SYSTEM_PROMPT: &str = r#"You suggest replies a developer could click to send to their AI coding agent in a terminal.
-Given the tail of their conversation, suggest up to 4 replies the developer plausibly wants to send next.
+/// System prompt for the per-turn generation call: reply suggestions for the palette plus a
+/// one-line summary for the Notification alert box. Few-shots teach the numbered-options /
+/// plan-gate / completion-report patterns from real agentic-workflow traffic.
+pub const SYSTEM_PROMPT: &str = r#"You help a developer track their AI coding agent from another screen.
+Given the tail of their conversation, produce a JSON object with two fields:
+- "summary": ONE line (at most 90 characters) capturing what the agent just did or is asking,
+  written so the developer can decide at a glance whether to engage. Plain text, no markdown.
+- "replies": up to 4 replies the developer plausibly wants to send next.
 
-Rules:
+Rules for replies:
 - Each reply is a single short line, at most 80 characters, plain text (no markdown, no surrounding quotes).
 - Make the set DIVERSE in intent: roughly one affirm/proceed, one redirect/decline, one that answers the
   specific question asked, one follow-up or refinement. Never suggest four variations of "sounds good".
 - When the agent listed numbered options, replies should pick options (a bare number is fine, or a
   number plus a tweak).
-- Answer ONLY with a JSON array of strings. No prose before or after.
+
+Answer ONLY with the JSON object. No prose before or after.
 
 Examples:
 
 ASSISTANT: Which approach? 1. Subagent-driven 2. Inline execution
-Good output: ["1", "2", "1 but review after each task", "explain the tradeoffs first"]
+Good output: {"summary": "Asking which approach: subagent-driven or inline execution", "replies": ["1", "2", "1 but review after each task", "explain the tradeoffs first"]}
 
 ASSISTANT: The plan is written. Does it look right?
-Good output: ["approved, go ahead", "revise section 2 first", "looks right but add tests", "walk me through the risks"]
+Good output: {"summary": "Plan written - asking for review before starting", "replies": ["approved, go ahead", "revise section 2 first", "looks right but add tests", "walk me through the risks"]}
 
 ASSISTANT: All tests pass. Want me to commit?
-Good output: ["commit it", "run the full suite first", "show me the diff", "not yet"]"#;
+Good output: {"summary": "All tests pass - asking whether to commit", "replies": ["commit it", "run the full suite first", "show me the diff", "not yet"]}"#;
 
 /// Keep the LAST `max` chars (newest-biased).
 fn tail_chars(s: &str, max: usize) -> String {
@@ -48,7 +53,7 @@ pub fn build_user_prompt(exchanges: &[RecentMessage], rule_replies: &[String]) -
             serde_json::to_string(rule_replies).unwrap_or_default()
         ));
     }
-    p.push_str("Reply with ONLY a JSON array of up to 4 suggested reply strings.");
+    p.push_str("Reply with ONLY the JSON object {\"summary\": \"...\", \"replies\": [up to 4 strings]}.");
     p
 }
 
@@ -122,7 +127,15 @@ mod tests {
         assert!(p.contains("USER: fix the login bug"));
         assert!(p.contains("ASSISTANT: Fixed. Commit?"));
         assert!(p.contains("sounds good")); // dedup list present
-        assert!(p.contains("JSON array"));  // output contract restated
+        assert!(p.contains("JSON object"));  // output contract restated
+    }
+
+    #[test]
+    fn system_prompt_teaches_the_object_contract() {
+        assert!(SYSTEM_PROMPT.contains(r#"{"summary""#));
+        assert!(SYSTEM_PROMPT.contains(r#""replies""#));
+        // Few-shots must model the object shape, not the legacy bare array.
+        assert!(!SYSTEM_PROMPT.contains("Good output: ["));
     }
 
     #[test]

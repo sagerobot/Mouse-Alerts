@@ -20,7 +20,7 @@ async fn generate_happy_path_parses_suggestions() {
         .mount(&server).await;
     let out = generate(&ep(&server, "m1"),
         &[RecentMessage { role: "assistant".into(), text: "Want me to commit?".into() }], &[]).await.unwrap();
-    assert_eq!(out, vec!["commit it", "not yet"]);
+    assert_eq!(out.replies, vec!["commit it", "not yet"]);
 }
 
 #[tokio::test]
@@ -37,7 +37,7 @@ async fn generate_resolves_empty_model_via_models_endpoint() {
         .mount(&server).await;
     let out = generate(&ep(&server, ""),
         &[RecentMessage { role: "assistant".into(), text: "hi".into() }], &[]).await.unwrap();
-    assert_eq!(out, vec!["ok"]);
+    assert_eq!(out.replies, vec!["ok"]);
 }
 
 #[tokio::test]

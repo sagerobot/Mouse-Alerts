@@ -1,6 +1,7 @@
 //! Async OpenAI-compatible HTTP client (works with LM Studio, Ollama, Gemini's compat endpoint).
 //! Best-effort: every failure is an Err(String); callers on the live path log and move on.
 
+use crate::parse::Generation;
 use crate::prompt::{build_judge_prompt, build_user_prompt, JudgeVerdict, JUDGE_SYSTEM_PROMPT, SYSTEM_PROMPT};
 use protocol::RecentMessage;
 use std::time::Duration;
@@ -96,12 +97,18 @@ pub async fn chat_with_timeout(
         .ok_or_else(|| "no content in response".to_string())
 }
 
-/// The live-path entry point: context + canned replies in, up to 4 suggestions out.
-pub async fn generate(ep: &Endpoint, exchanges: &[RecentMessage], rule_replies: &[String]) -> Result<Vec<String>, String> {
+/// The live-path entry point: context + canned replies in, a `Generation` (summary for the
+/// Notification box + up to 4 palette suggestions) out. Err only when the output contained
+/// neither field — a summary-only or replies-only response is still usable.
+pub async fn generate(ep: &Endpoint, exchanges: &[RecentMessage], rule_replies: &[String]) -> Result<Generation, String> {
     let model = resolve_model(ep).await?;
     let raw = chat(ep, &model, SYSTEM_PROMPT, &build_user_prompt(exchanges, rule_replies)).await?;
-    let out = crate::parse_suggestions(&raw);
-    if out.is_empty() { Err("no usable suggestions in model output".into()) } else { Ok(out) }
+    let out = crate::parse_generation(&raw);
+    if out.summary.is_none() && out.replies.is_empty() {
+        Err("no usable output in model response".into())
+    } else {
+        Ok(out)
+    }
 }
 
 /// Benchmark-only: score one model's scenario outputs with the judge endpoint. Uses a longer
