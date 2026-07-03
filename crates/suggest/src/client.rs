@@ -6,6 +6,9 @@ use protocol::RecentMessage;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// The judge is a cloud/frontier model scoring a bigger prompt (all scenarios' suggestions at
+/// once) — slower than a single local suggestion call, but not JIT-load slow. 60s.
+const JUDGE_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// One OpenAI-compatible endpoint. Empty `model` = resolve via /models (first entry).
 #[derive(Debug, Clone)]
@@ -16,7 +19,11 @@ pub struct Endpoint {
 }
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder().timeout(TIMEOUT).build().expect("reqwest client")
+    client_with_timeout(TIMEOUT)
+}
+
+fn client_with_timeout(timeout: Duration) -> reqwest::Client {
+    reqwest::Client::builder().timeout(timeout).build().expect("reqwest client")
 }
 
 fn auth(req: reqwest::RequestBuilder, ep: &Endpoint) -> reqwest::RequestBuilder {
@@ -45,7 +52,18 @@ async fn resolve_model(ep: &Endpoint) -> Result<String, String> {
 }
 
 /// One chat-completions call; returns the assistant message content verbatim.
+/// Uses the live-path 15s timeout — for benchmark-scale calls (cold JIT model loads on LM
+/// Studio can take minutes) use `chat_with_timeout` instead.
 pub async fn chat(ep: &Endpoint, model: &str, system: &str, user: &str) -> Result<String, String> {
+    chat_with_timeout(ep, model, system, user, TIMEOUT).await
+}
+
+/// Same as `chat`, but with a caller-supplied request timeout — the benchmark's cold call
+/// (first request JIT-loads the model on the inference server, which can take minutes for
+/// 24-35B models) and warm calls need a much larger budget than the live 15s path.
+pub async fn chat_with_timeout(
+    ep: &Endpoint, model: &str, system: &str, user: &str, timeout: Duration,
+) -> Result<String, String> {
     let body = serde_json::json!({
         "model": model,
         "messages": [
@@ -55,7 +73,7 @@ pub async fn chat(ep: &Endpoint, model: &str, system: &str, user: &str) -> Resul
         "temperature": 0.4,
         "max_tokens": 1200,
     });
-    let resp = auth(client().post(url(ep, "chat/completions")), ep)
+    let resp = auth(client_with_timeout(timeout).post(url(ep, "chat/completions")), ep)
         .json(&body).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("POST /chat/completions: HTTP {}", resp.status()));
@@ -73,9 +91,11 @@ pub async fn generate(ep: &Endpoint, exchanges: &[RecentMessage], rule_replies: 
     if out.is_empty() { Err("no usable suggestions in model output".into()) } else { Ok(out) }
 }
 
-/// Benchmark-only: score one model's scenario outputs with the judge endpoint.
+/// Benchmark-only: score one model's scenario outputs with the judge endpoint. Uses a longer
+/// timeout than the live `chat` path — this is a cloud judge scoring a bigger prompt (all
+/// scenarios' suggestions at once).
 pub async fn judge(ep: &Endpoint, results: &[(String, Vec<String>)]) -> Result<JudgeVerdict, String> {
     let model = resolve_model(ep).await?;
-    let raw = chat(ep, &model, JUDGE_SYSTEM_PROMPT, &build_judge_prompt(results)).await?;
+    let raw = chat_with_timeout(ep, &model, JUDGE_SYSTEM_PROMPT, &build_judge_prompt(results), JUDGE_TIMEOUT).await?;
     crate::parse_judge(&raw).ok_or_else(|| "unparseable judge output".into())
 }

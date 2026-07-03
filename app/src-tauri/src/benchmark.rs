@@ -6,7 +6,15 @@
 use crate::settings_window::{endpoint_from, judge_endpoint_from, AppState};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+
+/// The FIRST scenario call also JIT-loads the model on the inference server (LM Studio et al.) —
+/// for 24-35B models that can take minutes, so this budget is generous.
+const COLD_TIMEOUT: Duration = Duration::from_secs(360);
+/// Subsequent scenario calls hit an already-loaded model — still generous (local inference on
+/// a big model can be slow), but far less than the cold/JIT-load call.
+const WARM_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// %APPDATA%\mouse-alerts\benchmark.json — benchmark DATA, deliberately not config.toml.
 pub fn bench_file_path() -> Option<PathBuf> {
@@ -83,13 +91,16 @@ fn emit(app: &AppHandle, payload: Value) {
 }
 
 /// One timed suggestion run. Returns (elapsed ms, parsed replies) or the error string.
+/// `timeout` should be `COLD_TIMEOUT` for the first scenario (JIT model load) and
+/// `WARM_TIMEOUT` for the rest.
 async fn timed_run(
     ep: &suggest::Endpoint,
     model: &str,
     msgs: &[protocol::RecentMessage],
+    timeout: Duration,
 ) -> Result<(u128, Vec<String>), String> {
     let started = std::time::Instant::now();
-    let raw = suggest::chat(ep, model, suggest::SYSTEM_PROMPT, &suggest::build_user_prompt(msgs, &[])).await?;
+    let raw = suggest::chat_with_timeout(ep, model, suggest::SYSTEM_PROMPT, &suggest::build_user_prompt(msgs, &[]), timeout).await?;
     Ok((started.elapsed().as_millis(), suggest::parse_suggestions(&raw)))
 }
 
@@ -122,7 +133,7 @@ pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool,
     for model in models {
         emit(&app, json!({ "model": model, "status": "running" }));
         // Cold run = scenario 0 (includes any JIT model load on the server side).
-        let (cold_ms, first_replies) = match timed_run(&ep, &model, &scenarios[0].1).await {
+        let (cold_ms, first_replies) = match timed_run(&ep, &model, &scenarios[0].1, COLD_TIMEOUT).await {
             Ok(r) => r,
             Err(e) => {
                 let payload = json!({ "model": model, "status": "error", "error": e });
@@ -135,7 +146,7 @@ pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool,
         let mut warm: Vec<u128> = Vec::new();
         let mut failed: Option<String> = None;
         for (name, msgs) in &scenarios[1..] {
-            match timed_run(&ep, &model, msgs).await {
+            match timed_run(&ep, &model, msgs, WARM_TIMEOUT).await {
                 Ok((ms, replies)) => { warm.push(ms); results.push((name.clone(), replies)); }
                 Err(e) => { failed = Some(e); break; }
             }
