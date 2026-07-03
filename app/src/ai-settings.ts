@@ -46,6 +46,13 @@ export function buildAiCard(data: AiData, models: string[]): HTMLElement {
   return root;
 }
 
+/** Toggle the card's field disabled state in place (everything except the enable checkbox). */
+export function applyEnabledState(root: HTMLElement, enabled: boolean): void {
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
+    "input:not(.ai-enabled), select, button",
+  ).forEach((el) => { el.disabled = !enabled; });
+}
+
 export function readAiCard(root: HTMLElement): AiData {
   const val = (sel: string) => root.querySelector<HTMLInputElement>(sel)!.value;
   return {

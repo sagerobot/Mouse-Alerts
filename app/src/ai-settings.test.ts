@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildAiCard, readAiCard } from "./ai-settings";
+import { applyEnabledState, buildAiCard, readAiCard } from "./ai-settings";
 
 const data = {
   enabled: true, baseUrl: "http://localhost:1234/v1", model: "", apiKey: "",
@@ -31,5 +31,16 @@ describe("AI settings card", () => {
   it("api key is a password field", () => {
     const el = buildAiCard(data, []);
     expect(el.querySelector<HTMLInputElement>(".ai-api-key")!.type).toBe("password");
+  });
+
+  it("applyEnabledState toggles fields in place, sparing the enable checkbox", () => {
+    const el = buildAiCard(data, []);
+    applyEnabledState(el, false);
+    expect(el.querySelector<HTMLInputElement>(".ai-base-url")!.disabled).toBe(true);
+    expect(el.querySelector<HTMLButtonElement>(".ai-test")!.disabled).toBe(true);
+    expect(el.querySelector<HTMLInputElement>(".ai-enabled")!.disabled).toBe(false);
+    applyEnabledState(el, true);
+    expect(el.querySelector<HTMLInputElement>(".ai-base-url")!.disabled).toBe(false);
+    expect(el.querySelector<HTMLButtonElement>(".ai-test")!.disabled).toBe(false);
   });
 });

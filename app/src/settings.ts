@@ -3,7 +3,7 @@ import "./settings.css";
 import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
-import { buildAiCard, readAiCard, type AiData } from "./ai-settings";
+import { applyEnabledState, buildAiCard, readAiCard, type AiData } from "./ai-settings";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
@@ -95,33 +95,42 @@ invoke<QuickReplyData>("get_quick_replies").then((d) => {
 }).catch(() => {});
 
 // ---- AI suggestions card (Quick Replies drawer) ----
-// Pure builder/reader live in ai-settings.ts; all invoke() wiring is here. mountAiCard() is
-// re-run (not patched in place) on every change/refresh — simplest way to re-apply the
-// disabled/greyed-out state and to pick up a freshly-fetched model list. Deliberately no
-// listen() call is registered here: mountAiCard can be called many times (once per field edit),
-// and a listener registered inside it would stack a new subscription on every call.
+// Pure builder/reader live in ai-settings.ts; all invoke() wiring is here. Change events save
+// and toggle the greyed-out state IN PLACE (applyEnabledState) — they never rebuild the card,
+// because mountAiCard's ai_list_models round-trip can take seconds (offline server) and a late
+// replaceChildren would rebuild from stale data, silently discarding whatever the user typed
+// meanwhile. mountAiCard() re-runs ONLY on the explicit refresh button (guarded by aiMountSeq
+// so a stale slow mount can't clobber a newer one). Note for Task 14: mountAiCard can still run
+// more than once, so keep listen() calls OUT of it — a listener registered inside would stack a
+// new subscription on every refresh.
 const aiMount = panel.querySelector<HTMLElement>("[data-ai-mount]");
+let aiMountSeq = 0;
 
 async function mountAiCard() {
   if (!aiMount) return;
+  const seq = ++aiMountSeq;
   const qr = await invoke<any>("get_quick_replies");
+  if (seq !== aiMountSeq) return;
   const data: AiData = {
     enabled: qr.ai.enabled, baseUrl: qr.ai.baseUrl, model: qr.ai.model, apiKey: qr.ai.apiKey,
     judgeBaseUrl: qr.judge.baseUrl, judgeModel: qr.judge.model, judgeApiKey: qr.judge.apiKey,
   };
   let models: string[] = [];
   try { models = await invoke<string[]>("ai_list_models"); } catch { /* server down: empty list */ }
+  if (seq !== aiMountSeq) return;
   const card = buildAiCard(data, models);
   aiMount.replaceChildren(card);
 
-  const save = () => {
+  card.addEventListener("change", async () => {
     const d = readAiCard(card);
-    invoke("set_ai_settings", {
+    // Grey in place — buildAiCard renders the same disabled state from data on a fresh mount,
+    // so the two paths agree.
+    applyEnabledState(card, d.enabled);
+    await invoke("set_ai_settings", {
       enabled: d.enabled, baseUrl: d.baseUrl, model: d.model, apiKey: d.apiKey,
       judgeBaseUrl: d.judgeBaseUrl, judgeModel: d.judgeModel, judgeApiKey: d.judgeApiKey,
-    });
-  };
-  card.addEventListener("change", () => { save(); mountAiCard(); }); // re-render applies greying
+    }).catch(() => {});
+  });
   card.querySelector(".ai-refresh")?.addEventListener("click", () => mountAiCard());
   card.querySelector(".ai-test")?.addEventListener("click", async () => {
     const status = card.querySelector<HTMLElement>(".ai-status")!;
