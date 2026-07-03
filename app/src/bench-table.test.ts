@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBenchTable, sortResults } from "./bench-table";
+import { buildBenchTable, sortResults, buildSideBySide, runComplete, scenarioNames } from "./bench-table";
 import type { BenchResult } from "./benchmark-ui";
 
 const done = (model: string, warm: number, cold: number, score: number | null): BenchResult => ({
@@ -51,5 +51,38 @@ describe("buildBenchTable", () => {
     expect(el.innerHTML).toContain("&lt;b&gt;");
     expect(el.querySelector(".bench-use")).toBeNull();
     expect(el.textContent).toContain("running…");
+  });
+});
+
+describe("side-by-side + run state", () => {
+  const m1 = done("m1", 1, 2, 3);
+  const m2: BenchResult = {
+    model: "m2", status: "done", warmMs: 5, coldMs: 6, score: null, verdict: null,
+    suggestions: [{ scenario: "s1", replies: ["m2-a"] }, { scenario: "s2", replies: ["m2-b"] }],
+  };
+
+  it("scenarioNames unions in first-seen order, done results only", () => {
+    expect(scenarioNames([m1, m2, { model: "e", status: "error" } as BenchResult])).toEqual(["s1", "s2"]);
+  });
+
+  it("side-by-side renders a column per done model with that scenario's replies", () => {
+    const el = buildSideBySide([m1, m2, { model: "e", status: "error" } as BenchResult], "s2");
+    const cols = [...el.querySelectorAll(".bench-sbs-col")];
+    expect(cols.length).toBe(2);
+    expect(cols[0].textContent).toContain("—");     // m1 lacks s2
+    expect(cols[1].textContent).toContain("m2-b");
+    expect(el.querySelector('[data-model="e"]')).toBeNull();
+  });
+
+  it("runComplete requires a terminal result for every picked model", () => {
+    const results = new Map<string, BenchResult>([
+      ["a", { model: "a", status: "done" } as BenchResult],
+      ["b", { model: "b", status: "error" } as BenchResult],
+      ["c", { model: "c", status: "running" } as BenchResult],
+    ]);
+    expect(runComplete(new Set(["a", "b"]), results)).toBe(true);
+    expect(runComplete(new Set(["a", "c"]), results)).toBe(false);
+    expect(runComplete(new Set(["a", "missing"]), results)).toBe(false);
+    expect(runComplete(new Set(), results)).toBe(true);
   });
 });

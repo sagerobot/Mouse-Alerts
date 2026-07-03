@@ -77,3 +77,41 @@ export function buildBenchTable(results: BenchResult[], sortKey: SortKey, expand
     `<tbody>${sortResults(results, sortKey).map((r) => row(r, expanded)).join("")}</tbody>`;
   return root;
 }
+
+/** Union of scenario names across done results, first-seen order. */
+export function scenarioNames(results: BenchResult[]): string[] {
+  const out: string[] = [];
+  for (const r of results) {
+    if (r.status !== "done") continue;
+    for (const s of r.suggestions ?? []) {
+      if (!out.includes(s.scenario)) out.push(s.scenario);
+    }
+  }
+  return out;
+}
+
+/** One column per done model: its replies for `scenario` (or an em-dash placeholder). */
+export function buildSideBySide(results: BenchResult[], scenario: string): HTMLElement {
+  const root = document.createElement("div");
+  root.className = "bench-sbs";
+  root.innerHTML = results
+    .filter((r) => r.status === "done")
+    .map((r) => {
+      const replies = (r.suggestions ?? []).find((s) => s.scenario === scenario)?.replies;
+      const body = replies?.length
+        ? replies.map((x) => `<div class="bench-sbs-reply">${esc(x)}</div>`).join("")
+        : `<div class="bench-sbs-reply">—</div>`;
+      return `<div class="bench-sbs-col" data-model="${esc(r.model)}"><div class="bench-sbs-head">${esc(r.model)}</div>${body}</div>`;
+    })
+    .join("");
+  return root;
+}
+
+/** Run-button re-enable condition: every picked model has reported done or error. */
+export function runComplete(picked: ReadonlySet<string>, results: ReadonlyMap<string, BenchResult>): boolean {
+  for (const m of picked) {
+    const r = results.get(m);
+    if (!r || r.status === "running") return false;
+  }
+  return true;
+}
