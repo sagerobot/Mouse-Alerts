@@ -171,7 +171,7 @@ Code without leaving the mouse.
   substring match of the foreground VS Code window's **title** against a cached project name wins;
   otherwise it falls back to the most-recently-turned project (the old daemon-wide behavior).
 
-**AI suggestions:** an optional LLM-generated section above the canned replies. Generation is
+**AI suggestions:** an optional LLM-generated section below the canned replies. Generation is
 kicked off in the background on every **Stop** (`Presenter::observe`) — never on the palette's
 critical path — via `[quick_reply.ai]` (`classify::AiConfig`: OpenAI-compatible chat-completions
 endpoint, `base_url` defaults to LM Studio's `http://localhost:1234/v1`, disabled by default) and
