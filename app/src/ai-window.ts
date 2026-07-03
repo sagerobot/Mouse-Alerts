@@ -1,0 +1,162 @@
+import "./theme.css";
+import "./ai-window.css";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { applyEnabledState, buildAiConfigStrip, readAiCard, type AiData } from "./ai-settings";
+import { buildBenchPanel, type BenchResult } from "./benchmark-ui";
+import { buildBenchTable, buildSideBySide, runComplete, scenarioNames, sortResults, type SortKey } from "./bench-table";
+
+const root = document.getElementById("ai-root")!;
+root.innerHTML =
+  `<div data-strip-mount></div>` +
+  `<div class="bench-controls" data-controls-mount></div>` +
+  `<div class="bench-view-toggle"><button class="view-table" type="button">Table</button>` +
+  `<button class="view-sbs" type="button">Side by side</button>` +
+  `<select class="sbs-scenario"></select><span class="bench-caption"></span></div>` +
+  `<div data-results-mount></div>`;
+
+const stripMount = root.querySelector<HTMLElement>("[data-strip-mount]")!;
+const controlsMount = root.querySelector<HTMLElement>("[data-controls-mount]")!;
+const resultsMount = root.querySelector<HTMLElement>("[data-results-mount]")!;
+const caption = root.querySelector<HTMLElement>(".bench-caption")!;
+const scenarioPick = root.querySelector<HTMLSelectElement>(".sbs-scenario")!;
+
+// ---- state ----
+const results = new Map<string, BenchResult>();
+let picked = new Set<string>();
+let sortKey: SortKey = null;
+let view: "table" | "sbs" = "table";
+const expanded = new Set<string>();
+let running = false;
+let stripSeq = 0;
+
+function renderResults() {
+  const list = [...results.values()];
+  scenarioPick.innerHTML = scenarioNames(list)
+    .map((s) => `<option value="${s.replace(/"/g, "&quot;")}">${s}</option>`)
+    .join("");
+  scenarioPick.style.display = view === "sbs" ? "" : "none";
+  resultsMount.replaceChildren(
+    view === "table"
+      ? buildBenchTable(list, sortKey, expanded)
+      : buildSideBySide(sortResults(list, sortKey), scenarioPick.value || scenarioNames(list)[0] || ""),
+  );
+  const runBtn = controlsMount.querySelector<HTMLButtonElement>(".bench-run");
+  if (runBtn && running && runComplete(picked, results)) {
+    running = false;
+    runBtn.disabled = false;
+  }
+}
+
+// ---- benchmark event stream (module-level: registered exactly once) ----
+listen<BenchResult>("ma://benchmark", (e) => {
+  results.set(e.payload.model, e.payload);
+  renderResults();
+});
+
+// ---- config strip ----
+async function mountStrip() {
+  const seq = ++stripSeq;
+  const qr = await invoke<any>("get_quick_replies");
+  if (seq !== stripSeq) return;
+  const data: AiData = {
+    enabled: qr.ai.enabled, baseUrl: qr.ai.baseUrl, model: qr.ai.model, apiKey: qr.ai.apiKey,
+    judgeBaseUrl: qr.judge.baseUrl, judgeModel: qr.judge.model, judgeApiKey: qr.judge.apiKey,
+  };
+  let models: string[] = [];
+  try { models = await invoke<string[]>("ai_list_models"); } catch { /* server down */ }
+  if (seq !== stripSeq) return;
+
+  const strip = buildAiConfigStrip(data, models);
+  stripMount.replaceChildren(strip);
+
+  const save = async () => {
+    const d = readAiCard(strip);
+    applyEnabledState(strip, d.enabled);
+    await invoke("set_ai_settings", {
+      enabled: d.enabled, baseUrl: d.baseUrl, model: d.model, apiKey: d.apiKey,
+      judgeBaseUrl: d.judgeBaseUrl, judgeModel: d.judgeModel, judgeApiKey: d.judgeApiKey,
+    }).catch(() => {});
+  };
+  strip.addEventListener("change", save); // in place — never re-mounts (mid-edit safety)
+  strip.querySelector(".ai-refresh")?.addEventListener("click", () => { mountStrip(); mountControls(); });
+  strip.querySelector(".ai-test")?.addEventListener("click", async () => {
+    const status = strip.querySelector<HTMLElement>(".ai-status")!;
+    status.removeAttribute("data-err");
+    status.textContent = "testing…";
+    try { status.textContent = "✓ " + (await invoke<string>("ai_test_connection")); }
+    catch (e) { status.dataset.err = "1"; status.textContent = String(e); }
+  });
+
+  mountControls(models);
+}
+
+// ---- benchmark controls (model checkboxes + judge + run) ----
+async function mountControls(models?: string[]) {
+  if (!models) {
+    try { models = await invoke<string[]>("ai_list_models"); } catch { models = []; }
+  }
+  const panel = buildBenchPanel(models);
+  panel.querySelector(".bench-results")?.remove(); // results render in [data-results-mount]
+  controlsMount.replaceChildren(panel);
+  panel.querySelector(".bench-run")!.addEventListener("click", () => {
+    const pick = [...panel.querySelectorAll<HTMLInputElement>(".bench-model:checked")].map((i) => i.value);
+    if (!pick.length || running) return;
+    picked = new Set(pick);
+    results.clear();
+    expanded.clear();
+    running = true;
+    (panel.querySelector(".bench-run") as HTMLButtonElement).disabled = true;
+    caption.textContent = "";
+    renderResults();
+    invoke("run_benchmark", {
+      models: pick,
+      useJudge: panel.querySelector<HTMLInputElement>(".bench-judge")!.checked,
+      savedAt: new Date().toISOString(),
+    }).catch(() => { running = false; (panel.querySelector(".bench-run") as HTMLButtonElement).disabled = false; });
+  });
+}
+
+// ---- results-area event delegation ----
+resultsMount.addEventListener("click", (ev) => {
+  const t = ev.target as HTMLElement;
+  const use = t.closest<HTMLButtonElement>(".bench-use");
+  if (use) {
+    const sel = stripMount.querySelector<HTMLSelectElement>(".ai-model");
+    if (sel) { sel.value = use.dataset.model ?? ""; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+    return;
+  }
+  const th = t.closest<HTMLElement>("th[data-sort]");
+  if (th) { sortKey = th.dataset.sort as SortKey; renderResults(); return; }
+  const rowEl = t.closest<HTMLElement>("tr.bench-row[data-model]");
+  if (rowEl) {
+    const m = rowEl.dataset.model!;
+    if (expanded.has(m)) expanded.delete(m); else expanded.add(m);
+    renderResults();
+  }
+});
+root.querySelector(".view-table")!.addEventListener("click", () => { view = "table"; renderResults(); });
+root.querySelector(".view-sbs")!.addEventListener("click", () => { view = "sbs"; renderResults(); });
+scenarioPick.addEventListener("change", renderResults);
+
+// ---- hydrate last run from disk ----
+invoke<{ savedAt: string | null; results: BenchResult[] }>("get_benchmark_results").then((v) => {
+  if (results.size > 0 || !v.results.length) return; // a live run beats stale disk data
+  for (const r of v.results) results.set(r.model, r);
+  if (v.savedAt) caption.textContent = `from ${new Date(v.savedAt).toLocaleString()}`;
+  renderResults();
+}).catch(() => {});
+
+// ---- focus refresh: ONLY the enable toggle + greying (never rebuild fields mid-edit) ----
+window.addEventListener("focus", async () => {
+  try {
+    const qr = await invoke<any>("get_quick_replies");
+    const box = stripMount.querySelector<HTMLInputElement>(".ai-enabled");
+    if (box && box.checked !== qr.ai.enabled) {
+      box.checked = qr.ai.enabled;
+      applyEnabledState(stripMount.firstElementChild as HTMLElement, qr.ai.enabled);
+    }
+  } catch { /* daemon busy: skip */ }
+});
+
+mountStrip();

@@ -3,8 +3,7 @@ import "./settings.css";
 import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
-import { applyEnabledState, buildAiCard, readAiCard, type AiData } from "./ai-settings";
-import { buildBenchCard, buildBenchPanel, type BenchResult } from "./benchmark-ui";
+import { buildAiDrawerCard } from "./ai-settings";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
@@ -95,97 +94,24 @@ invoke<QuickReplyData>("get_quick_replies").then((d) => {
   if (sel) sel.value = d.button;
 }).catch(() => {});
 
-// ---- AI suggestions card (Quick Replies drawer) ----
-// Pure builder/reader live in ai-settings.ts; all invoke() wiring is here. Change events save
-// and toggle the greyed-out state IN PLACE (applyEnabledState) — they never rebuild the card,
-// because mountAiCard's ai_list_models round-trip can take seconds (offline server) and a late
-// replaceChildren would rebuild from stale data, silently discarding whatever the user typed
-// meanwhile. mountAiCard() re-runs ONLY on the explicit refresh button (guarded by aiMountSeq
-// so a stale slow mount can't clobber a newer one). Note for Task 14: mountAiCard can still run
-// more than once, so keep listen() calls OUT of it — a listener registered inside would stack a
-// new subscription on every refresh.
-const aiMount = panel.querySelector<HTMLElement>("[data-ai-mount]");
-let aiMountSeq = 0;
-
-// Benchmark result cards stream in over ma://benchmark, keyed by model. mountAiCard can re-run
-// (refresh button), so the listener is registered ONCE at module scope and re-pointed at the
-// current mount's .bench-results div/card map — never inside mountAiCard, or re-mounts would
-// stack duplicate subscriptions.
-let currentResults: HTMLElement | null = null;
-let currentBenchCards = new Map<string, HTMLElement>();
-
-listen<BenchResult>("ma://benchmark", (e) => {
-  if (!currentResults) return;
-  const el = buildBenchCard(e.payload);
-  const prev = currentBenchCards.get(e.payload.model);
-  if (prev) prev.replaceWith(el); else currentResults.appendChild(el);
-  currentBenchCards.set(e.payload.model, el);
-});
-
-async function mountAiCard() {
-  if (!aiMount) return;
-  const seq = ++aiMountSeq;
+// ---- AI drawer stub: enable toggle + door to the dedicated window ----
+async function mountAiDrawer() {
+  const mount = panel.querySelector<HTMLElement>("[data-ai-mount]");
+  if (!mount) return;
   const qr = await invoke<any>("get_quick_replies");
-  if (seq !== aiMountSeq) return;
-  const data: AiData = {
-    enabled: qr.ai.enabled, baseUrl: qr.ai.baseUrl, model: qr.ai.model, apiKey: qr.ai.apiKey,
-    judgeBaseUrl: qr.judge.baseUrl, judgeModel: qr.judge.model, judgeApiKey: qr.judge.apiKey,
-  };
-  let models: string[] = [];
-  try { models = await invoke<string[]>("ai_list_models"); } catch { /* server down: empty list */ }
-  if (seq !== aiMountSeq) return;
-  const card = buildAiCard(data, models);
-  aiMount.replaceChildren(card);
-
-  const benchMount = card.querySelector<HTMLElement>("[data-bench-mount]")!;
-  const benchPanel = buildBenchPanel(models);
-  benchMount.replaceChildren(benchPanel);
-  currentResults = benchPanel.querySelector<HTMLElement>(".bench-results")!;
-  currentBenchCards = new Map();
-
-  benchPanel.querySelector(".bench-run")!.addEventListener("click", () => {
-    const picked = [...benchPanel.querySelectorAll<HTMLInputElement>(".bench-model:checked")].map((i) => i.value);
-    if (!picked.length) return;
-    currentResults!.replaceChildren();
-    currentBenchCards.clear();
-    invoke("run_benchmark", {
-      models: picked,
-      useJudge: benchPanel.querySelector<HTMLInputElement>(".bench-judge")!.checked,
-    }).catch(() => {});
-  });
-
-  benchPanel.querySelector(".bench-results")!.addEventListener("click", (ev) => {
-    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".bench-use");
-    if (!btn) return;
-    const sel = card.querySelector<HTMLSelectElement>(".ai-model")!;
-    sel.value = btn.dataset.model ?? "";
-    sel.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-
-  card.addEventListener("change", async () => {
-    const d = readAiCard(card);
-    // Grey in place — buildAiCard renders the same disabled state from data on a fresh mount,
-    // so the two paths agree.
-    applyEnabledState(card, d.enabled);
+  const card = buildAiDrawerCard(qr.ai.enabled);
+  mount.replaceChildren(card);
+  card.querySelector(".ai-enabled")!.addEventListener("change", async (ev) => {
+    const enabled = (ev.target as HTMLInputElement).checked;
+    const q = await invoke<any>("get_quick_replies"); // pass other fields through unchanged
     await invoke("set_ai_settings", {
-      enabled: d.enabled, baseUrl: d.baseUrl, model: d.model, apiKey: d.apiKey,
-      judgeBaseUrl: d.judgeBaseUrl, judgeModel: d.judgeModel, judgeApiKey: d.judgeApiKey,
+      enabled, baseUrl: q.ai.baseUrl, model: q.ai.model, apiKey: q.ai.apiKey,
+      judgeBaseUrl: q.judge.baseUrl, judgeModel: q.judge.model, judgeApiKey: q.judge.apiKey,
     }).catch(() => {});
   });
-  card.querySelector(".ai-refresh")?.addEventListener("click", () => mountAiCard());
-  card.querySelector(".ai-test")?.addEventListener("click", async () => {
-    const status = card.querySelector<HTMLElement>(".ai-status")!;
-    status.removeAttribute("data-err");
-    status.textContent = "testing…";
-    try {
-      status.textContent = "✓ " + (await invoke<string>("ai_test_connection"));
-    } catch (e) {
-      status.dataset.err = "1";
-      status.textContent = String(e);
-    }
-  });
+  card.querySelector(".ai-open")!.addEventListener("click", () => invoke("show_ai_window"));
 }
-mountAiCard().catch(() => {});
+mountAiDrawer();
 
 // Show the live count of active Claude Code sessions in the status line; refresh periodically.
 async function refreshStatus() {

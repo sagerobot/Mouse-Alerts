@@ -45,7 +45,7 @@ const TIPS = {
   volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
   chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
   hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
-  aiSuggest: "Point at a local (or OpenAI-compatible) model server to suggest quick-reply text based on Claude's last message, in addition to the rules above. Your API key stays on this machine and is only sent to the endpoint you configure.",
+  aiSuggest: "Suggest quick-reply text from a local (or OpenAI-compatible) model server, based on Claude's last message, in addition to the rules above. Configure models and run benchmarks in the AI window.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [

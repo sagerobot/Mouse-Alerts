@@ -16,6 +16,7 @@ export default defineConfig(async () => ({
         main: "index.html",
         settings: "settings.html",
         palette: "palette.html",
+        ai: "ai.html",
       },
     },
   },

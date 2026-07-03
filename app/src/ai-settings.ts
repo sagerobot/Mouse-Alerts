@@ -63,28 +63,6 @@ export function buildAiDrawerCard(enabled: boolean): HTMLElement {
   return root;
 }
 
-// DELETE in ai-window wiring task (Task 6)
-export function buildAiCard(data: AiData, models: string[]): HTMLElement {
-  const dis = data.enabled ? "" : " disabled";
-  const root = document.createElement("div");
-  root.className = "qr-card ai-card";
-  root.innerHTML =
-    `<div class="qr-card-head"><label><input class="ai-enabled" type="checkbox"${data.enabled ? " checked" : ""}/> AI suggestions</label></div>` +
-    `<label class="ai-row">endpoint <input class="ai-base-url" type="text" value="${esc(data.baseUrl)}"${dis}/></label>` +
-    `<label class="ai-row">model <select class="ai-model"${dis}>${modelOptions(data.model, models)}</select>` +
-    `<button class="ai-refresh" type="button" title="Refresh model list"${dis}>↻</button></label>` +
-    `<label class="ai-row">API key <input class="ai-api-key" type="password" value="${esc(data.apiKey)}"${dis}/></label>` +
-    `<div class="ai-row"><button class="ai-test" type="button"${dis}>Test connection</button><span class="ai-status"></span></div>` +
-    `<details class="ai-judge"><summary>Judging (benchmark only)</summary>` +
-    `<label class="ai-row">judge endpoint <input class="ai-judge-base-url" type="text" value="${esc(data.judgeBaseUrl)}"${dis}/></label>` +
-    `<label class="ai-row">judge model <input class="ai-judge-model" type="text" value="${esc(data.judgeModel)}"${dis}/></label>` +
-    `<label class="ai-row">judge API key <input class="ai-judge-api-key" type="password" value="${esc(data.judgeApiKey)}"${dis}/></label>` +
-    `</details>` +
-    `<div data-bench-mount></div>`;
-  root.querySelector<HTMLSelectElement>(".ai-model")!.value = data.model;
-  return root;
-}
-
 /** Toggle the card's field disabled state in place (everything except the enable checkbox). */
 export function applyEnabledState(root: HTMLElement, enabled: boolean): void {
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>(
