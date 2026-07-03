@@ -48,8 +48,36 @@ const TIPS = {
   aiSuggest: "Suggest quick-reply text from a local (or OpenAI-compatible) model server, based on Claude's last message, in addition to the rules above. Configure models and run benchmarks in the AI window.",
 };
 
-const DRAWERS: { name: string; body: string }[] = [
-  { name: "Appearance", body:
+// ---- inline icons (24x24, currentColor) ----
+const STROKE = `fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+const ICONS: Record<string, string> = {
+  bell: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>`,
+  speaker: `<svg viewBox="0 0 24 24" ${STROKE}><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>`,
+  wave: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M3 10v4"/><path d="M7 7v10"/><path d="M11 4v16"/><path d="M15 7v10"/><path d="M19 10v4"/></svg>`,
+  vscode: `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M17 3 8.2 10.8 4.2 7.7 2 8.8v6.4l2.2 1.1 4-3.1L17 21l5-2V5l-5-2zm0 4.9v8.2L11.1 12 17 7.9z"/></svg>`,
+  gamepad: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M6 11h4"/><path d="M8 9v4"/><circle cx="15.5" cy="10" r="1"/><circle cx="18" cy="13" r="1"/><path d="M17.3 6H6.7a4.7 4.7 0 0 0-4.6 5.6l.8 4.3A2.9 2.9 0 0 0 7.8 17.4L9.4 16h5.2l1.6 1.4a2.9 2.9 0 0 0 4.9-1.5l.8-4.3A4.7 4.7 0 0 0 17.3 6z"/></svg>`,
+  palette: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M12 3a9 9 0 1 0 0 18 2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2h1a4 4 0 0 0 4-4c0-5-4-9-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="8.5" r="1"/></svg>`,
+  target: `<svg viewBox="0 0 24 24" ${STROKE}><circle cx="12" cy="12" r="7"/><path d="M12 2v4"/><path d="M12 18v4"/><path d="M2 12h4"/><path d="M18 12h4"/></svg>`,
+  chat: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.6 8.6 0 0 1-3.6-.8L3 21l1.9-5.9a8.4 8.4 0 1 1 16.1-3.6z"/></svg>`,
+  gear: `<svg viewBox="0 0 24 24" ${STROKE}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
+  power: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M12 2v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>`,
+};
+function ico(name: string, colorCls: string): string {
+  return `<span class="sp-ico ${colorCls}">${ICONS[name]}</span>`;
+}
+function card(icon: string, colorCls: string, label: string, control: string, extraCls = "", tip?: string): string {
+  return `<div class="sp-card${extraCls ? " " + extraCls : ""}">${ico(icon, colorCls)}<span class="sp-card-label">${label}${tip ? info(tip) : ""}</span>${control}</div>`;
+}
+function navRow(id: string, icon: string, colorCls: string, label: string): string {
+  return `<button class="sp-nav-row" data-nav="${id}">${ico(icon, colorCls)}<span class="sp-nav-label">${label}</span><span class="sp-chevron">›</span></button>`;
+}
+function page(id: string, title: string, body: string): string {
+  return `<section class="sp-view" data-page="${id}"><div class="sp-page-head"><button class="sp-back" data-nav-back aria-label="Back">‹</button><span class="sp-page-title">${title}</span></div><div class="sp-page-body">${body}</div></section>`;
+}
+
+// The five sections behind the nav rows (consolidated from the old seven drawers).
+const PAGES: { id: string; title: string; icon: string; color: string; body: string }[] = [
+  { id: "appearance", title: "Appearance", icon: "palette", color: "sp-c-media", body:
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Theme${info(TIPS.theme)}</span>` +
       `<div class="sp-swatches" data-setting="theme" data-type="swatches">` +
       THEMES.map((t) => `<button class="sp-swatch" data-value="${t}" title="${THEME_LABEL[t]}"><span class="sp-swatch-prev sp-prev-${t}"></span><span class="sp-swatch-name">${THEME_LABEL[t]}</span></button>`).join("") +
@@ -59,7 +87,7 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Reduce motion", toggle("reduce_motion"), TIPS.reduceMotion) +
       row("Theme-faithful colors", toggle("theme_faithful"), TIPS.faithful),
   },
-  { name: "Sound", body:
+  { id: "sound", title: "Sound", icon: "speaker", color: "sp-c-media", body:
       `<div class="sp-row"><span class="sp-row-label">Chime${info(TIPS.chime)}</span>` +
       `<select class="sp-select" data-setting="sound_chime" data-type="select">` +
       `<option value="chime">Chime</option><option value="soft">Soft</option><option value="ping">Ping</option><option value="marimba">Marimba</option>` +
@@ -67,16 +95,14 @@ const DRAWERS: { name: string; body: string }[] = [
       `<button class="sp-action" data-action="preview_chime">▶ Preview chime</button>` +
       row("Only play when I'm away", toggle("sound_only_when_away"), TIPS.onlyAway),
   },
-  { name: "Attention", body:
-      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg),
-  },
-  { name: "Media", body:
+  { id: "focus", title: "Focus", icon: "target", color: "sp-c-warn", body:
+      row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg) +
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
       row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
       row("Keep Spotify playing", toggle("keep_spotify_playing"), TIPS.keepSpotifyPlaying) +
       row("Answer questions from the box", toggle("answer_from_box"), TIPS.answerFromBox),
   },
-  { name: "Quick Replies", body:
+  { id: "quick-replies", title: "Quick Replies", icon: "chat", color: "sp-c-ok", body:
       row("Enable quick replies", toggle("qr_enabled"), TIPS.quickReplies) +
       `<div class="sp-row"><span class="sp-row-label">Trigger button</span>` +
       `<select class="sp-select" data-setting="qr_button" data-type="select">` +
@@ -85,13 +111,10 @@ const DRAWERS: { name: string; body: string }[] = [
       `<div data-qr-mount></div>` +
       `<div class="sp-row sp-row-col"><span class="sp-row-label">AI-suggested replies${info(TIPS.aiSuggest)}</span><div data-ai-mount></div></div>`,
   },
-  { name: "Updates", body:
-      `<div class="sp-row sp-row-col"><span class="sp-row-label">Updates${info(TIPS.updates)}</span></div>` +
-      `<div data-updates-mount></div>`,
-  },
-  { name: "General", body:
+  { id: "general", title: "General", icon: "gear", color: "sp-c-code", body:
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Claude Code integration${info(TIPS.hookSetup)}</span><div data-hook-mount></div></div>` +
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">Updates${info(TIPS.updates)}</span><div data-updates-mount></div></div>` +
       row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`, TIPS.patterns),
   },
 ];
@@ -116,40 +139,36 @@ export function setSpotifyLock(panel: HTMLElement, disabled: boolean): void {
   if (rowEl) rowEl.classList.toggle("sp-row-disabled", disabled);
 }
 
-// The volume slider only matters while Sound is on; grey it out (and block interaction)
-// otherwise. The slider lives in the command center (a .sp-master row), not a .sp-row, so we
-// dim whichever container holds it. Pure DOM so it is unit-testable.
+// The volume slider only matters while Sound is on; grey out its home card (and block
+// interaction) otherwise. Pure DOM so it is unit-testable.
 export function setSoundLock(panel: HTMLElement, disabled: boolean): void {
   const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]');
   if (slider) slider.toggleAttribute("disabled", disabled);
-  const container = slider?.closest<HTMLElement>(".sp-master, .sp-row");
+  const container = slider?.closest<HTMLElement>(".sp-card, .sp-row");
   if (container) container.classList.toggle("sp-row-disabled", disabled);
 }
 
 export function buildPanel(): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "sp-panel";
+  panel.dataset.view = "home";
+  const home =
+    `<section class="sp-view" data-page="home"><div class="sp-page-body">` +
+      `<div class="sp-hero" data-action="pause" title="${TIPS.alerts}">${ico("bell", "sp-c-ok")}<span class="sp-hero-text"><span class="sp-hero-title">Alerts</span><span class="sp-hero-sub"></span></span><span class="sp-master-tog"></span></div>` +
+      card("speaker", "sp-c-media", "Sound", toggle("sound_enabled"), "", TIPS.sound) +
+      card("wave", "sp-c-media", "Volume",
+        `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"><span class="sp-vol-val"></span>`,
+        "sp-card-volume", TIPS.volume) +
+      card("vscode", "sp-c-code", "Hide in VS Code", toggle("suppress_in_vscode"), "", TIPS.vscode) +
+      card("gamepad", "sp-c-game", "Game Mode",
+        `<button class="sp-toggle sp-gm-switch" role="switch" data-setting="game_mode" data-type="toggle">${ICONS.power}</button>`,
+        "sp-card-game", TIPS.gameMode) +
+      `<nav class="sp-nav">` + PAGES.map((p) => navRow(p.id, p.icon, p.color, p.title)).join("") + `</nav>` +
+      `<button class="sp-quit" data-action="quit" title="${TIPS.quit}">${ICONS.power}<span>Quit Mouse Alerts</span></button>` +
+    `</div></section>`;
   panel.innerHTML =
     `<div class="sp-tail"></div>` +
-    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-status" title="${TIPS.status}">Listening</span></div>` +
-    // Command center: the everyday controls — alerts on/off, sound, and hide-in-VS-Code.
-    `<div class="sp-cc">` +
-      `<div class="sp-master" data-action="pause"><span class="sp-master-label">Alerts Active${info(TIPS.alerts)}</span><span class="sp-master-tog"></span></div>` +
-      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Sound${info(TIPS.sound)}</span>` +
-        `<button class="sp-toggle" role="switch" data-setting="sound_enabled" data-type="toggle"></button></div>` +
-      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Volume${info(TIPS.volume)}</span>` +
-        `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"></div>` +
-      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Hide in VS Code${info(TIPS.vscode)}</span>` +
-        `<button class="sp-toggle" role="switch" data-setting="suppress_in_vscode" data-type="toggle"></button></div>` +
-      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Game mode${info(TIPS.gameMode)}</span>` +
-        `<button class="sp-toggle" role="switch" data-setting="game_mode" data-type="toggle"></button></div>` +
-    `</div>` +
-    `<div class="sp-drawers">` +
-    DRAWERS.map((d) =>
-      `<div class="sp-drawer"><div class="sp-drawer-head"><span class="sp-drawer-title">${d.name}</span><span class="sp-chevron">›</span></div>` +
-      `<div class="sp-drawer-body">${d.body}</div></div>`
-    ).join("") +
-    `</div>` +
-    `<div class="sp-foot"><button class="sp-foot-btn" data-action="quit" title="${TIPS.quit}">Quit Mouse Alerts</button></div>`;
+    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-pill"><span class="sp-dot"></span><span class="sp-status" title="${TIPS.status}">Listening</span></span></div>` +
+    `<div class="sp-views">` + home + PAGES.map((p) => page(p.id, p.title, p.body)).join("") + `</div>`;
   return panel;
 }
