@@ -2,4 +2,6 @@
 //! Pure functions (prompt/parse) are unit-tested; the HTTP client is tested against wiremock.
 
 mod parse;
-pub use parse::parse_suggestions;
+mod prompt;
+pub use parse::{parse_suggestions, parse_judge};
+pub use prompt::*;

@@ -1,5 +1,7 @@
 //! Tolerant extraction of reply suggestions from raw model output.
 
+use crate::prompt::JudgeVerdict;
+
 const MAX_REPLIES: usize = 4;
 const MAX_REPLY_CHARS: usize = 80;
 
@@ -66,6 +68,51 @@ fn matching_bracket(s: &str) -> Option<usize> {
             '"' => in_str = !in_str,
             '[' if !in_str => depth += 1,
             ']' if !in_str => { depth -= 1; if depth == 0 { return Some(i); } }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Parse the judge's JSON object (tolerantly: first `{...}` in the text with a non-empty
+/// numeric "scores" array and a "verdict" string).
+pub fn parse_judge(raw: &str) -> Option<JudgeVerdict> {
+    let cleaned = strip_think(raw);
+    let v = first_json_object(&cleaned)?;
+    let scores: Vec<f64> = v["scores"].as_array()?
+        .iter().filter_map(|s| s.as_f64()).collect();
+    if scores.is_empty() { return None; }
+    Some(JudgeVerdict {
+        avg: scores.iter().sum::<f64>() / scores.len() as f64,
+        verdict: v["verdict"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+/// The first substring that parses as a JSON object (brace matching, string/escape aware).
+fn first_json_object(s: &str) -> Option<serde_json::Value> {
+    for (i, c) in s.char_indices() {
+        if c != '{' { continue; }
+        if let Some(end) = matching_brace(&s[i..]) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&s[i..=i + end]) {
+                if v.is_object() { return Some(v); }
+            }
+        }
+    }
+    None
+}
+
+/// Byte index of the `}` matching the `{` at byte 0; None if unbalanced.
+fn matching_brace(s: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut escape = false;
+    for (i, c) in s.char_indices() {
+        if escape { escape = false; continue; }
+        match c {
+            '\\' if in_str => escape = true,
+            '"' => in_str = !in_str,
+            '{' if !in_str => depth += 1,
+            '}' if !in_str => { depth -= 1; if depth == 0 { return Some(i); } }
             _ => {}
         }
     }
