@@ -229,6 +229,7 @@ pub fn run() {
             updater::install_update,
             updater::restart_app,
             benchmark::run_benchmark,
+            benchmark::get_benchmark_results,
         ])
         .setup(|app| {
             // Register the daemon to launch at login.

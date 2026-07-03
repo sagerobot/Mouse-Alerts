@@ -5,7 +5,53 @@
 
 use crate::settings_window::{endpoint_from, judge_endpoint_from, AppState};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
+
+/// %APPDATA%\mouse-alerts\benchmark.json — benchmark DATA, deliberately not config.toml.
+pub fn bench_file_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|d| d.join("mouse-alerts").join("benchmark.json"))
+}
+
+/// Start a new run: replace the file with an empty result set stamped `saved_at`.
+pub fn reset_results_file(path: &Path, saved_at: &str) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(
+        path,
+        json!({ "savedAt": saved_at, "results": [] }).to_string(),
+    );
+}
+
+/// Parsed file contents; absence or garbage reads as the empty shape.
+pub fn read_results_file(path: &Path) -> Value {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .filter(|v| v["results"].is_array())
+        .unwrap_or_else(|| json!({ "savedAt": null, "results": [] }))
+}
+
+/// Replace-or-append `result` by its "model" key, preserving savedAt. Best-effort.
+pub fn upsert_result(path: &Path, result: &Value) {
+    let mut v = read_results_file(path);
+    let results = v["results"].as_array_mut().expect("shape guaranteed by read_results_file");
+    match results.iter_mut().find(|r| r["model"] == result["model"]) {
+        Some(slot) => *slot = result.clone(),
+        None => results.push(result.clone()),
+    }
+    let _ = std::fs::write(path, v.to_string());
+}
+
+/// The last benchmark run (possibly from a previous daemon session).
+#[tauri::command]
+pub fn get_benchmark_results() -> Value {
+    match bench_file_path() {
+        Some(p) => read_results_file(&p),
+        None => json!({ "savedAt": null, "results": [] }),
+    }
+}
 
 /// Pure payload builder for a finished model (unit-tested).
 fn benchmark_payload_done(
@@ -47,7 +93,10 @@ async fn timed_run(
 }
 
 #[tauri::command]
-pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool) {
+pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String) {
+    let file = bench_file_path();
+    if let Some(p) = &file { reset_results_file(p, &saved_at); }
+
     // Snapshot config + the latest real exchange up front (locks dropped before any await).
     let (ep, judge_ep, real_exchange) = {
         let st = app.state::<AppState>();
@@ -74,7 +123,12 @@ pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool)
         // Cold run = scenario 0 (includes any JIT model load on the server side).
         let (cold_ms, first_replies) = match timed_run(&ep, &model, &scenarios[0].1).await {
             Ok(r) => r,
-            Err(e) => { emit(&app, json!({ "model": model, "status": "error", "error": e })); continue; }
+            Err(e) => {
+                let payload = json!({ "model": model, "status": "error", "error": e });
+                if let Some(p) = &file { upsert_result(p, &payload); }
+                emit(&app, payload);
+                continue;
+            }
         };
         let mut results: Vec<(String, Vec<String>)> = vec![(scenarios[0].0.clone(), first_replies)];
         let mut warm: Vec<u128> = Vec::new();
@@ -86,13 +140,17 @@ pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool)
             }
         }
         if let Some(e) = failed {
-            emit(&app, json!({ "model": model, "status": "error", "error": e }));
+            let payload = json!({ "model": model, "status": "error", "error": e });
+            if let Some(p) = &file { upsert_result(p, &payload); }
+            emit(&app, payload);
             continue;
         }
         let verdict = if judge_available {
             suggest::judge(&judge_ep, &results).await.ok() // judge failure -> unscored card, not an error
         } else { None };
-        emit(&app, benchmark_payload_done(&model, cold_ms, warm, &results, verdict));
+        let payload = benchmark_payload_done(&model, cold_ms, warm, &results, verdict);
+        if let Some(p) = &file { upsert_result(p, &payload); }
+        emit(&app, payload);
     }
 }
 
@@ -128,5 +186,49 @@ mod tests {
     fn warm_average_of_empty_is_zero() {
         let v = benchmark_payload_done("m", 1, vec![], &[], None);
         assert_eq!(v["warmMs"], 0);
+    }
+
+    #[test]
+    fn results_file_round_trip_upsert_and_reset() {
+        let dir = std::env::temp_dir().join(format!("ma-bench-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("benchmark.json");
+
+        // Missing file -> empty shape.
+        let v = read_results_file(&path);
+        assert!(v["results"].as_array().unwrap().is_empty());
+
+        reset_results_file(&path, "2026-07-03T10:00:00Z");
+        upsert_result(&path, &json!({ "model": "m1", "status": "done", "warmMs": 1500 }));
+        upsert_result(&path, &json!({ "model": "m2", "status": "error", "error": "HTTP 500" }));
+        // Upsert replaces same-model entries in place.
+        upsert_result(&path, &json!({ "model": "m1", "status": "done", "warmMs": 900 }));
+
+        let v = read_results_file(&path);
+        assert_eq!(v["savedAt"], "2026-07-03T10:00:00Z");
+        let results = v["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0]["model"], "m1");
+        assert_eq!(results[0]["warmMs"], 900); // replaced, not duplicated
+        assert_eq!(results[1]["model"], "m2");
+
+        // A new reset replaces results (last run only).
+        reset_results_file(&path, "2026-07-03T11:00:00Z");
+        let v = read_results_file(&path);
+        assert!(v["results"].as_array().unwrap().is_empty());
+        assert_eq!(v["savedAt"], "2026-07-03T11:00:00Z");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn garbage_results_file_reads_as_empty() {
+        let dir = std::env::temp_dir().join(format!("ma-bench-garbage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("benchmark.json");
+        std::fs::write(&path, "not json").unwrap();
+        let v = read_results_file(&path);
+        assert!(v["results"].as_array().unwrap().is_empty());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
