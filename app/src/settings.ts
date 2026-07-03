@@ -8,6 +8,7 @@ import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
 import { playChime } from "./sound";
+import { navigateTo, goBack } from "./panel-nav";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
@@ -52,8 +53,10 @@ function reflect(s: Settings) {
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
-  const master = panel.querySelector<HTMLElement>('.sp-master[data-action="pause"]');
-  if (master) master.dataset.paused = String(s.paused);
+  panel.dataset.paused = String(s.paused);
+  panel.dataset.reduceMotion = String(!!s.reduceMotion);
+  const volOut = panel.querySelector<HTMLElement>(".sp-vol-val");
+  if (volOut) volOut.textContent = `${Math.round((s.soundVolume ?? 0.6) * 100)}%`;
 }
 
 invoke<Settings>("get_settings").then(reflect).catch(() => {
@@ -149,11 +152,10 @@ listen<number>("ma://update-progress", (e) => {
   renderUpdates();
 });
 
-// Tray "Install update" opens the panel to this drawer.
+// Tray "Install update" opens the panel to the General page (updates live there now).
 listen("ma://focus-updates", () => {
-  const drawer = updMount.closest<HTMLElement>(".sp-drawer");
-  if (drawer && !drawer.classList.contains("open")) drawer.classList.add("open");
-  setTimeout(() => drawer?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+  navigateTo(panel, "general");
+  setTimeout(() => updMount.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
 });
 
 // Tray-originated setting change (currently just Game mode) — re-read and reflect.
@@ -168,8 +170,8 @@ function renderHook(status: HookStatus, justChanged = false) {
 }
 invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
 
-// The window is fixed-size (resizing a transparent WebView2 window flashes); the drawers scroll
-// inside it and animate open via CSS — no window resize, so no flash.
+// The window is fixed-size (resizing a transparent WebView2 window flashes); section pages
+// slide over the home view via CSS transforms — no window resize, so no flash.
 
 async function setSetting(key: string, value: unknown) {
   if (key === "launch_at_login") await invoke("set_launch_at_login", { on: value });
@@ -179,14 +181,9 @@ async function setSetting(key: string, value: unknown) {
 // One delegated click handler for the whole panel.
 panel.addEventListener("click", async (e) => {
   const el = e.target as HTMLElement;
-  const head = el.closest(".sp-drawer-head");
-  if (head) {
-    const drawer = head.parentElement!;
-    const opened = drawer.classList.toggle("open");
-    // Scroll the opened drawer into view after the expand animation settles.
-    if (opened) setTimeout(() => drawer.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
-    return;
-  }
+  if (el.closest("[data-nav-back]")) { goBack(panel); return; }
+  const nav = el.closest<HTMLElement>(".sp-nav-row[data-nav]");
+  if (nav) { navigateTo(panel, nav.dataset.nav!); return; }
 
   // Quick-reply enable toggle (not a generic set_setting key).
   const qrToggle = el.closest<HTMLButtonElement>('.sp-toggle[data-setting="qr_enabled"]');
@@ -263,10 +260,8 @@ panel.addEventListener("click", async (e) => {
 
   const action = el.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === "pause") {
-    const master = panel.querySelector<HTMLElement>('.sp-master[data-action="pause"]');
-    if (!master) return;
-    const paused = master.dataset.paused !== "true";
-    master.dataset.paused = String(paused);
+    const paused = panel.dataset.paused !== "true";
+    panel.dataset.paused = String(paused);
     await invoke("set_paused", { paused });
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
@@ -316,10 +311,14 @@ panel.addEventListener("click", async (e) => {
   }
 });
 
-// Slider is an input event, not click.
 panel.addEventListener("input", async (e) => {
   const slider = (e.target as HTMLElement).closest<HTMLInputElement>(".sp-slider");
-  if (slider) await setSetting(slider.dataset.setting!, Number(slider.value));
+  if (!slider) return;
+  if (slider.dataset.setting === "sound_volume") {
+    const out = panel.querySelector<HTMLElement>(".sp-vol-val");
+    if (out) out.textContent = `${Math.round(Number(slider.value) * 100)}%`;
+  }
+  await setSetting(slider.dataset.setting!, Number(slider.value));
 });
 
 panel.addEventListener("change", async (e) => {
@@ -329,4 +328,11 @@ panel.addEventListener("change", async (e) => {
   if (chimeSel) { await setSetting("sound_chime", chimeSel.value); return; }
   // Editing a trigger/response text field: persist on change (fires on blur/Enter).
   if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }
+});
+
+// The window hides on focus loss (Rust side); reset to home so every open starts
+// at the top level. Esc steps back from a section page (no-op on home).
+window.addEventListener("blur", () => goBack(panel));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") goBack(panel);
 });
