@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, primaryButton, type Payload } from "./render";
+import { renderBox, primaryButton, applySummary, fadeSummary, summaryEventMatches, type Payload, type SummaryEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,6 +21,18 @@ function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: b
 }
 listen<{ theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithful?: boolean }>("ma://settings", (e) => applySettings(e.payload));
 
+// The currently rendered box + its payload, for late ma://alert-summary delivery. The box
+// window is hidden Rust-side without notifying us, so this may point at a hidden box —
+// applying a summary to it is harmless (replaced wholesale on the next ma://show).
+let current: { box: HTMLElement; payload: Payload } | null = null;
+let summaryTimer: number | undefined;
+
+listen<SummaryEvent>("ma://alert-summary", (e) => {
+  if (!current || !summaryEventMatches(current.payload, e.payload)) return;
+  clearTimeout(summaryTimer);
+  applySummary(current.box, e.payload.summary);
+});
+
 listen<Payload>("ma://show", async (e) => {
   const box = renderBox(
     e.payload,
@@ -29,6 +41,12 @@ listen<Payload>("ma://show", async (e) => {
     (index) => invoke("answer_question", { index }),
     () => invoke("toggle_media"),
   );
+  clearTimeout(summaryTimer);
+  current = { box, payload: e.payload };
+  if (e.payload.kind === "notification" && e.payload.summaryPending && !e.payload.aiSummary) {
+    // One second past the daemon's 15s generation timeout: nothing is coming — fade the shimmer.
+    summaryTimer = window.setTimeout(() => fadeSummary(box), 16_000);
+  }
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
   root.replaceChildren(box);

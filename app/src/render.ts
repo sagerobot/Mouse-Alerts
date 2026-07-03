@@ -17,6 +17,9 @@ export type Payload = {
   soundVolume?: number;
   options?: { label: string; description: string }[];
   answerable?: boolean;
+  summaryPending?: boolean;
+  aiSummary?: string | null;
+  turn?: number;
 };
 
 export function basename(p: string): string {
@@ -121,6 +124,23 @@ export function renderBox(
   glance.textContent = glanceLine(p);
   box.appendChild(glance);
 
+  // AI summary slot (Notification only). Reserved at creation with a fixed two-line height —
+  // the window anchors the OK button under the cursor at show time, so content arriving later
+  // must never move it. The shimmer swaps to text via applySummary (ma://alert-summary) or
+  // fades out via fadeSummary (16s timeout in main.ts); geometry never changes.
+  if (p.kind === "notification" && (p.aiSummary || p.summaryPending)) {
+    const slot = document.createElement("div");
+    slot.className = "ma-summary";
+    if (p.aiSummary) {
+      slot.classList.add("ma-summary-ready");
+      slot.textContent = p.aiSummary;
+    } else {
+      slot.classList.add("ma-summary-pending");
+      slot.innerHTML = '<span class="ma-summary-dots"><span></span><span></span><span></span></span>';
+    }
+    box.appendChild(slot);
+  }
+
   // Question options as cards (label + description); else the plain detail block.
   if (p.kind === "question" && p.options && p.options.length) {
     const list = document.createElement("div");
@@ -210,6 +230,33 @@ export function primaryButton(box: HTMLElement): HTMLElement | null {
   return box.querySelector<HTMLElement>(".ma-btn-allow")
     ?? box.querySelector<HTMLElement>(".ma-btn-ask")
     ?? box.querySelector<HTMLElement>(".ma-btn");
+}
+
+/** Fill the reserved summary slot with the generated text (late arrival via
+ *  ma://alert-summary, after the box is already up). No-op without a slot. */
+export function applySummary(box: HTMLElement, text: string): void {
+  const slot = box.querySelector<HTMLElement>(".ma-summary");
+  if (!slot) return;
+  slot.classList.remove("ma-summary-pending", "ma-summary-faded");
+  slot.classList.add("ma-summary-ready");
+  slot.textContent = text;
+}
+
+/** Quietly fade out a shimmer that never got its summary (generation failed or timed out).
+ *  The slot keeps its reserved height so the OK button never moves — a disappearing shimmer
+ *  is the whole error UX. No-op if the summary already landed. */
+export function fadeSummary(box: HTMLElement): void {
+  const slot = box.querySelector<HTMLElement>(".ma-summary");
+  if (!slot || slot.classList.contains("ma-summary-ready")) return;
+  slot.classList.add("ma-summary-faded");
+}
+
+export type SummaryEvent = { project: string; turn: number; summary: string };
+
+/** Gate for a live ma://alert-summary event: only a Notification box for the exact same
+ *  project AND turn may consume it (multi-session safety; stale generations no-op). */
+export function summaryEventMatches(p: Payload, e: SummaryEvent): boolean {
+  return p.kind === "notification" && p.project === e.project && p.turn === e.turn && !!e.summary;
 }
 
 function button(action: string, label: string): HTMLButtonElement {
