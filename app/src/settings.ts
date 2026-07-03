@@ -4,6 +4,7 @@ import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./set
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { applyEnabledState, buildAiCard, readAiCard, type AiData } from "./ai-settings";
+import { buildBenchCard, buildBenchPanel, type BenchResult } from "./benchmark-ui";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
@@ -106,6 +107,21 @@ invoke<QuickReplyData>("get_quick_replies").then((d) => {
 const aiMount = panel.querySelector<HTMLElement>("[data-ai-mount]");
 let aiMountSeq = 0;
 
+// Benchmark result cards stream in over ma://benchmark, keyed by model. mountAiCard can re-run
+// (refresh button), so the listener is registered ONCE at module scope and re-pointed at the
+// current mount's .bench-results div/card map — never inside mountAiCard, or re-mounts would
+// stack duplicate subscriptions.
+let currentResults: HTMLElement | null = null;
+let currentBenchCards = new Map<string, HTMLElement>();
+
+listen<BenchResult>("ma://benchmark", (e) => {
+  if (!currentResults) return;
+  const el = buildBenchCard(e.payload);
+  const prev = currentBenchCards.get(e.payload.model);
+  if (prev) prev.replaceWith(el); else currentResults.appendChild(el);
+  currentBenchCards.set(e.payload.model, el);
+});
+
 async function mountAiCard() {
   if (!aiMount) return;
   const seq = ++aiMountSeq;
@@ -120,6 +136,31 @@ async function mountAiCard() {
   if (seq !== aiMountSeq) return;
   const card = buildAiCard(data, models);
   aiMount.replaceChildren(card);
+
+  const benchMount = card.querySelector<HTMLElement>("[data-bench-mount]")!;
+  const benchPanel = buildBenchPanel(models);
+  benchMount.replaceChildren(benchPanel);
+  currentResults = benchPanel.querySelector<HTMLElement>(".bench-results")!;
+  currentBenchCards = new Map();
+
+  benchPanel.querySelector(".bench-run")!.addEventListener("click", () => {
+    const picked = [...benchPanel.querySelectorAll<HTMLInputElement>(".bench-model:checked")].map((i) => i.value);
+    if (!picked.length) return;
+    currentResults!.replaceChildren();
+    currentBenchCards.clear();
+    invoke("run_benchmark", {
+      models: picked,
+      useJudge: benchPanel.querySelector<HTMLInputElement>(".bench-judge")!.checked,
+    }).catch(() => {});
+  });
+
+  benchPanel.querySelector(".bench-results")!.addEventListener("click", (ev) => {
+    const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".bench-use");
+    if (!btn) return;
+    const sel = card.querySelector<HTMLSelectElement>(".ai-model")!;
+    sel.value = btn.dataset.model ?? "";
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 
   card.addEventListener("change", async () => {
     const d = readAiCard(card);

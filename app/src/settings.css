@@ -139,6 +139,16 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .ai-status { font-size: 0.8rem; opacity: 0.8; }
 .ai-status[data-err] { color: #e05d44; opacity: 1; }
 
+/* ============================ BENCHMARK ============================ */
+.bench-panel { margin-top: 8px; }
+.bench-pick { display: block; font-size: 0.85rem; margin: 2px 0; }
+.bench-card { border: 1px solid rgba(128,128,128,0.3); border-radius: 6px; padding: 6px 8px; margin: 6px 0; }
+.bench-stats [data-speed="fast"] { color: #4caf50; }
+.bench-stats [data-speed="ok"]   { color: #e0a800; }
+.bench-stats [data-speed="slow"] { color: #e05d44; }
+.bench-scenario { font-size: 0.78rem; opacity: 0.85; margin: 2px 0; }
+.bench-error { color: #e05d44; font-size: 0.85rem; }
+
 /* ============================ UPDATES ============================ */
 .sp-updates-status { margin: 6px 0; opacity: 0.85; font-size: 0.9em; }
 .sp-updates-ver { opacity: 0.9; }
