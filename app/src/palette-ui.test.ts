@@ -17,3 +17,26 @@ describe("buildPalette", () => {
     expect(item.textContent).toBe("<img src=x onerror=alert(1)>");
   });
 });
+
+describe("buildPalette AI section", () => {
+  it("renders canned replies only when ai is empty", () => {
+    const el = buildPalette(["yes", "no"], []);
+    expect(el.querySelectorAll(".qr-item").length).toBe(2);
+    expect(el.querySelector(".qr-ai-head")).toBeNull();
+  });
+
+  it("renders an AI section under the canned replies", () => {
+    const el = buildPalette(["yes"], ["commit it", "run tests first"]);
+    const items = [...el.querySelectorAll(".qr-item")];
+    expect(items.length).toBe(3);
+    expect(el.querySelector(".qr-ai-head")?.textContent).toContain("AI");
+    expect(items[1].classList.contains("qr-ai")).toBe(true);
+    expect(items[2].textContent).toBe("run tests first");
+  });
+
+  it("renders ai-only palettes and escapes html", () => {
+    const el = buildPalette([], ["<b>bold</b>"]);
+    expect(el.querySelectorAll(".qr-item.qr-ai").length).toBe(1);
+    expect(el.querySelector(".qr-item")!.innerHTML).toContain("&lt;b&gt;");
+  });
+});

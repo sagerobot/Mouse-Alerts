@@ -1,12 +1,17 @@
-// Pure builder for the quick-reply palette. Each response becomes a .qr-item button whose
-// visible text is the response. Text is escaped (responses are user-authored). No behavior here.
+// Pure builder for the quick-reply palette. Canned responses first, then an optional
+// AI-suggestions section (.qr-ai-head + .qr-item.qr-ai). Text is escaped everywhere.
 import { escapeHtml } from "./escape";
 
-export function buildPalette(responses: string[]): HTMLElement {
+const item = (text: string, extra = "") =>
+  `<button class="qr-item${extra}" type="button">${escapeHtml(text)}</button>`;
+
+export function buildPalette(responses: string[], ai: string[] = []): HTMLElement {
   const root = document.createElement("div");
   root.className = "qr-palette";
-  root.innerHTML = responses
-    .map((r) => `<button class="qr-item" type="button">${escapeHtml(r)}</button>`)
-    .join("");
+  root.innerHTML =
+    responses.map((r) => item(r)).join("") +
+    (ai.length
+      ? `<div class="qr-ai-head">AI suggestions</div>` + ai.map((r) => item(r, " qr-ai")).join("")
+      : "");
   return root;
 }

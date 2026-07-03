@@ -12,3 +12,13 @@ body { padding: 10px; box-sizing: border-box; }
   cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.35);
 }
 .qr-item:hover { background: #2f333d; border-color: rgba(255,255,255,0.32); }
+.qr-ai-head {
+  font-size: 0.72rem;
+  opacity: 0.65;
+  margin: 6px 2px 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.qr-item.qr-ai {
+  border-left: 2px solid var(--accent, #d97757);
+}
