@@ -303,8 +303,6 @@ pub fn endpoint_from(ai: &classify::AiConfig) -> suggest::Endpoint {
     suggest::Endpoint { base_url: ai.base_url.clone(), model: ai.model.clone(), api_key: ai.api_key.clone() }
 }
 
-// Not yet called within this crate — reused by the benchmark backend (Task 13).
-#[allow(dead_code)]
 pub fn judge_endpoint_from(j: &classify::JudgeConfig) -> suggest::Endpoint {
     suggest::Endpoint { base_url: j.base_url.clone(), model: j.model.clone(), api_key: j.api_key.clone() }
 }

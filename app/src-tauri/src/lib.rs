@@ -3,6 +3,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
+mod benchmark;
 mod hook_setup;
 mod mouse_hook;
 mod palette;
@@ -227,6 +228,7 @@ pub fn run() {
             updater::check_for_update,
             updater::install_update,
             updater::restart_app,
+            benchmark::run_benchmark,
         ])
         .setup(|app| {
             // Register the daemon to launch at login.

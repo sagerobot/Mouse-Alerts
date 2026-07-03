@@ -1,0 +1,132 @@
+//! Sequential model benchmark for the settings drawer: run the REAL suggestion pipeline over
+//! the compiled-in scenarios (+ the latest real exchange when cached), time cold vs warm,
+//! optionally score with the judge endpoint, and stream one `ma://benchmark` event per model.
+//! Errors ARE surfaced here (the benchmark is one of the two designated visible-error places).
+
+use crate::settings_window::{endpoint_from, judge_endpoint_from, AppState};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+
+/// Pure payload builder for a finished model (unit-tested).
+fn benchmark_payload_done(
+    model: &str,
+    cold_ms: u128,
+    warm_ms_runs: Vec<u128>,
+    suggestions: &[(String, Vec<String>)],
+    verdict: Option<suggest::JudgeVerdict>,
+) -> Value {
+    let warm_avg = if warm_ms_runs.is_empty() { 0 } else {
+        warm_ms_runs.iter().sum::<u128>() / warm_ms_runs.len() as u128
+    };
+    json!({
+        "model": model,
+        "status": "done",
+        "coldMs": cold_ms,
+        "warmMs": warm_avg,
+        "score": verdict.as_ref().map(|v| v.avg),
+        "verdict": verdict.as_ref().map(|v| v.verdict.clone()),
+        "suggestions": suggestions.iter().map(|(s, r)| json!({ "scenario": s, "replies": r })).collect::<Vec<_>>(),
+    })
+}
+
+fn emit(app: &AppHandle, payload: Value) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.emit("ma://benchmark", payload);
+    }
+}
+
+/// One timed suggestion run. Returns (elapsed ms, parsed replies) or the error string.
+async fn timed_run(
+    ep: &suggest::Endpoint,
+    model: &str,
+    msgs: &[protocol::RecentMessage],
+) -> Result<(u128, Vec<String>), String> {
+    let started = std::time::Instant::now();
+    let raw = suggest::chat(ep, model, suggest::SYSTEM_PROMPT, &suggest::build_user_prompt(msgs, &[])).await?;
+    Ok((started.elapsed().as_millis(), suggest::parse_suggestions(&raw)))
+}
+
+#[tauri::command]
+pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool) {
+    // Snapshot config + the latest real exchange up front (locks dropped before any await).
+    let (ep, judge_ep, real_exchange) = {
+        let st = app.state::<AppState>();
+        let cfg = st.config.lock().unwrap();
+        let ep = endpoint_from(&cfg.quick_reply.ai);
+        let judge_ep = judge_endpoint_from(&cfg.quick_reply.judge);
+        drop(cfg);
+        let turns = st.turns.lock().unwrap();
+        let real = turns.resolve_project(None)
+            .and_then(|p| turns.get(&p).map(|e| e.recent_messages.clone()))
+            .filter(|m| !m.is_empty());
+        (ep, judge_ep, real)
+    };
+    let judge_available = use_judge && !judge_ep.base_url.is_empty();
+
+    let mut scenarios: Vec<(String, Vec<protocol::RecentMessage>)> = suggest::benchmark_scenarios()
+        .into_iter().map(|(n, m)| (n.to_string(), m)).collect();
+    if let Some(real) = real_exchange {
+        scenarios.push(("your-latest-turn".to_string(), real));
+    }
+
+    for model in models {
+        emit(&app, json!({ "model": model, "status": "running" }));
+        // Cold run = scenario 0 (includes any JIT model load on the server side).
+        let (cold_ms, first_replies) = match timed_run(&ep, &model, &scenarios[0].1).await {
+            Ok(r) => r,
+            Err(e) => { emit(&app, json!({ "model": model, "status": "error", "error": e })); continue; }
+        };
+        let mut results: Vec<(String, Vec<String>)> = vec![(scenarios[0].0.clone(), first_replies)];
+        let mut warm: Vec<u128> = Vec::new();
+        let mut failed: Option<String> = None;
+        for (name, msgs) in &scenarios[1..] {
+            match timed_run(&ep, &model, msgs).await {
+                Ok((ms, replies)) => { warm.push(ms); results.push((name.clone(), replies)); }
+                Err(e) => { failed = Some(e); break; }
+            }
+        }
+        if let Some(e) = failed {
+            emit(&app, json!({ "model": model, "status": "error", "error": e }));
+            continue;
+        }
+        let verdict = if judge_available {
+            suggest::judge(&judge_ep, &results).await.ok() // judge failure -> unscored card, not an error
+        } else { None };
+        emit(&app, benchmark_payload_done(&model, cold_ms, warm, &results, verdict));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn done_payload_shape() {
+        let v = benchmark_payload_done(
+            "m1", 9000, vec![1500, 2100],
+            &[("s1".into(), vec!["a".into()])],
+            Some(suggest::JudgeVerdict { avg: 7.5, verdict: "fine".into() }),
+        );
+        assert_eq!(v["model"], "m1");
+        assert_eq!(v["status"], "done");
+        assert_eq!(v["coldMs"], 9000);
+        assert_eq!(v["warmMs"], 1800); // average of warm runs
+        assert_eq!(v["score"], 7.5);
+        assert_eq!(v["verdict"], "fine");
+        assert_eq!(v["suggestions"][0]["scenario"], "s1");
+        assert_eq!(v["suggestions"][0]["replies"][0], "a");
+    }
+
+    #[test]
+    fn done_payload_without_judge_has_null_score() {
+        let v = benchmark_payload_done("m", 1, vec![2], &[], None);
+        assert!(v["score"].is_null());
+        assert!(v["verdict"].is_null());
+    }
+
+    #[test]
+    fn warm_average_of_empty_is_zero() {
+        let v = benchmark_payload_done("m", 1, vec![], &[], None);
+        assert_eq!(v["warmMs"], 0);
+    }
+}
