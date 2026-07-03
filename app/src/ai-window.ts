@@ -6,6 +6,12 @@ import { applyEnabledState, buildAiConfigStrip, readAiCard, type AiData } from "
 import { buildBenchPanel, type BenchResult } from "./benchmark-ui";
 import { buildBenchTable, buildSideBySide, runComplete, scenarioNames, sortResults, type SortKey } from "./bench-table";
 
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string
+  ));
+}
+
 const root = document.getElementById("ai-root")!;
 root.innerHTML =
   `<div data-strip-mount></div>` +
@@ -32,9 +38,12 @@ let stripSeq = 0;
 
 function renderResults() {
   const list = [...results.values()];
-  scenarioPick.innerHTML = scenarioNames(list)
-    .map((s) => `<option value="${s.replace(/"/g, "&quot;")}">${s}</option>`)
+  const names = scenarioNames(list);
+  const prev = scenarioPick.value;
+  scenarioPick.innerHTML = names
+    .map((s) => `<option value="${esc(s)}">${esc(s)}</option>`)
     .join("");
+  if (names.includes(prev)) scenarioPick.value = prev;
   scenarioPick.style.display = view === "sbs" ? "" : "none";
   resultsMount.replaceChildren(
     view === "table"
