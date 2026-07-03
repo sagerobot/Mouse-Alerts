@@ -129,8 +129,13 @@ mod tests {
     fn user_prompt_truncates_each_message_to_2000_chars_keeping_tail() {
         let long = format!("{}IMPORTANT-END", "x".repeat(3000));
         let p = build_user_prompt(&[msg("assistant", &long)], &[]);
+        // Newest end survives...
         assert!(p.contains("IMPORTANT-END"));
-        assert!(!p.contains(&"x".repeat(2000))); // the old head is gone
+        // ...and EXACTLY 2000 chars of the message survive: the marker is 13 chars, so
+        // precisely 1987 x's remain. Counting x's pins MAX_MSG_CHARS itself — an
+        // off-by-one or wrong constant changes this count.
+        let xs = p.chars().filter(|c| *c == 'x').count();
+        assert_eq!(xs, 2000 - "IMPORTANT-END".len());
     }
 
     #[test]
