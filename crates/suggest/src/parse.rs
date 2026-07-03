@@ -16,6 +16,12 @@ pub fn parse_suggestions(raw: &str) -> Vec<String> {
         let Some(s) = v.as_str() else { continue };
         let s = s.trim();
         if s.is_empty() { continue; }
+        // Flatten to a single terminal-safe line: control chars (incl. \r \n \t) become spaces
+        // before collapsing/truncation, so a model-emitted newline can't be typed as an Enter
+        // keypress by `foreground::type_text` and submit an extra message.
+        let flattened: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        let s: String = flattened.split_whitespace().collect::<Vec<_>>().join(" ");
+        if s.is_empty() { continue; }
         let s: String = s.chars().take(MAX_REPLY_CHARS).collect();
         if out.iter().any(|e| e.eq_ignore_ascii_case(&s)) { continue; }
         out.push(s);
@@ -173,5 +179,13 @@ mod tests {
         assert!(parse_suggestions("Sorry, I can't help with that.").is_empty());
         assert!(parse_suggestions("").is_empty());
         assert!(parse_suggestions("[unclosed").is_empty());
+    }
+
+    #[test]
+    fn control_chars_are_flattened_to_single_line() {
+        assert_eq!(parse_suggestions("[\"yes\\nplease\"]"), vec!["yes please"]);
+        assert_eq!(parse_suggestions("[\"a\\r\\n\\tb   c\"]"), vec!["a b c"]);
+        // A reply that is ONLY control chars/whitespace is dropped entirely.
+        assert!(parse_suggestions("[\"\\n\\t\"]").is_empty());
     }
 }
