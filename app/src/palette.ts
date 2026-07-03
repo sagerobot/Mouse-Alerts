@@ -9,6 +9,14 @@ const root = document.getElementById("palette-root")!;
 // null = nothing on screen from our perspective; cleared on pick/Esc, replaced on every ma://palette.
 let shown: { responses: string[]; ai: string[] } | null = null;
 
+// The "palette_grow" live pop-in (AI section arriving after the palette is already up) shifts
+// every button up under a possibly-hovering cursor. A click racing that reflow lands on a
+// button that just moved into place a moment ago, not the one the user meant to hit — clicking
+// would type the WRONG reply + Enter into the terminal. Guard clicks for a short window after a
+// grow; the initial "palette_ready" render must NOT set this (that appearance is under an
+// intentional press, there is no reflow to race).
+let clickGuardUntil = 0;
+
 function render(measureCmd: "palette_ready" | "palette_grow") {
   if (!shown) return;
   const palette = buildPalette(shown.responses, shown.ai);
@@ -38,15 +46,16 @@ listen<{ responses: string[]; ai?: string[]; theme?: string; textScale?: number 
 listen<{ replies: string[] }>("ma://palette-ai", (e) => {
   if (!shown || e.payload.replies.length === 0) return;
   shown.ai = e.payload.replies;
+  clickGuardUntil = performance.now() + 300;
   render("palette_grow");
 });
 
 root.addEventListener("click", (ev) => {
   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".qr-item");
-  if (btn) {
-    shown = null;
-    invoke("pick_reply", { text: btn.textContent || "" });
-  }
+  if (!btn) return;
+  if (performance.now() < clickGuardUntil) return;
+  shown = null;
+  invoke("pick_reply", { text: btn.textContent || "" });
 });
 
 document.addEventListener("keydown", (ev) => {
