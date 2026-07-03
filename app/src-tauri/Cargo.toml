@@ -32,6 +32,7 @@ protocol = { path = "../../crates/protocol" }
 classify  = { path = "../../crates/classify" }
 server    = { path = "../../crates/server" }
 foreground = { path = "../../crates/foreground" }
+suggest    = { path = "../../crates/suggest" }
 tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 open      = "5"
 tauri-plugin-updater = { version = "2", optional = true }

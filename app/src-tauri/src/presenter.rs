@@ -30,10 +30,42 @@ pub struct TauriPresenter {
 
 impl Presenter for TauriPresenter {
     fn observe(&self, req: &Request) {
-        if !req.last_message.is_empty() {
-            let st = self.app.state::<crate::settings_window::AppState>();
-            *st.last_message.lock().unwrap() = req.last_message.clone();
+        // Only Stop notifications carry conversation context.
+        if req.last_message.is_empty() && req.recent_messages.is_empty() {
+            return;
         }
+        let st = self.app.state::<crate::settings_window::AppState>();
+        let (ai_cfg, game_mode, rule_replies) = {
+            let cfg = st.config.lock().unwrap();
+            (
+                cfg.quick_reply.ai.clone(),
+                cfg.game_mode,
+                classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply),
+            )
+        };
+        let turn = st.turns.lock().unwrap().record_turn(
+            &req.project, req.last_message.clone(), req.recent_messages.clone());
+
+        // Spawn background suggestion generation — never on the alert path's critical line.
+        // Skipped when disabled, in game mode (GPU belongs to the game), or without context.
+        if !ai_cfg.enabled || game_mode || req.recent_messages.is_empty() {
+            return;
+        }
+        let ep = suggest::Endpoint {
+            base_url: ai_cfg.base_url, model: ai_cfg.model, api_key: ai_cfg.api_key,
+        };
+        let project = req.project.clone();
+        let exchanges = req.recent_messages.clone();
+        let app = self.app.clone();
+        // observe() runs inside the pipe server's tokio context, so tokio::spawn is safe and
+        // gives us an AbortHandle (tauri's spawn wrapper does not expose one).
+        let task = tokio::spawn(async move {
+            match suggest::generate(&ep, &exchanges, &rule_replies).await {
+                Ok(replies) => crate::palette::ai_ready(&app, &project, turn, replies),
+                Err(e) => eprintln!("mouse-alerts: AI suggestions failed: {e}"),
+            }
+        });
+        st.turns.lock().unwrap().set_abort(&req.project, turn, task.abort_handle());
     }
 
     fn present(

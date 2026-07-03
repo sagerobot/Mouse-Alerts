@@ -52,9 +52,13 @@ pub struct AppState {
     /// box-hide handler in `present()` must NOT resume the media it auto-paused. Reset to
     /// false at the start of every `present()` so it never leaks between alerts.
     pub stay_paused_on_hide: AtomicBool,
-    /// Claude's most recently seen last-assistant message (cached from the Stop hook),
-    /// used to pick which quick replies to show.
-    pub last_message: Mutex<String>,
+    /// Per-project cache of the latest turn (last message, context, AI suggestions).
+    /// Replaces the old daemon-wide last_message (the multi-session quick-reply bug).
+    pub turns: Mutex<crate::turn_cache::TurnStore>,
+    /// Which project's replies the currently-visible palette is showing (None = no palette).
+    /// Gates the live `ma://palette-ai` push so a late generation for project A can never
+    /// pop into a palette showing project B.
+    pub palette_project: Mutex<Option<String>>,
     /// Window handle captured when the quick-reply palette was triggered; the target for
     /// `type_text` when the user clicks a response. `None` when no palette is pending.
     pub reply_hwnd: Mutex<Option<isize>>,

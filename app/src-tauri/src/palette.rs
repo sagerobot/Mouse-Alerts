@@ -12,6 +12,7 @@ static PALETTE_VISIBLE: AtomicBool = AtomicBool::new(false);
 pub fn dismiss(app: &AppHandle) {
     PALETTE_VISIBLE.store(false, Ordering::Relaxed);
     *app.state::<AppState>().reply_hwnd.lock().unwrap() = None;
+    *app.state::<AppState>().palette_project.lock().unwrap() = None;
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = app2.get_webview_window("palette") {
@@ -32,22 +33,30 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
         dismiss(app);
         return;
     }
-    let (responses, theme, text_scale) = {
+    let (responses, ai, theme, text_scale, project) = {
         let st = app.state::<AppState>();
-        let last = st.last_message.lock().unwrap().clone();
+        let title = foreground::window_title(hwnd);
+        let turns = st.turns.lock().unwrap();
+        let project = turns.resolve_project(title.as_deref());
+        let (last, ai) = project.as_deref().and_then(|p| turns.get(p))
+            .map(|e| (e.last_message.clone(), e.ai_replies.clone().unwrap_or_default()))
+            .unwrap_or_default();
         let cfg = st.config.lock().unwrap();
         (
             classify::resolve_quick_replies(&last, &cfg.quick_reply),
+            ai,
             cfg.theme.clone(),
             cfg.text_scale,
+            project,
         )
     };
-    if responses.is_empty() {
+    if responses.is_empty() && ai.is_empty() {
         return;
     }
+    *app.state::<AppState>().palette_project.lock().unwrap() = project;
     *app.state::<AppState>().reply_hwnd.lock().unwrap() = Some(hwnd);
     PALETTE_VISIBLE.store(true, Ordering::Relaxed);
-    let payload = json!({ "responses": responses, "theme": theme, "textScale": text_scale });
+    let payload = json!({ "responses": responses, "ai": ai, "theme": theme, "textScale": text_scale });
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = app2.get_webview_window("palette") {
@@ -151,4 +160,46 @@ pub fn trigger_palette(app: AppHandle) {
     #[cfg(not(windows))]
     let hwnd = 0isize;
     request_show(&app, hwnd);
+}
+
+/// A background generation finished. Store it (dropped if the turn was superseded); if the
+/// palette is up and showing this project, push the AI section live.
+pub fn ai_ready(app: &AppHandle, project: &str, turn: u64, replies: Vec<String>) {
+    let st = app.state::<AppState>();
+    if !st.turns.lock().unwrap().store_ai(project, turn, replies.clone()) {
+        return; // stale — a newer turn owns this project now
+    }
+    if !PALETTE_VISIBLE.load(Ordering::Relaxed) {
+        return;
+    }
+    if st.palette_project.lock().unwrap().as_deref() != Some(project) {
+        return;
+    }
+    let payload = json!({ "replies": replies });
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app2.get_webview_window("palette") {
+            let _ = win.emit("ma://palette-ai", payload);
+        }
+    });
+}
+
+/// Frontend re-measured after the AI section popped in: resize KEEPING THE BOTTOM EDGE anchored
+/// (the palette grows up from the cursor; palette_ready would re-anchor at the CURRENT cursor
+/// position, teleporting a palette the user is about to click).
+#[tauri::command]
+pub fn palette_grow(app: AppHandle, width: f64, height: f64) {
+    if !PALETTE_VISIBLE.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Some(win) = app.get_webview_window("palette") {
+        if let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) {
+            let scale = win.scale_factor().unwrap_or(1.0);
+            let new_w = ((width.max(80.0)) * scale).ceil() as u32;
+            let new_h = ((height.max(40.0)) * scale).ceil() as u32;
+            let bottom = pos.y + size.height as i32;
+            let _ = win.set_size(tauri::PhysicalSize::new(new_w, new_h));
+            let _ = win.set_position(tauri::PhysicalPosition::new(pos.x, bottom - new_h as i32));
+        }
+    }
 }
