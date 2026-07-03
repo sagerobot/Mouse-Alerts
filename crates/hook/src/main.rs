@@ -170,6 +170,10 @@ fn tail_chars(s: &str, max: usize) -> String {
 /// Collect the last up-to-4 user/assistant text messages (≈ two exchanges) from a Claude Code
 /// transcript (JSONL), oldest first, each truncated to 2,000 chars keeping the newest end.
 /// User `content` can be a plain string or an array of blocks; non-text blocks are skipped.
+/// Consecutive same-role messages are merged (joined with "\n") BEFORE taking the tail-4 —
+/// real agentic turns emit many consecutive assistant lines, and without merging first the
+/// user's actual request falls out of the window entirely. Truncation is applied AFTER
+/// merging, per resulting message.
 fn extract_recent_messages(jsonl: &str) -> Vec<protocol::RecentMessage> {
     const MAX_MSGS: usize = 4;
     const MAX_CHARS: usize = 2000;
@@ -192,6 +196,14 @@ fn extract_recent_messages(jsonl: &str) -> Vec<protocol::RecentMessage> {
             String::new()
         };
         if text.is_empty() { continue; }
+        if let Some(last) = msgs.last_mut() {
+            let last: &mut protocol::RecentMessage = last;
+            if last.role == role {
+                last.text.push('\n');
+                last.text.push_str(&text);
+                continue;
+            }
+        }
         msgs.push(protocol::RecentMessage { role: role.into(), text });
     }
     let skip = msgs.len().saturating_sub(MAX_MSGS);
@@ -581,5 +593,23 @@ mod tests {
         let req = stop_notification(&v);
         assert_eq!(req.recent_messages.len(), 1);
         assert_eq!(req.recent_messages[0].text, "pick 1 or 2");
+    }
+
+    #[test]
+    fn consecutive_same_role_messages_merge_so_user_context_survives() {
+        // user ask, then a long agentic turn (4 assistant text lines): merging keeps the user msg.
+        let jsonl = concat!(
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"please fix the login bug"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"a1"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"a2"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"a3"}]}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"a4 final"}]}}"#, "\n",
+        );
+        let msgs = extract_recent_messages(jsonl);
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[0].role, "user");
+        assert_eq!(msgs[0].text, "please fix the login bug");
+        assert_eq!(msgs[1].role, "assistant");
+        assert_eq!(msgs[1].text, "a1\na2\na3\na4 final");
     }
 }
