@@ -3,6 +3,7 @@ import "./settings.css";
 import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
+import { buildAiCard, readAiCard, type AiData } from "./ai-settings";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
@@ -92,6 +93,49 @@ invoke<QuickReplyData>("get_quick_replies").then((d) => {
   const sel = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
   if (sel) sel.value = d.button;
 }).catch(() => {});
+
+// ---- AI suggestions card (Quick Replies drawer) ----
+// Pure builder/reader live in ai-settings.ts; all invoke() wiring is here. mountAiCard() is
+// re-run (not patched in place) on every change/refresh — simplest way to re-apply the
+// disabled/greyed-out state and to pick up a freshly-fetched model list. Deliberately no
+// listen() call is registered here: mountAiCard can be called many times (once per field edit),
+// and a listener registered inside it would stack a new subscription on every call.
+const aiMount = panel.querySelector<HTMLElement>("[data-ai-mount]");
+
+async function mountAiCard() {
+  if (!aiMount) return;
+  const qr = await invoke<any>("get_quick_replies");
+  const data: AiData = {
+    enabled: qr.ai.enabled, baseUrl: qr.ai.baseUrl, model: qr.ai.model, apiKey: qr.ai.apiKey,
+    judgeBaseUrl: qr.judge.baseUrl, judgeModel: qr.judge.model, judgeApiKey: qr.judge.apiKey,
+  };
+  let models: string[] = [];
+  try { models = await invoke<string[]>("ai_list_models"); } catch { /* server down: empty list */ }
+  const card = buildAiCard(data, models);
+  aiMount.replaceChildren(card);
+
+  const save = () => {
+    const d = readAiCard(card);
+    invoke("set_ai_settings", {
+      enabled: d.enabled, baseUrl: d.baseUrl, model: d.model, apiKey: d.apiKey,
+      judgeBaseUrl: d.judgeBaseUrl, judgeModel: d.judgeModel, judgeApiKey: d.judgeApiKey,
+    });
+  };
+  card.addEventListener("change", () => { save(); mountAiCard(); }); // re-render applies greying
+  card.querySelector(".ai-refresh")?.addEventListener("click", () => mountAiCard());
+  card.querySelector(".ai-test")?.addEventListener("click", async () => {
+    const status = card.querySelector<HTMLElement>(".ai-status")!;
+    status.removeAttribute("data-err");
+    status.textContent = "testing…";
+    try {
+      status.textContent = "✓ " + (await invoke<string>("ai_test_connection"));
+    } catch (e) {
+      status.dataset.err = "1";
+      status.textContent = String(e);
+    }
+  });
+}
+mountAiCard().catch(() => {});
 
 // Show the live count of active Claude Code sessions in the status line; refresh periodically.
 async function refreshStatus() {

@@ -45,6 +45,7 @@ const TIPS = {
   volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
   chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
   hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
+  aiSuggest: "Point at a local (or OpenAI-compatible) model server to suggest quick-reply text based on Claude's last message, in addition to the rules above. Your API key stays on this machine and is only sent to the endpoint you configure.",
 };
 
 const DRAWERS: { name: string; body: string }[] = [
@@ -82,7 +83,8 @@ const DRAWERS: { name: string; body: string }[] = [
       `<select class="sp-select" data-setting="qr_button" data-type="select">` +
       `<option value="mb5">MB5 (front side)</option><option value="mb4">MB4 (back side)</option>` +
       `</select></div>` +
-      `<div data-qr-mount></div>`,
+      `<div data-qr-mount></div>` +
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">AI-suggested replies${info(TIPS.aiSuggest)}</span><div data-ai-mount></div></div>`,
   },
   { name: "Updates", body:
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Updates${info(TIPS.updates)}</span></div>` +

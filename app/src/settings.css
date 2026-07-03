@@ -133,6 +133,12 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .qr-card-foot { display: flex; justify-content: space-between; align-items: center; }
 .sp-row .sp-select { padding: 4px 6px; border-radius: 6px; }
 
+/* ============================ AI SUGGESTIONS CARD ============================ */
+.ai-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.ai-row input[type="text"], .ai-row input[type="password"] { flex: 1; min-width: 0; }
+.ai-status { font-size: 0.8rem; opacity: 0.8; }
+.ai-status[data-err] { color: #e05d44; opacity: 1; }
+
 /* ============================ UPDATES ============================ */
 .sp-updates-status { margin: 6px 0; opacity: 0.85; font-size: 0.9em; }
 .sp-updates-ver { opacity: 0.9; }
