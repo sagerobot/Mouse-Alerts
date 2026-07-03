@@ -28,6 +28,49 @@ pub struct TauriPresenter {
     pub app: AppHandle,
 }
 
+/// Spawn background AI suggestion generation for `project`'s turn `turn`; the result lands
+/// via `palette::ai_ready` (dropped there if the turn was superseded). No-op when AI is
+/// disabled, game mode is on (GPU belongs to the game), or there's no conversation context.
+/// Called from `observe` on every Stop and from the palette's MB5 retry for a turn whose
+/// generation failed. Spawns on the app runtime's tokio handle — safe from non-tokio
+/// threads (the mouse-hook path) — which, unlike tauri's spawn wrapper, exposes an
+/// AbortHandle for `record_turn` to cancel a superseded generation.
+pub fn spawn_suggestion_generation(
+    app: &AppHandle,
+    project: String,
+    turn: u64,
+    last_message: &str,
+    exchanges: Vec<protocol::RecentMessage>,
+) {
+    if exchanges.is_empty() {
+        return;
+    }
+    let st = app.state::<crate::settings_window::AppState>();
+    let (ai_cfg, game_mode, rule_replies) = {
+        let cfg = st.config.lock().unwrap();
+        (
+            cfg.quick_reply.ai.clone(),
+            cfg.game_mode,
+            classify::resolve_quick_replies(last_message, &cfg.quick_reply),
+        )
+    };
+    if !ai_cfg.enabled || game_mode {
+        return;
+    }
+    let ep = suggest::Endpoint {
+        base_url: ai_cfg.base_url, model: ai_cfg.model, api_key: ai_cfg.api_key,
+    };
+    let app2 = app.clone();
+    let project2 = project.clone();
+    let task = tauri::async_runtime::handle().inner().spawn(async move {
+        match suggest::generate(&ep, &exchanges, &rule_replies).await {
+            Ok(replies) => crate::palette::ai_ready(&app2, &project2, turn, replies),
+            Err(e) => eprintln!("mouse-alerts: AI suggestions failed: {e}"),
+        }
+    });
+    st.turns.lock().unwrap().set_abort(&project, turn, task.abort_handle());
+}
+
 impl Presenter for TauriPresenter {
     fn observe(&self, req: &Request) {
         // Only Stop notifications carry conversation context.
@@ -35,37 +78,12 @@ impl Presenter for TauriPresenter {
             return;
         }
         let st = self.app.state::<crate::settings_window::AppState>();
-        let (ai_cfg, game_mode, rule_replies) = {
-            let cfg = st.config.lock().unwrap();
-            (
-                cfg.quick_reply.ai.clone(),
-                cfg.game_mode,
-                classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply),
-            )
-        };
         let turn = st.turns.lock().unwrap().record_turn(
             &req.project, req.last_message.clone(), req.recent_messages.clone());
 
-        // Spawn background suggestion generation — never on the alert path's critical line.
-        // Skipped when disabled, in game mode (GPU belongs to the game), or without context.
-        if !ai_cfg.enabled || game_mode || req.recent_messages.is_empty() {
-            return;
-        }
-        let ep = suggest::Endpoint {
-            base_url: ai_cfg.base_url, model: ai_cfg.model, api_key: ai_cfg.api_key,
-        };
-        let project = req.project.clone();
-        let exchanges = req.recent_messages.clone();
-        let app = self.app.clone();
-        // observe() runs inside the pipe server's tokio context, so tokio::spawn is safe and
-        // gives us an AbortHandle (tauri's spawn wrapper does not expose one).
-        let task = tokio::spawn(async move {
-            match suggest::generate(&ep, &exchanges, &rule_replies).await {
-                Ok(replies) => crate::palette::ai_ready(&app, &project, turn, replies),
-                Err(e) => eprintln!("mouse-alerts: AI suggestions failed: {e}"),
-            }
-        });
-        st.turns.lock().unwrap().set_abort(&req.project, turn, task.abort_handle());
+        // Background suggestion generation — never on the alert path's critical line.
+        spawn_suggestion_generation(
+            &self.app, req.project.clone(), turn, &req.last_message, req.recent_messages.clone());
     }
 
     fn present(

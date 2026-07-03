@@ -71,6 +71,20 @@ impl TurnStore {
         self.entries.get(project)
     }
 
+    /// If `project`'s current turn still needs an AI (re)generation — it has exchanges for
+    /// context, no replies, and no generation actually running — return what a spawn needs:
+    /// (turn id, exchanges, last message). A *failed* generation leaves its finished
+    /// AbortHandle behind (`store_ai` only clears it on success), so "running" must be
+    /// `is_finished()`, not `abort.is_some()` — otherwise one failure blocks retries forever.
+    pub fn ai_retry_context(&self, project: &str) -> Option<(u64, Vec<protocol::RecentMessage>, String)> {
+        let e = self.entries.get(project)?;
+        let in_flight = e.abort.as_ref().is_some_and(|h| !h.is_finished());
+        if e.recent_messages.is_empty() || e.ai_replies.is_some() || in_flight {
+            return None;
+        }
+        Some((e.turn, e.recent_messages.clone(), e.last_message.clone()))
+    }
+
     /// Which project's cache should the palette serve? Unique window-title match wins;
     /// otherwise the most recently updated project (exactly the old daemon-wide behavior).
     pub fn resolve_project(&self, title: Option<&str>) -> Option<String> {
@@ -140,6 +154,55 @@ mod tests {
         s.record_turn("alpha", "m2".into(), rm("m2"));
         assert_eq!(s.resolve_project(None), Some("alpha".into()));
         assert_eq!(TurnStore::default().resolve_project(None), None);
+    }
+
+    #[test]
+    fn ai_retry_context_none_without_entry_or_context() {
+        let mut s = TurnStore::default();
+        assert!(s.ai_retry_context("missing").is_none());
+        s.record_turn("A", "msg".into(), vec![]); // no exchanges -> AI has no context
+        assert!(s.ai_retry_context("A").is_none());
+    }
+
+    #[test]
+    fn ai_retry_context_none_when_replies_present() {
+        let mut s = TurnStore::default();
+        let t = s.record_turn("A", "msg".into(), rm("m"));
+        assert!(s.store_ai("A", t, vec!["r".into()]));
+        assert!(s.ai_retry_context("A").is_none());
+    }
+
+    #[test]
+    fn ai_retry_context_some_when_never_generated() {
+        let mut s = TurnStore::default();
+        let t = s.record_turn("A", "msg".into(), rm("m"));
+        let (turn, exchanges, last) = s.ai_retry_context("A").unwrap();
+        assert_eq!(turn, t);
+        assert_eq!(exchanges, rm("m"));
+        assert_eq!(last, "msg");
+    }
+
+    #[tokio::test]
+    async fn ai_retry_context_none_while_generation_in_flight() {
+        let mut s = TurnStore::default();
+        let t = s.record_turn("A", "msg".into(), rm("m"));
+        let task = tokio::spawn(async { tokio::time::sleep(std::time::Duration::from_secs(60)).await; });
+        s.set_abort("A", t, task.abort_handle());
+        assert!(s.ai_retry_context("A").is_none());
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn ai_retry_context_some_after_failed_generation() {
+        // A failed generation leaves its finished AbortHandle in the entry (store_ai only
+        // clears it on success) — the retry gate must see through that stale handle.
+        let mut s = TurnStore::default();
+        let t = s.record_turn("A", "msg".into(), rm("m"));
+        let task = tokio::spawn(async {}); // completes without storing replies, like an Err
+        s.set_abort("A", t, task.abort_handle());
+        task.await.unwrap();
+        let (turn, _, _) = s.ai_retry_context("A").unwrap();
+        assert_eq!(turn, t);
     }
 
     #[tokio::test]

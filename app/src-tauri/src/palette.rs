@@ -33,7 +33,7 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
         dismiss(app);
         return;
     }
-    let (responses, ai, theme, text_scale, project) = {
+    let (responses, ai, theme, text_scale, project, retry) = {
         let st = app.state::<AppState>();
         let title = foreground::window_title(hwnd);
         let turns = st.turns.lock().unwrap();
@@ -41,6 +41,7 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
         let (last, ai) = project.as_deref().and_then(|p| turns.get(p))
             .map(|e| (e.last_message.clone(), e.ai_replies.clone().unwrap_or_default()))
             .unwrap_or_default();
+        let retry = project.as_deref().and_then(|p| turns.ai_retry_context(p));
         let cfg = st.config.lock().unwrap();
         (
             classify::resolve_quick_replies(&last, &cfg.quick_reply),
@@ -48,8 +49,16 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
             cfg.theme.clone(),
             cfg.text_scale,
             project,
+            retry,
         )
     };
+    // This turn's generation never ran or failed (e.g. the benchmark had the endpoint busy):
+    // regenerate in the background so the AI section pops in via ai_ready instead of staying
+    // missing until the project's next turn. Locks above are dropped; costs one spawn.
+    if let (Some(p), Some((turn, exchanges, last_message))) = (project.as_deref(), retry) {
+        crate::presenter::spawn_suggestion_generation(
+            app, p.to_string(), turn, &last_message, exchanges);
+    }
     if responses.is_empty() && ai.is_empty() {
         return;
     }
