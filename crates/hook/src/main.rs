@@ -73,7 +73,7 @@ fn parse_hook_input(v: &Value) -> Request {
     };
 
     let (project, project_dir) = resolve_project(&cwd);
-    Request { kind, project, project_dir, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options, questions }
+    Request { kind, project, project_dir, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options, questions, recent_messages: Vec::new() }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -200,6 +200,7 @@ fn stop_notification(v: &Value) -> Request {
         has_background_tasks: has_background_tasks(v),
         options: Vec::new(),
         questions: Vec::new(),
+        recent_messages: Vec::new(),
     }
 }
 
