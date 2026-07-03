@@ -203,31 +203,28 @@ fn extract_recent_messages(jsonl: &str) -> Vec<protocol::RecentMessage> {
 
 /// Context for AI suggestions: prefer the transcript (real exchanges); fall back to the Stop
 /// payload's `last_assistant_message` as a single-message context; else empty.
-fn read_recent_messages(v: &Value) -> Vec<protocol::RecentMessage> {
-    if let Some(path) = v["transcript_path"].as_str() {
-        if let Ok(contents) = std::fs::read_to_string(path) {
-            let msgs = extract_recent_messages(&contents);
-            if !msgs.is_empty() { return msgs; }
-        }
+/// `transcript` is the pre-read transcript contents (the caller reads the file at most once).
+fn read_recent_messages(v: &Value, transcript: Option<&str>) -> Vec<protocol::RecentMessage> {
+    if let Some(contents) = transcript {
+        let msgs = extract_recent_messages(contents);
+        if !msgs.is_empty() { return msgs; }
     }
-    let last = read_last_message(v);
+    let last = read_last_message(v, transcript);
     if last.is_empty() { return Vec::new(); }
     vec![protocol::RecentMessage { role: "assistant".into(), text: last }]
 }
 
 /// Best-effort: read Claude's last message for the Stop payload — prefer the inline
-/// `last_assistant_message` field, else parse it from the transcript file.
-fn read_last_message(v: &Value) -> String {
+/// `last_assistant_message` field, else parse the pre-read transcript contents.
+fn read_last_message(v: &Value, transcript: Option<&str>) -> String {
     if let Some(s) = v["last_assistant_message"].as_str() {
         if !s.is_empty() {
             return s.to_string();
         }
     }
-    if let Some(path) = v["transcript_path"].as_str() {
-        if let Ok(contents) = std::fs::read_to_string(path) {
-            if let Some(msg) = extract_last_assistant_message(&contents) {
-                return msg;
-            }
+    if let Some(contents) = transcript {
+        if let Some(msg) = extract_last_assistant_message(contents) {
+            return msg;
         }
     }
     String::new()
@@ -243,6 +240,8 @@ fn has_background_tasks(v: &Value) -> bool {
 fn stop_notification(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let (project, project_dir) = resolve_project(&cwd);
+    // Read the transcript file AT MOST ONCE; both helpers share the contents.
+    let transcript = v["transcript_path"].as_str().and_then(|p| std::fs::read_to_string(p).ok());
     Request {
         kind: RequestKind::Notification,
         project,
@@ -250,11 +249,11 @@ fn stop_notification(v: &Value) -> Request {
         tool: String::new(),
         summary: "Claude is waiting for you".to_string(),
         detail: String::new(),
-        last_message: read_last_message(v),
+        last_message: read_last_message(v, transcript.as_deref()),
         has_background_tasks: has_background_tasks(v),
         options: Vec::new(),
         questions: Vec::new(),
-        recent_messages: read_recent_messages(v),
+        recent_messages: read_recent_messages(v, transcript.as_deref()),
     }
 }
 
@@ -558,9 +557,19 @@ mod tests {
 
     #[test]
     fn read_recent_messages_falls_back_to_last_assistant_field() {
-        // No transcript_path -> use last_assistant_message as a single assistant message.
+        // No transcript -> use last_assistant_message as a single assistant message.
         let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "over to you" });
-        let msgs = read_recent_messages(&v);
+        let msgs = read_recent_messages(&v, None);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].role, "assistant");
+        assert_eq!(msgs[0].text, "over to you");
+    }
+
+    #[test]
+    fn read_recent_messages_falls_back_when_transcript_yields_nothing() {
+        // Transcript present but nothing extractable -> fall back to last_assistant_message.
+        let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "over to you" });
+        let msgs = read_recent_messages(&v, Some("not json at all"));
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].role, "assistant");
         assert_eq!(msgs[0].text, "over to you");
