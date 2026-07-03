@@ -253,6 +253,17 @@ pub fn quick_replies_json(cfg: &classify::Config) -> Value {
         "button": qr.button,
         "default": qr.default,
         "rules": qr.rule,
+        "ai": {
+            "enabled": qr.ai.enabled,
+            "baseUrl": qr.ai.base_url,
+            "model": qr.ai.model,
+            "apiKey": qr.ai.api_key,
+        },
+        "judge": {
+            "baseUrl": qr.judge.base_url,
+            "model": qr.judge.model,
+            "apiKey": qr.judge.api_key,
+        },
     })
 }
 
@@ -280,6 +291,65 @@ pub fn set_quick_replies(
         (cfg.quick_reply.enabled, foreground::trigger_button_code(&cfg.quick_reply.button))
     };
     crate::mouse_hook::update(enabled, button_code);
+}
+
+/// Pure core of set_ai_settings (unit-tested without a State).
+pub fn apply_ai_settings(cfg: &mut classify::Config, ai: classify::AiConfig, judge: classify::JudgeConfig) {
+    cfg.quick_reply.ai = ai;
+    cfg.quick_reply.judge = judge;
+}
+
+pub fn endpoint_from(ai: &classify::AiConfig) -> suggest::Endpoint {
+    suggest::Endpoint { base_url: ai.base_url.clone(), model: ai.model.clone(), api_key: ai.api_key.clone() }
+}
+
+// Not yet called within this crate — reused by the benchmark backend (Task 13).
+#[allow(dead_code)]
+pub fn judge_endpoint_from(j: &classify::JudgeConfig) -> suggest::Endpoint {
+    suggest::Endpoint { base_url: j.base_url.clone(), model: j.model.clone(), api_key: j.api_key.clone() }
+}
+
+/// "connected — N models, using X" (X = the pinned model, else the first listed).
+fn connection_label(models: &[String], pinned: &str) -> String {
+    let using = if pinned.is_empty() { models.first().map(String::as_str).unwrap_or("?") } else { pinned };
+    format!("connected \u{2014} {} models, using {using}", models.len())
+}
+
+#[tauri::command]
+pub fn set_ai_settings(
+    state: tauri::State<AppState>,
+    enabled: bool, base_url: String, model: String, api_key: String,
+    judge_base_url: String, judge_model: String, judge_api_key: String,
+) {
+    let mut cfg = state.config.lock().unwrap();
+    apply_ai_settings(
+        &mut cfg,
+        classify::AiConfig { enabled, base_url, model, api_key },
+        classify::JudgeConfig { base_url: judge_base_url, model: judge_model, api_key: judge_api_key },
+    );
+    persist(&cfg);
+}
+
+#[tauri::command]
+pub async fn ai_list_models(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
+    let ep = {
+        let cfg = state.config.lock().unwrap();
+        endpoint_from(&cfg.quick_reply.ai)
+    };
+    suggest::list_models(&ep).await
+}
+
+#[tauri::command]
+pub async fn ai_test_connection(state: tauri::State<'_, AppState>) -> Result<String, String> {
+    let (ep, pinned) = {
+        let cfg = state.config.lock().unwrap();
+        (endpoint_from(&cfg.quick_reply.ai), cfg.quick_reply.ai.model.clone())
+    };
+    let models = suggest::list_models(&ep).await?;
+    if models.is_empty() {
+        return Err("connected, but the server lists no models".into());
+    }
+    Ok(connection_label(&models, &pinned))
 }
 
 #[tauri::command]
@@ -496,5 +566,40 @@ mod tests {
         let mut c = classify::Config::default();
         assert!(apply_setting(&mut c, "suppress_on_background_tasks", &serde_json::json!(false)));
         assert!(!c.suppress_on_background_tasks);
+    }
+
+    #[test]
+    fn quick_replies_json_includes_ai_and_judge() {
+        let cfg = classify::Config::default();
+        let v = quick_replies_json(&cfg);
+        assert_eq!(v["ai"]["enabled"], false);
+        assert_eq!(v["ai"]["baseUrl"], "http://localhost:1234/v1");
+        assert_eq!(v["ai"]["model"], "");
+        assert_eq!(v["judge"]["baseUrl"], "");
+    }
+
+    #[test]
+    fn apply_ai_settings_replaces_both_sections() {
+        let mut cfg = classify::Config::default();
+        apply_ai_settings(
+            &mut cfg,
+            classify::AiConfig { enabled: true, base_url: "http://x/v1".into(), model: "m".into(), api_key: "k".into() },
+            classify::JudgeConfig { base_url: "http://j/v1".into(), model: "jm".into(), api_key: "jk".into() },
+        );
+        assert!(cfg.quick_reply.ai.enabled);
+        assert_eq!(cfg.quick_reply.ai.model, "m");
+        assert_eq!(cfg.quick_reply.judge.base_url, "http://j/v1");
+    }
+
+    #[test]
+    fn test_connection_label_formats() {
+        assert_eq!(
+            connection_label(&["a".into(), "b".into()], ""),
+            "connected \u{2014} 2 models, using a"
+        );
+        assert_eq!(
+            connection_label(&["a".into()], "pinned"),
+            "connected \u{2014} 1 models, using pinned"
+        );
     }
 }
