@@ -1,7 +1,9 @@
 // Pure builders for the model benchmark (AI card footer). settings.ts wires invoke/events.
 export type BenchResult = {
   model: string;
-  status: "running" | "done" | "error";
+  // "cancelled" and "judge_done" are non-model control events on the same `ma://benchmark`
+  // stream (model: "") — handled before results.set, never stored in the results map.
+  status: "running" | "done" | "error" | "cancelled" | "judge_done";
   coldMs?: number;
   warmMs?: number;
   score?: number | null;

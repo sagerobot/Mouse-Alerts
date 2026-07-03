@@ -115,3 +115,12 @@ export function runComplete(picked: ReadonlySet<string>, results: ReadonlyMap<st
   }
   return true;
 }
+
+/** The Run/Stop toggle button's label + disabled state. While running it's always an enabled
+ *  "Stop" (so the user can always cancel); idle it's "Run benchmark", disabled with nothing
+ *  picked. */
+export function runButtonState(running: boolean, pickedCount: number): { label: string; disabled: boolean } {
+  return running
+    ? { label: "Stop", disabled: false }
+    : { label: "Run benchmark", disabled: pickedCount === 0 };
+}

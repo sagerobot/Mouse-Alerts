@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { applyEnabledState, buildAiConfigStrip, readAiCard, type AiData } from "./ai-settings";
 import { buildBenchPanel, type BenchResult } from "./benchmark-ui";
-import { buildBenchTable, buildSideBySide, runComplete, scenarioNames, sortResults, type SortKey } from "./bench-table";
+import { buildBenchTable, buildSideBySide, runButtonState, runComplete, scenarioNames, sortResults, type SortKey } from "./bench-table";
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => (
@@ -42,6 +42,10 @@ const expanded = new Set<string>();
 let running = false;
 let stripSeq = 0;
 
+/** Re-applies the Run/Stop button's label + disabled state from current `running` +
+ *  live-checked model count. Reassigned by mountControls each time the panel is rebuilt. */
+let syncRunButton: () => void = () => {};
+
 function renderResults() {
   const list = [...results.values()];
   const names = scenarioNames(list);
@@ -56,15 +60,22 @@ function renderResults() {
       ? buildBenchTable(list, sortKey, expanded)
       : buildSideBySide(sortResults(list, sortKey), scenarioPick.value || scenarioNames(list)[0] || ""),
   );
-  const runBtn = controlsMount.querySelector<HTMLButtonElement>(".bench-run");
-  if (runBtn && running && runComplete(picked, results)) {
+  if (running && runComplete(picked, results)) {
     running = false;
-    runBtn.disabled = false;
+    syncRunButton();
   }
 }
 
 // ---- benchmark event stream (module-level: registered exactly once) ----
 listen<BenchResult>("ma://benchmark", (e) => {
+  const { status } = e.payload;
+  // Non-model control events on the same stream (model: "") — handled before results.set,
+  // never stored in the results map.
+  if (status === "cancelled") {
+    running = false;
+    syncRunButton();
+    return;
+  }
   results.set(e.payload.model, e.payload);
   renderResults();
 });
@@ -106,7 +117,7 @@ async function mountStrip() {
   mountControls(models);
 }
 
-// ---- benchmark controls (model checkboxes + judge + run) ----
+// ---- benchmark controls (model checkboxes + judge + run/stop toggle) ----
 async function mountControls(models?: string[]) {
   if (!models) {
     try { models = await invoke<string[]>("ai_list_models"); } catch { models = []; }
@@ -114,21 +125,39 @@ async function mountControls(models?: string[]) {
   const panel = buildBenchPanel(models);
   panel.querySelector(".bench-results")?.remove(); // results render in [data-results-mount]
   controlsMount.replaceChildren(panel);
-  panel.querySelector(".bench-run")!.addEventListener("click", () => {
+  const runBtn = panel.querySelector<HTMLButtonElement>(".bench-run")!;
+
+  const sync = () => {
+    const checkedCount = panel.querySelectorAll<HTMLInputElement>(".bench-model:checked").length;
+    const { label, disabled } = runButtonState(running, checkedCount);
+    runBtn.textContent = label;
+    runBtn.disabled = disabled;
+  };
+  syncRunButton = sync;
+  panel.addEventListener("change", (ev) => {
+    if ((ev.target as HTMLElement).classList.contains("bench-model")) sync();
+  });
+  sync();
+
+  runBtn.addEventListener("click", () => {
+    if (running) {
+      invoke("stop_benchmark").catch(() => {});
+      return;
+    }
     const pick = [...panel.querySelectorAll<HTMLInputElement>(".bench-model:checked")].map((i) => i.value);
-    if (!pick.length || running) return;
+    if (!pick.length) return;
     picked = new Set(pick);
     results.clear();
     expanded.clear();
     running = true;
-    (panel.querySelector(".bench-run") as HTMLButtonElement).disabled = true;
     caption.textContent = "";
+    sync();
     renderResults();
     invoke("run_benchmark", {
       models: pick,
       useJudge: panel.querySelector<HTMLInputElement>(".bench-judge")!.checked,
       savedAt: new Date().toISOString(),
-    }).catch(() => { running = false; (panel.querySelector(".bench-run") as HTMLButtonElement).disabled = false; });
+    }).catch(() => { running = false; sync(); });
   });
 }
 

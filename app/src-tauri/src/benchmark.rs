@@ -104,8 +104,33 @@ async fn timed_run(
     Ok((started.elapsed().as_millis(), suggest::parse_suggestions(&raw)))
 }
 
+/// Start a new run: abort any in-flight run/judge (shared `bench_abort` slot), spawn
+/// `run_benchmark_inner` on plain `tokio::spawn` (needed for its `AbortHandle` — Tauri's spawn
+/// wrapper doesn't expose one, same reasoning as `presenter.rs`'s generation task), and return
+/// immediately. No lock is held across an await: the abort/replace happens synchronously before
+/// the spawn, and there is no await after it.
 #[tauri::command]
 pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String) {
+    let task = tokio::spawn(run_benchmark_inner(app.clone(), models, use_judge, saved_at));
+    let state = app.state::<AppState>();
+    let mut slot = state.bench_abort.lock().unwrap();
+    if let Some(old) = slot.take() { old.abort(); }
+    *slot = Some(task.abort_handle());
+}
+
+/// Cancel whatever benchmark/judge run is in flight (best-effort no-op if none). Emits a
+/// `cancelled` control event so the UI can restore the Run button without waiting for the
+/// aborted task to notice (it won't — abort is immediate cooperative-cancellation at the next
+/// await point, but the UI shouldn't wait on that).
+#[tauri::command]
+pub fn stop_benchmark(app: AppHandle) {
+    if let Some(h) = app.state::<AppState>().bench_abort.lock().unwrap().take() {
+        h.abort();
+    }
+    emit(&app, json!({ "model": "", "status": "cancelled" }));
+}
+
+async fn run_benchmark_inner(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String) {
     let file = bench_file_path();
     if let Some(p) = &file { reset_results_file(p, &saved_at); }
 
@@ -164,6 +189,10 @@ pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool,
         if let Some(p) = &file { upsert_result(p, &payload); }
         emit(&app, payload);
     }
+    // Natural completion: clear the abort slot. A newer run/judge would already have
+    // overwritten it with its own handle, so this can't clobber a fresher run (single-user
+    // semantics — good enough here).
+    *app.state::<AppState>().bench_abort.lock().unwrap() = None;
 }
 
 #[cfg(test)]

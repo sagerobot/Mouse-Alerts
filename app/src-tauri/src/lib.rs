@@ -218,6 +218,7 @@ pub fn run() {
             update: std::sync::Mutex::new(None),
             update_checked: std::sync::atomic::AtomicBool::new(false),
             tray: std::sync::Mutex::new(None),
+            bench_abort: std::sync::Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             presenter::submit_decision,
@@ -255,6 +256,7 @@ pub fn run() {
             updater::install_update,
             updater::restart_app,
             benchmark::run_benchmark,
+            benchmark::stop_benchmark,
             benchmark::get_benchmark_results,
         ])
         .setup(move |app| {

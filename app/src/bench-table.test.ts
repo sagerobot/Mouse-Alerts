@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBenchTable, sortResults, buildSideBySide, runComplete, scenarioNames } from "./bench-table";
+import { buildBenchTable, sortResults, buildSideBySide, runComplete, runButtonState, scenarioNames } from "./bench-table";
 import type { BenchResult } from "./benchmark-ui";
 
 const done = (model: string, warm: number, cold: number, score: number | null): BenchResult => ({
@@ -84,5 +84,17 @@ describe("side-by-side + run state", () => {
     expect(runComplete(new Set(["a", "c"]), results)).toBe(false);
     expect(runComplete(new Set(["a", "missing"]), results)).toBe(false);
     expect(runComplete(new Set(), results)).toBe(true);
+  });
+});
+
+describe("runButtonState", () => {
+  it("shows Stop, enabled, while running regardless of picked count", () => {
+    expect(runButtonState(true, 0)).toEqual({ label: "Stop", disabled: false });
+    expect(runButtonState(true, 3)).toEqual({ label: "Stop", disabled: false });
+  });
+
+  it("shows Run benchmark, disabled only with nothing picked, when idle", () => {
+    expect(runButtonState(false, 0)).toEqual({ label: "Run benchmark", disabled: true });
+    expect(runButtonState(false, 2)).toEqual({ label: "Run benchmark", disabled: false });
   });
 });
