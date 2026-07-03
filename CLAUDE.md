@@ -184,6 +184,14 @@ palette opens rules-only and the AI section pops in live when the result lands
 (`palette::ai_ready` → `ma://palette-ai` event), growing the palette upward without moving it off
 the cursor.
 
+The same generation call also returns a one-line **summary** of Claude's last message, shown
+in the **Notification** box: the box reserves a fixed two-line shimmer slot at creation (so
+the OK button, anchored under the cursor, never moves), swaps it for the summary when the
+result lands (`presenter::alert_summary_ready` → `ma://alert-summary`, or from the `TurnStore`
+cache if the box queued behind another alert), and quietly fades the shimmer out after 16 s if
+nothing arrived. Notifications only — Approval/Question boxes never get a slot
+(`server::summary_expected`).
+
 **AI settings & benchmark:** AI config and model benchmark live in a dedicated **AI settings &
 benchmark** window (`app/src/ai-window.ts`), opened from the tray context menu or the **Quick
 Replies** drawer's "Open AI settings…" button; the drawer keeps only the enable toggle. The
