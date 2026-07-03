@@ -16,6 +16,11 @@ function esc(s: string): string {
   ));
 }
 
+// Note: the "selected" attribute is deliberately NOT written into this markup — happy-dom
+// (the test-environment DOM) mis-resolves initial selectedness when a <select> with 3+
+// <option>s is parsed in one innerHTML assignment (picks the wrong index). Callers set
+// `select.value` imperatively after their innerHTML assignment, which is reliable
+// everywhere (real browsers included) and sidesteps that quirk.
 function modelOptions(model: string, models: string[]): string {
   const all = models.includes(model) || model === "" ? models : [...models, model];
   return (
@@ -61,21 +66,12 @@ export function buildAiDrawerCard(enabled: boolean): HTMLElement {
 // DELETE in ai-window wiring task (Task 6)
 export function buildAiCard(data: AiData, models: string[]): HTMLElement {
   const dis = data.enabled ? "" : " disabled";
-  const all = models.includes(data.model) || data.model === "" ? models : [...models, data.model];
-  // Note: the "selected" attribute is deliberately NOT written into this markup — happy-dom
-  // (the test-environment DOM) mis-resolves initial selectedness when a <select> with 3+
-  // <option>s is parsed in one innerHTML assignment (picks the wrong index). Setting
-  // `select.value` imperatively after the innerHTML assignment below is reliable everywhere
-  // (real browsers included) and sidesteps that quirk.
-  const options =
-    `<option value="">(auto — first available)</option>` +
-    all.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
   const root = document.createElement("div");
   root.className = "qr-card ai-card";
   root.innerHTML =
     `<div class="qr-card-head"><label><input class="ai-enabled" type="checkbox"${data.enabled ? " checked" : ""}/> AI suggestions</label></div>` +
     `<label class="ai-row">endpoint <input class="ai-base-url" type="text" value="${esc(data.baseUrl)}"${dis}/></label>` +
-    `<label class="ai-row">model <select class="ai-model"${dis}>${options}</select>` +
+    `<label class="ai-row">model <select class="ai-model"${dis}>${modelOptions(data.model, models)}</select>` +
     `<button class="ai-refresh" type="button" title="Refresh model list"${dis}>↻</button></label>` +
     `<label class="ai-row">API key <input class="ai-api-key" type="password" value="${esc(data.apiKey)}"${dis}/></label>` +
     `<div class="ai-row"><button class="ai-test" type="button"${dis}>Test connection</button><span class="ai-status"></span></div>` +
