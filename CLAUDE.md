@@ -160,13 +160,31 @@ Code without leaving the mouse.
 - Which replies show is decided by `classify::resolve_quick_replies`: case-insensitive
   substring rules matched against **Claude's last message**, falling back to a Default set.
   The last message is cached from the **Stop** hook (`last_assistant_message`, else parsed
-  from `transcript_path`) via `Presenter::observe` → `AppState.last_message`.
+  from `transcript_path`) via `Presenter::observe`.
 - Edit replies/rules in the tray panel's **Quick Replies** drawer. Config lives in
   `classify::Config.quick_reply` (`[quick_reply]` + `[[quick_reply.rule]]` in `config.toml`).
 - Tray **Test palette** shows the palette on demand (targets the current foreground window).
-- **v1 limitation:** `AppState.last_message` is a single daemon-wide cache (most-recently-finished
-  turn); the trigger gate accepts any `Code.exe` window, so with multiple Claude sessions open the
-  replies may match against a different project's last message.
+- **Per-project cache:** `app/src-tauri/src/turn_cache.rs`'s `TurnStore` keyed by project name
+  (a `HashMap`, capped at `MAX_PROJECTS = 8`, evicting the least-recently-turned project) replaced
+  the old daemon-wide single cache, so multiple concurrent Claude sessions don't cross-contaminate
+  replies. On MB5, `TurnStore::resolve_project` picks which project's cache to serve: a unique
+  substring match of the foreground VS Code window's **title** against a cached project name wins;
+  otherwise it falls back to the most-recently-turned project (the old daemon-wide behavior).
+
+**AI suggestions:** an optional LLM-generated section above the canned replies. Generation is
+kicked off in the background on every **Stop** (`Presenter::observe`) — never on the palette's
+critical path — via `[quick_reply.ai]` (`classify::AiConfig`: OpenAI-compatible chat-completions
+endpoint, `base_url` defaults to LM Studio's `http://localhost:1234/v1`, disabled by default) and
+skipped entirely when `game_mode` is on or there's no `recent_messages` context. `crates/suggest`
+owns the prompt, response parsing, and HTTP client; `TurnStore` tracks the in-flight generation's
+abort handle per turn so a new turn cancels a stale one. Any failure (endpoint down, bad model,
+parse error) is logged to stderr only — the live path never surfaces an error, it just shows the
+rule-based palette without an AI section. If MB5 is pressed before generation finishes, the
+palette opens rules-only and the AI section pops in live when the result lands
+(`palette::ai_ready` → `ma://palette-ai` event), growing the palette upward without moving it off
+the cursor. The **Quick Replies** drawer also has a model **benchmark** (run several installed
+models against canned scenarios, compare cold/warm latency and output) and an optional
+`[quick_reply.judge]` frontier judge endpoint that scores each model's suggestions.
 
 ## Testing alerts manually
 
@@ -177,10 +195,15 @@ into the pipe with the committed helper:
 powershell -File scripts/trigger-alert.ps1 -Kind notification -Delay 7
 # -Kind notification|question|approval ; -Delay = seconds before sending,
 #   so you can focus a fullscreen video before the box pops.
+
+powershell -File scripts/trigger-alert.ps1 -Kind notification -LastMessage "All tests pass. Want me to commit?" -UserMessage "add the search shortcut"
+# -LastMessage / -UserMessage prime the per-project turn cache without a real Stop hook, so
+#   MB5 over VS Code pops the Quick Replies palette (and AI suggestions if enabled) for testing.
 ```
 
 Frame = 4-byte LE length + JSON `{kind, project, project_dir, tool, summary,
-detail}`; the daemon replies `{decision}` once you click (allow/deny/ask).
+detail, last_message, recent_messages}`; the daemon replies `{decision}` once
+you click (allow/deny/ask).
 
 ## Conventions
 
