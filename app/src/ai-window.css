@@ -1,8 +1,9 @@
 /* AI settings & benchmark window — themed workbench layout.
-   Surface tokens (--sp-*) come from theme.css (shared with the tray settings panel); the
-   Run button and view-tab accent use --accent (the per-theme alert-box accent) so it reads as
-   the same "live" highlight color the alert boxes use. Semantic latency/error colors below are
-   the only intentionally hardcoded colors. */
+   Surface tokens (--sp-*) come from theme.css (shared with the tray settings panel). ALL
+   interactive accents use --sp-accent — the panel's convention (sp-toggle/slider/swatch use
+   nothing else) — so the window never shows two accent colors in themes where the alert-box
+   --accent diverges (glass/brutal/panel). Semantic latency/error colors below are the only
+   intentionally hardcoded colors. */
 
 /* theme.css sets body { padding: 40px; overflow: hidden } for the alert-box stage — this
    window is not that stage, so override fully. */
@@ -65,7 +66,7 @@ body {
 .bench-run {
   position: sticky; bottom: 0; margin-top: auto;
   width: 100%; border: none; border-radius: 6px; padding: 10px;
-  background: var(--accent); color: #1a1a24; font-weight: 600; font-size: 0.85rem;
+  background: var(--sp-accent); color: #1a1a24; font-weight: 600; font-size: 0.85rem;
   cursor: pointer;
 }
 .bench-run:hover:not(:disabled) { filter: brightness(1.08); }
@@ -81,8 +82,8 @@ body {
 }
 .bench-view-toggle button:hover { color: var(--sp-fg); }
 .bench-view-toggle button.active {
-  color: var(--sp-fg); font-weight: 600; border-bottom-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--sp-fg); font-weight: 600; border-bottom-color: var(--sp-accent);
+  background: color-mix(in srgb, var(--sp-accent) 10%, transparent);
 }
 .sbs-scenario {
   background: var(--sp-bg); border: 1px solid var(--sp-border); color: var(--sp-fg);
