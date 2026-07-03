@@ -70,10 +70,11 @@ pub struct AppState {
     #[cfg_attr(not(feature = "updater"), allow(dead_code))]
     pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
     /// Abort handle for the in-flight benchmark/judge run (they share this one slot — single-
-    /// user semantics: starting a new run or judging aborts whatever's running). `stop_benchmark`
-    /// takes+aborts it; the natural end of a run clears it to `None` (a newer run would already
-    /// have overwritten it, so this is safe even if it races a fresh start).
-    pub bench_abort: Mutex<Option<tokio::task::AbortHandle>>,
+    /// user semantics: starting a new run or judging aborts whatever's running). The `u64` is a
+    /// unique task id so a finishing task clears ONLY its own entry: `stop_benchmark`
+    /// takes+aborts unconditionally, but a natural completion compares ids first, so it can
+    /// never clobber a newer run's handle.
+    pub bench_abort: Mutex<Option<(u64, tokio::task::AbortHandle)>>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.

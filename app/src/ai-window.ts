@@ -35,6 +35,7 @@ const controlsMount = root.querySelector<HTMLElement>("[data-controls-mount]")!;
 const resultsMount = root.querySelector<HTMLElement>("[data-results-mount]")!;
 const caption = root.querySelector<HTMLElement>(".bench-caption")!;
 const scenarioPick = root.querySelector<HTMLSelectElement>(".sbs-scenario")!;
+const judgeBtn = root.querySelector<HTMLButtonElement>(".bench-judge-now")!;
 
 // ---- state ----
 const results = new Map<string, BenchResult>();
@@ -84,6 +85,10 @@ listen<BenchResult>("ma://benchmark", (e) => {
     caption.textContent = p.failed
       ? `judged ${p.judged}, ${p.failed} failed: ${p.error}`
       : `judged ${p.judged} models`;
+    // Defense-in-depth: if a judge pass ever superseded a run (shared abort slot on the
+    // backend), un-wedge the Run/Stop button; harmless when already idle.
+    running = false;
+    syncRunButton();
     return;
   }
   results.set(e.payload.model, e.payload);
@@ -149,6 +154,9 @@ async function mountControls(models?: string[]) {
     const { label, disabled } = runButtonState(running, checkedCount);
     runBtn.textContent = label;
     runBtn.disabled = disabled;
+    // Judging shares the backend abort slot with the run — starting it mid-run would abort
+    // the benchmark, so it's gated while a run is in flight.
+    judgeBtn.disabled = running;
   };
   syncRunButton = sync;
   panel.addEventListener("change", (ev) => {
@@ -209,7 +217,8 @@ scenarioPick.addEventListener("change", renderResults);
 root.querySelector<HTMLButtonElement>(".bench-open-file")!.addEventListener("click", () => {
   invoke("open_benchmark_file").catch(() => {});
 });
-root.querySelector<HTMLButtonElement>(".bench-judge-now")!.addEventListener("click", () => {
+judgeBtn.addEventListener("click", () => {
+  if (running) return; // judging shares the backend abort slot — it would kill the run
   caption.textContent = "judging…";
   invoke("judge_results").catch(() => {});
 });

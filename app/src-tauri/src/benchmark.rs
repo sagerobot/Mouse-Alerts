@@ -127,18 +127,44 @@ async fn timed_run(
     Ok((started.elapsed().as_millis(), suggest::parse_suggestions(&raw)))
 }
 
-/// Start a new run: abort any in-flight run/judge (shared `bench_abort` slot), spawn
-/// `run_benchmark_inner` on plain `tokio::spawn` (needed for its `AbortHandle` — Tauri's spawn
-/// wrapper doesn't expose one, same reasoning as `presenter.rs`'s generation task), and return
-/// immediately. No lock is held across an await: the abort/replace happens synchronously before
-/// the spawn, and there is no await after it.
-#[tauri::command]
-pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String) {
-    let task = tokio::spawn(run_benchmark_inner(app.clone(), models, use_judge, saved_at));
+/// Monotonic id source for `bench_abort` entries — lets a finishing task recognize (and only
+/// then clear) its own slot entry, since `AbortHandle` itself has no identity comparison.
+static NEXT_BENCH_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Abort whatever run/judge task currently owns the slot (if any). Called by the commands
+/// BEFORE spawning their replacement, shrinking the window where two tasks are both live.
+fn abort_current(app: &AppHandle) {
+    if let Some((_, h)) = app.state::<AppState>().bench_abort.lock().unwrap().take() {
+        h.abort();
+    }
+}
+
+/// Store `task`'s abort handle (tagged with its id) as the current run/judge.
+fn store_abort<T>(app: &AppHandle, id: u64, task: &tokio::task::JoinHandle<T>) {
+    *app.state::<AppState>().bench_abort.lock().unwrap() = Some((id, task.abort_handle()));
+}
+
+/// Clear the slot only if this task still owns it — a newer run/judge that took over keeps its
+/// own handle. Called at each inner's natural completion.
+fn clear_abort_if_mine(app: &AppHandle, my_id: u64) {
     let state = app.state::<AppState>();
     let mut slot = state.bench_abort.lock().unwrap();
-    if let Some(old) = slot.take() { old.abort(); }
-    *slot = Some(task.abort_handle());
+    if slot.as_ref().map(|(id, _)| *id) == Some(my_id) {
+        *slot = None;
+    }
+}
+
+/// Start a new run: abort any in-flight run/judge FIRST (shared `bench_abort` slot), then spawn
+/// `run_benchmark_inner` on plain `tokio::spawn` (needed for its `AbortHandle` — Tauri's spawn
+/// wrapper doesn't expose one, same reasoning as `presenter.rs`'s generation task) and store its
+/// id-tagged handle. No lock is held across an await: each helper takes and releases the lock
+/// synchronously, and there is no await after the spawn.
+#[tauri::command]
+pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String) {
+    abort_current(&app);
+    let id = NEXT_BENCH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let task = tokio::spawn(run_benchmark_inner(app.clone(), models, use_judge, saved_at, id));
+    store_abort(&app, id, &task);
 }
 
 /// Cancel whatever benchmark/judge run is in flight (best-effort no-op if none). Emits a
@@ -147,13 +173,11 @@ pub async fn run_benchmark(app: AppHandle, models: Vec<String>, use_judge: bool,
 /// await point, but the UI shouldn't wait on that).
 #[tauri::command]
 pub fn stop_benchmark(app: AppHandle) {
-    if let Some(h) = app.state::<AppState>().bench_abort.lock().unwrap().take() {
-        h.abort();
-    }
+    abort_current(&app);
     emit(&app, json!({ "model": "", "status": "cancelled" }));
 }
 
-async fn run_benchmark_inner(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String) {
+async fn run_benchmark_inner(app: AppHandle, models: Vec<String>, use_judge: bool, saved_at: String, my_id: u64) {
     let file = bench_file_path();
     if let Some(p) = &file { reset_results_file(p, &saved_at); }
 
@@ -212,10 +236,9 @@ async fn run_benchmark_inner(app: AppHandle, models: Vec<String>, use_judge: boo
         if let Some(p) = &file { upsert_result(p, &payload); }
         emit(&app, payload);
     }
-    // Natural completion: clear the abort slot. A newer run/judge would already have
-    // overwritten it with its own handle, so this can't clobber a fresher run (single-user
-    // semantics — good enough here).
-    *app.state::<AppState>().bench_abort.lock().unwrap() = None;
+    // Natural completion: clear the abort slot, but only if this task still owns it — the id
+    // check guarantees a newer run/judge's handle is never clobbered.
+    clear_abort_if_mine(&app, my_id);
 }
 
 /// Pull a stored result's per-scenario suggestions back into the shape `suggest::judge` wants.
@@ -233,17 +256,17 @@ fn suggestions_from_result(result: &Value) -> Vec<(String, Vec<String>)> {
 
 /// Re-score every already-"done" result in benchmark.json against the current judge endpoint,
 /// without re-running the (slow) suggestion generation. Shares `bench_abort` with the run
-/// command — starting a judge pass aborts any in-flight run and vice versa.
+/// command (same abort-before-spawn + id-tagged-store pattern) — starting a judge pass aborts
+/// any in-flight run and vice versa.
 #[tauri::command]
 pub async fn judge_results(app: AppHandle) {
-    let task = tokio::spawn(judge_results_inner(app.clone()));
-    let state = app.state::<AppState>();
-    let mut slot = state.bench_abort.lock().unwrap();
-    if let Some(old) = slot.take() { old.abort(); }
-    *slot = Some(task.abort_handle());
+    abort_current(&app);
+    let id = NEXT_BENCH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let task = tokio::spawn(judge_results_inner(app.clone(), id));
+    store_abort(&app, id, &task);
 }
 
-async fn judge_results_inner(app: AppHandle) {
+async fn judge_results_inner(app: AppHandle, my_id: u64) {
     let judge_ep = {
         let st = app.state::<AppState>();
         let cfg = st.config.lock().unwrap();
@@ -254,6 +277,7 @@ async fn judge_results_inner(app: AppHandle) {
             "model": "", "status": "judge_done",
             "judged": 0, "failed": 0, "error": "no judge endpoint configured",
         }));
+        clear_abort_if_mine(&app, my_id);
         return;
     }
     let Some(path) = bench_file_path() else {
@@ -261,6 +285,7 @@ async fn judge_results_inner(app: AppHandle) {
             "model": "", "status": "judge_done",
             "judged": 0, "failed": 0, "error": "could not resolve benchmark.json path",
         }));
+        clear_abort_if_mine(&app, my_id);
         return;
     };
 
@@ -293,7 +318,8 @@ async fn judge_results_inner(app: AppHandle) {
         "model": "", "status": "judge_done",
         "judged": judged, "failed": failed, "error": first_error,
     }));
-    *app.state::<AppState>().bench_abort.lock().unwrap() = None;
+    // Natural completion: id-guarded clear (see run_benchmark_inner).
+    clear_abort_if_mine(&app, my_id);
 }
 
 #[cfg(test)]
