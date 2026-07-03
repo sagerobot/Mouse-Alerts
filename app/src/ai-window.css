@@ -27,6 +27,7 @@ body {
 .ai-status { font-size: 0.8rem; opacity: 0.8; }
 .ai-status[data-err] { color: #e05d44; opacity: 1; }
 .ai-judge summary { cursor: pointer; font-size: 0.85rem; opacity: 0.85; margin-top: 2px; }
+.ai-judge-help { font-size: .78rem; color: var(--sp-fg-dim); margin: 4px 0 6px; max-width: 640px; }
 
 .aiw-config input, .aiw-config select, .aiw-config button {
   background: var(--sp-bg); border: 1px solid var(--sp-border); color: var(--sp-fg);

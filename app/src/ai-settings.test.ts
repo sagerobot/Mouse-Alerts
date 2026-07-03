@@ -33,6 +33,25 @@ describe("AI config strip", () => {
   it("has no bench mount (the window owns benchmark placement)", () => {
     expect(buildAiConfigStrip(data, []).querySelector("[data-bench-mount]")).toBeNull();
   });
+
+  it("shows placeholders + help text for the judge fields", () => {
+    const el = buildAiConfigStrip(data, []);
+    expect(el.querySelector(".ai-judge-base-url")!.getAttribute("placeholder"))
+      .toBe("https://generativelanguage.googleapis.com/v1beta/openai");
+    expect(el.querySelector(".ai-judge-model")!.getAttribute("placeholder")).toBe("gemini-2.5-flash");
+    expect(el.querySelector(".ai-judge-api-key")!.getAttribute("placeholder")).toBe("your Google AI Studio key");
+    expect(el.querySelector(".ai-judge-help")!.textContent).toContain("judge");
+  });
+
+  it("has a Use Gemini preset button, enabled/disabled with the rest of the judge fields", () => {
+    const enabledEl = buildAiConfigStrip(data, []);
+    const preset = enabledEl.querySelector<HTMLButtonElement>(".ai-judge-preset")!;
+    expect(preset.textContent).toContain("Use Gemini");
+    expect(preset.disabled).toBe(false);
+
+    const disabledEl = buildAiConfigStrip({ ...data, enabled: false }, []);
+    expect(disabledEl.querySelector<HTMLButtonElement>(".ai-judge-preset")!.disabled).toBe(true);
+  });
 });
 
 describe("AI drawer card", () => {

@@ -44,10 +44,14 @@ export function buildAiConfigStrip(data: AiData, models: string[]): HTMLElement 
     `<label>API key <input class="ai-api-key" type="password" value="${esc(data.apiKey)}"${dis}/></label>` +
     `<button class="ai-test" type="button"${dis}>Test connection</button><span class="ai-status"></span>` +
     `</div>` +
-    `<details class="ai-judge"><summary>Judging (benchmark only)</summary><div class="ai-strip-row">` +
-    `<label>judge endpoint <input class="ai-judge-base-url" type="text" value="${esc(data.judgeBaseUrl)}"${dis}/></label>` +
-    `<label>judge model <input class="ai-judge-model" type="text" value="${esc(data.judgeModel)}"${dis}/></label>` +
-    `<label>judge API key <input class="ai-judge-api-key" type="password" value="${esc(data.judgeApiKey)}"${dis}/></label>` +
+    `<details class="ai-judge"><summary>Judging (benchmark only)</summary>` +
+    `<div class="ai-judge-help">The judge is a separate (usually cloud) model that scores benchmark results 0–10. ` +
+    `The endpoint at the top is your local suggestion generator — LM Studio needs no API key.</div>` +
+    `<div class="ai-strip-row">` +
+    `<label>judge endpoint <input class="ai-judge-base-url" type="text" value="${esc(data.judgeBaseUrl)}" placeholder="https://generativelanguage.googleapis.com/v1beta/openai"${dis}/></label>` +
+    `<label>judge model <input class="ai-judge-model" type="text" value="${esc(data.judgeModel)}" placeholder="gemini-2.5-flash"${dis}/></label>` +
+    `<label>judge API key <input class="ai-judge-api-key" type="password" value="${esc(data.judgeApiKey)}" placeholder="your Google AI Studio key"${dis}/></label>` +
+    `<button class="ai-judge-preset" type="button"${dis}>Use Gemini</button>` +
     `</div></details>`;
   root.querySelector<HTMLSelectElement>(".ai-model")!.value = data.model; // imperative: happy-dom-safe
   return root;

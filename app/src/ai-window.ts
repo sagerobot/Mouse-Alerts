@@ -108,6 +108,13 @@ async function mountStrip() {
   };
   strip.addEventListener("change", save); // in place — never re-mounts (mid-edit safety)
   strip.querySelector(".ai-refresh")?.addEventListener("click", () => { mountStrip(); });
+  strip.querySelector(".ai-judge-preset")?.addEventListener("click", () => {
+    const url = strip.querySelector<HTMLInputElement>(".ai-judge-base-url")!;
+    const model = strip.querySelector<HTMLInputElement>(".ai-judge-model")!;
+    if (!url.value) url.value = "https://generativelanguage.googleapis.com/v1beta/openai";
+    if (!model.value) model.value = "gemini-2.5-flash";
+    strip.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   strip.querySelector(".ai-test")?.addEventListener("click", async () => {
     const status = strip.querySelector<HTMLElement>(".ai-status")!;
     status.removeAttribute("data-err");
