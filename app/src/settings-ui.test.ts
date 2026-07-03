@@ -32,11 +32,20 @@ describe("buildPanel", () => {
 });
 
 describe("media action settings", () => {
-  it("renders the three media-action toggles", () => {
+  it("renders the two media-action toggles in the Media drawer", () => {
     const el = buildPanel();
-    for (const key of ["pause_on_alert", "exit_fullscreen_on_alert", "game_mode"]) {
+    for (const key of ["pause_on_alert", "exit_fullscreen_on_alert"]) {
       expect(el.querySelector(`.sp-toggle[data-setting="${key}"]`), key).toBeTruthy();
     }
+  });
+
+  it("puts the game-mode toggle in the command center, not the Media drawer", () => {
+    const el = buildPanel();
+    expect(el.querySelector('.sp-cc .sp-toggle[data-setting="game_mode"]')).toBeTruthy();
+    const media = [...el.querySelectorAll<HTMLElement>(".sp-drawer")].find(
+      (d) => d.querySelector(".sp-drawer-title")?.textContent === "Media");
+    expect(media).toBeTruthy();
+    expect(media!.querySelector('[data-setting="game_mode"]')).toBeNull();
   });
 
   it("setGameModeLock disables the two media toggles while game mode is on", () => {

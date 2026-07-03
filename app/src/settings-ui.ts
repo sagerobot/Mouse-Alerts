@@ -35,7 +35,7 @@ const TIPS = {
   quit: "Close Mouse Alerts completely. You will not get any alerts until you start it again.",
   pauseOnAlert: "When you click OK on a waiting or question alert, pause whatever video or music is playing so you can focus on Claude.",
   exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
-  gameMode: "Playing a game? Turn this on so alerts never pause or touch your fullscreen window. The two options above are ignored while this is on.",
+  gameMode: "Playing a game? Alerts never pause media or touch your fullscreen window while this is on (the Media drawer's pause and exit-fullscreen options are ignored, and AI reply suggestions pause to keep the GPU free).",
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
   answerFromBox: "Click a question's option to answer it without leaving the mouse (single questions only).",
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
@@ -74,7 +74,6 @@ const DRAWERS: { name: string; body: string }[] = [
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
       row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
       row("Keep Spotify playing", toggle("keep_spotify_playing"), TIPS.keepSpotifyPlaying) +
-      row("Game mode", toggle("game_mode"), TIPS.gameMode) +
       row("Answer questions from the box", toggle("answer_from_box"), TIPS.answerFromBox),
   },
   { name: "Quick Replies", body:
@@ -142,6 +141,8 @@ export function buildPanel(): HTMLElement {
         `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"></div>` +
       `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Hide in VS Code${info(TIPS.vscode)}</span>` +
         `<button class="sp-toggle" role="switch" data-setting="suppress_in_vscode" data-type="toggle"></button></div>` +
+      `<div class="sp-master sp-master-toggle"><span class="sp-master-label">Game mode${info(TIPS.gameMode)}</span>` +
+        `<button class="sp-toggle" role="switch" data-setting="game_mode" data-type="toggle"></button></div>` +
     `</div>` +
     `<div class="sp-drawers">` +
     DRAWERS.map((d) =>
