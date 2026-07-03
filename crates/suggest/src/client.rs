@@ -34,13 +34,26 @@ fn url(ep: &Endpoint, tail: &str) -> String {
     format!("{}/{tail}", ep.base_url.trim_end_matches('/'))
 }
 
+/// reqwest's Display omits the cause; walk the source chain so callers see
+/// "...: operation timed out" / "...: connection refused" instead of a bare URL.
+fn err_chain(e: reqwest::Error) -> String {
+    use std::error::Error;
+    let mut s = e.to_string();
+    let mut src = e.source();
+    while let Some(c) = src {
+        s.push_str(&format!(": {c}"));
+        src = c.source();
+    }
+    s
+}
+
 /// GET /models -> model ids, in server order.
 pub async fn list_models(ep: &Endpoint) -> Result<Vec<String>, String> {
-    let resp = auth(client().get(url(ep, "models")), ep).send().await.map_err(|e| e.to_string())?;
+    let resp = auth(client().get(url(ep, "models")), ep).send().await.map_err(err_chain)?;
     if !resp.status().is_success() {
         return Err(format!("GET /models: HTTP {}", resp.status()));
     }
-    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: serde_json::Value = resp.json().await.map_err(err_chain)?;
     Ok(v["data"].as_array()
         .map(|a| a.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
         .unwrap_or_default())
@@ -74,11 +87,11 @@ pub async fn chat_with_timeout(
         "max_tokens": 1200,
     });
     let resp = auth(client_with_timeout(timeout).post(url(ep, "chat/completions")), ep)
-        .json(&body).send().await.map_err(|e| e.to_string())?;
+        .json(&body).send().await.map_err(err_chain)?;
     if !resp.status().is_success() {
         return Err(format!("POST /chat/completions: HTTP {}", resp.status()));
     }
-    let v: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let v: serde_json::Value = resp.json().await.map_err(err_chain)?;
     v["choices"][0]["message"]["content"].as_str().map(String::from)
         .ok_or_else(|| "no content in response".to_string())
 }
