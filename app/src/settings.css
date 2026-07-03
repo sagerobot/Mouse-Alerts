@@ -48,7 +48,11 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 
 /* drawer bodies collapse by default; .open reveals them — animated smoothly (no window resize). */
 .sp-drawer-body { max-height: 0; overflow: hidden; transition: max-height .22s ease; }
-.sp-drawer.open .sp-drawer-body { max-height: 600px; padding: 2px 14px 10px; }
+/* The cap only exists for the open/close animation — it must exceed the TALLEST drawer body
+   or content is silently clipped (overflow: hidden). The Quick Replies drawer (rules editor +
+   AI card + benchmark) blew past the old 600px cap; the outer .sp-drawers region scrolls, so a
+   generous cap costs nothing. Real fix = the planned settings-panel IA overhaul. */
+.sp-drawer.open .sp-drawer-body { max-height: 2400px; padding: 2px 14px 10px; }
 .sp-drawer.open .sp-chevron { transform: rotate(90deg); }
 .sp-row { display: flex; align-items: center; gap: 10px; padding: 9px 2px; }
 .sp-row-label { font-size: 13px; flex: 1; }
