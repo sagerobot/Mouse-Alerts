@@ -155,14 +155,14 @@ export function buildPanel(): HTMLElement {
   const home =
     `<section class="sp-view" data-page="home"><div class="sp-page-body">` +
       `<div class="sp-hero" data-action="pause" title="${TIPS.alerts}">${ico("bell", "sp-c-ok")}<span class="sp-hero-text"><span class="sp-hero-title">Alerts</span><span class="sp-hero-sub"></span></span><span class="sp-master-tog"></span></div>` +
+      card("gamepad", "sp-c-game", "Game Mode",
+        `<button class="sp-toggle sp-gm-switch" role="switch" data-setting="game_mode" data-type="toggle">${ICONS.power}</button>`,
+        "sp-card-game", TIPS.gameMode) +
       card("speaker", "sp-c-media", "Sound", toggle("sound_enabled"), "", TIPS.sound) +
       card("wave", "sp-c-media", "Volume",
         `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"><span class="sp-vol-val"></span>`,
         "sp-card-volume", TIPS.volume) +
       card("vscode", "sp-c-code", "Hide in VS Code", toggle("suppress_in_vscode"), "", TIPS.vscode) +
-      card("gamepad", "sp-c-game", "Game Mode",
-        `<button class="sp-toggle sp-gm-switch" role="switch" data-setting="game_mode" data-type="toggle">${ICONS.power}</button>`,
-        "sp-card-game", TIPS.gameMode) +
       `<nav class="sp-nav">` + PAGES.map((p) => navRow(p.id, p.icon, p.color, p.title)).join("") + `</nav>` +
       `<button class="sp-quit" data-action="quit" title="${TIPS.quit}">${ICONS.power}<span>Quit Mouse Alerts</span></button>` +
     `</div></section>`;
