@@ -746,15 +746,6 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-card-volume .sp-slider { flex: 1 1 auto; min-width: 0; width: auto; }
 .sp-vol-val { flex: none; width: 38px; text-align: right; font-size: 12.5px; color: var(--sp-media); font-variant-numeric: tabular-nums; }
 
-/* ---- game mode power switch ---- */
-.sp-gm-switch { width: 74px; height: 32px; border: 1px solid var(--sp-card-border); border-radius: 8px; background: var(--sp-bg); color: var(--sp-fg-dim); display: grid; place-items: center; cursor: pointer; clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px); }
-.sp-gm-switch::after { content: none; }
-.sp-gm-switch svg { width: 16px; height: 16px; }
-.sp-gm-switch[aria-checked="true"] { color: var(--sp-game); border-color: var(--sp-game);
-  background: repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in srgb, var(--sp-game) 16%, transparent) 6px 9px), var(--sp-bg);
-  box-shadow: 0 0 14px color-mix(in srgb, var(--sp-game) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--sp-game) 22%, transparent); }
-.sp-card-game:has(.sp-gm-switch[aria-checked="true"]) { border-color: color-mix(in srgb, var(--sp-game) 45%, var(--sp-card-border)); box-shadow: 0 0 14px color-mix(in srgb, var(--sp-game) 14%, transparent); }
-
 /* ---- section nav list ---- */
 .sp-nav { display: flex; flex-direction: column; border-radius: 14px; background: var(--sp-card); border: 1px solid var(--sp-card-border); overflow: hidden; }
 .sp-nav-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border: 0; background: transparent; color: var(--sp-fg); font: inherit; font-size: 13.5px; font-weight: 600; text-align: left; cursor: pointer; }
@@ -785,6 +776,15 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-toggle[aria-checked="true"] { background: var(--sp-accent); box-shadow: 0 0 10px color-mix(in srgb, var(--sp-accent) 40%, transparent); }
 .sp-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .12s; }
 .sp-toggle[aria-checked="true"]::after { left: 21px; }
+/* ---- game mode power switch ---- */
+/* must follow the .sp-toggle rules — the button carries both classes and wins by order */
+.sp-gm-switch { width: 74px; height: 32px; border: 1px solid var(--sp-card-border); border-radius: 8px; background: var(--sp-bg); color: var(--sp-fg-dim); display: grid; place-items: center; cursor: pointer; clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px); }
+.sp-gm-switch::after { content: none; }
+.sp-gm-switch svg { width: 16px; height: 16px; }
+.sp-gm-switch[aria-checked="true"] { color: var(--sp-game); border-color: var(--sp-game);
+  background: repeating-linear-gradient(-60deg, transparent 0 6px, color-mix(in srgb, var(--sp-game) 16%, transparent) 6px 9px), var(--sp-bg);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--sp-game) 50%, transparent), inset 0 0 10px color-mix(in srgb, var(--sp-game) 22%, transparent); }
+.sp-card-game:has(.sp-gm-switch[aria-checked="true"]) { border-color: color-mix(in srgb, var(--sp-game) 45%, var(--sp-card-border)); box-shadow: 0 0 14px color-mix(in srgb, var(--sp-game) 14%, transparent); }
 /* slider */
 .sp-slider { flex: none; width: 120px; accent-color: var(--sp-accent); }
 /* swatches */
