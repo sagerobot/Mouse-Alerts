@@ -103,7 +103,7 @@ pub async fn chat_with_timeout(
 pub async fn generate(ep: &Endpoint, exchanges: &[RecentMessage], rule_replies: &[String]) -> Result<Generation, String> {
     let model = resolve_model(ep).await?;
     let raw = chat(ep, &model, SYSTEM_PROMPT, &build_user_prompt(exchanges, rule_replies)).await?;
-    let out = crate::parse_generation(&raw);
+    let out = crate::parse_generation(&raw, rule_replies);
     if out.summary.is_none() && out.replies.is_empty() {
         Err("no usable output in model response".into())
     } else {

@@ -124,7 +124,7 @@ async fn timed_run(
 ) -> Result<(u128, Vec<String>), String> {
     let started = std::time::Instant::now();
     let raw = suggest::chat_with_timeout(ep, model, suggest::SYSTEM_PROMPT, &suggest::build_user_prompt(msgs, &[]), timeout).await?;
-    Ok((started.elapsed().as_millis(), suggest::parse_suggestions(&raw)))
+    Ok((started.elapsed().as_millis(), suggest::parse_suggestions(&raw, &[])))
 }
 
 /// Monotonic id source for `bench_abort` entries — lets a finishing task recognize (and only
