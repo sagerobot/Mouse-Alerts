@@ -25,6 +25,9 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-view { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--sp-bg); transform: translateX(105%); transition: transform .2s ease; }
 .sp-view[data-page="home"] { transform: none; }
 .sp-view.sp-active { transform: translateX(0); }
+/* Home stays painted under a sliding page until the slide lands, then hides — otherwise it
+   ghosts through translucent page backgrounds (glass theme). Restored instantly on back. */
+.sp-panel:not([data-view="home"]) .sp-view[data-page="home"] { visibility: hidden; transition: visibility 0s .2s; }
 @media (prefers-reduced-motion: reduce) { .sp-view { transition: none; } }
 .sp-panel[data-reduce-motion="true"] .sp-view { transition: none; }
 
@@ -96,7 +99,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 /* hover-info marker (native title tooltip — never clipped by the small panel window) */
 .sp-info { font-size: 11px; line-height: 1; color: var(--sp-fg-dim); cursor: help; opacity: .55; }
 .sp-info:hover { opacity: 1; color: var(--sp-accent); }
-.sp-card-label .sp-info, .sp-hero-title .sp-info, .sp-row-label .sp-info { margin-left: 4px; }
+.sp-card-label .sp-info, .sp-row-label .sp-info { margin-left: 4px; }
 .sp-row-col { flex-direction: column; align-items: stretch; gap: 8px; }
 /* toggle */
 .sp-toggle { flex: none; width: 44px; height: 26px; border: 0; border-radius: 15px; background: #33334a; position: relative; cursor: pointer; }
@@ -104,6 +107,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-toggle::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .12s; }
 .sp-toggle[aria-checked="true"]::after { left: 21px; }
 /* ---- game mode power switch ---- */
+/* must follow the .sp-toggle rules — the button carries both classes and wins by source order */
 .sp-gm-switch { width: 74px; height: 32px; border: 1px solid var(--sp-card-border); border-radius: 8px; background: var(--sp-bg); color: var(--sp-fg-dim); display: grid; place-items: center; cursor: pointer; clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px); }
 .sp-gm-switch::after { content: none; }
 .sp-gm-switch svg { width: 16px; height: 16px; }

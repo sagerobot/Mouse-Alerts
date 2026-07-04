@@ -54,9 +54,16 @@ function reflect(s: Settings) {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
   panel.dataset.paused = String(s.paused);
+  syncPill();
   panel.dataset.reduceMotion = String(!!s.reduceMotion);
   const volOut = panel.querySelector<HTMLElement>(".sp-vol-val");
   if (volOut) volOut.textContent = `${Math.round((s.soundVolume ?? 0.6) * 100)}%`;
+}
+
+// Pill text tracks paused state; the live session count lives in its tooltip (refreshStatus).
+function syncPill() {
+  const s = panel.querySelector<HTMLElement>(".sp-status");
+  if (s) s.textContent = panel.dataset.paused === "true" ? "Paused" : "Listening";
 }
 
 invoke<Settings>("get_settings").then(reflect).catch(() => {
@@ -116,12 +123,12 @@ async function mountAiDrawer() {
 }
 mountAiDrawer();
 
-// Show the live count of active Claude Code sessions in the status line; refresh periodically.
+// The live count of active Claude Code sessions goes in the pill tooltip; refresh periodically.
 async function refreshStatus() {
   try {
     const label = await invoke<string>("get_status");
-    const s = panel.querySelector(".sp-status");
-    if (s) s.textContent = label;
+    const s = panel.querySelector<HTMLElement>(".sp-status");
+    if (s) s.title = label;
   } catch { /* ignore */ }
 }
 refreshStatus();
@@ -240,6 +247,7 @@ panel.addEventListener("click", async (e) => {
     await setSetting(toggle.dataset.setting!, on);
     if (toggle.dataset.setting === "game_mode") setGameModeLock(panel, on);
     if (toggle.dataset.setting === "sound_enabled") setSoundLock(panel, !on);
+    if (toggle.dataset.setting === "reduce_motion") panel.dataset.reduceMotion = String(on);
     if (toggle.dataset.setting === "game_mode" || toggle.dataset.setting === "pause_on_alert") {
       const gm = panel.querySelector('.sp-toggle[data-setting="game_mode"]')?.getAttribute("aria-checked") === "true";
       const pa = panel.querySelector('.sp-toggle[data-setting="pause_on_alert"]')?.getAttribute("aria-checked") === "true";
@@ -262,6 +270,7 @@ panel.addEventListener("click", async (e) => {
   if (action === "pause") {
     const paused = panel.dataset.paused !== "true";
     panel.dataset.paused = String(paused);
+    syncPill();
     await invoke("set_paused", { paused });
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
