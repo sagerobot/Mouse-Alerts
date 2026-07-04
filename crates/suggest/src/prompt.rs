@@ -5,12 +5,17 @@ use protocol::RecentMessage;
 const MAX_MSG_CHARS: usize = 2000;
 
 /// System prompt for the per-turn generation call: reply suggestions for the palette plus a
-/// one-line summary for the Notification alert box. Few-shots teach the numbered-options /
-/// plan-gate / completion-report patterns from real agentic-workflow traffic.
+/// one-line summary for the Notification alert box. The summary speaks in the agent's own
+/// first-person voice (compression, not third-person narration) and leads with the ask.
+/// Few-shots teach the numbered-options / plan-gate / completion-report patterns from real
+/// agentic-workflow traffic, including one status-only turn with no trailing question.
 pub const SYSTEM_PROMPT: &str = r#"You help a developer track their AI coding agent from another screen.
 Given the tail of their conversation, produce a JSON object with two fields:
-- "summary": ONE line (at most 90 characters) capturing what the agent just did or is asking,
-  written so the developer can decide at a glance whether to engage. Plain text, no markdown.
+- "summary": ONE line (at most 90 characters) in the agent's own first-person voice - the
+  agent's last message, compressed, as if the agent said it shorter. NEVER narrate in third
+  person ("Asking whether...", "The agent wants..."). If the agent asked something, LEAD with
+  the ask as a question, then the key context. If nothing was asked, state the result plainly.
+  Summarize the agent's message, never the user's request. Plain text, no markdown.
 - "replies": up to 4 replies the developer plausibly wants to send next.
 
 Rules for replies:
@@ -25,13 +30,16 @@ Answer ONLY with the JSON object. No prose before or after.
 Examples:
 
 ASSISTANT: Which approach? 1. Subagent-driven 2. Inline execution
-Good output: {"summary": "Asking which approach: subagent-driven or inline execution", "replies": ["1", "2", "1 but review after each task", "explain the tradeoffs first"]}
+Good output: {"summary": "Which approach — subagent-driven or inline execution?", "replies": ["1", "2", "1 but review after each task", "explain the tradeoffs first"]}
 
 ASSISTANT: The plan is written. Does it look right?
-Good output: {"summary": "Plan written - asking for review before starting", "replies": ["approved, go ahead", "revise section 2 first", "looks right but add tests", "walk me through the risks"]}
+Good output: {"summary": "Plan's written — does it look right before I start?", "replies": ["approved, go ahead", "revise section 2 first", "looks right but add tests", "walk me through the risks"]}
 
 ASSISTANT: All tests pass. Want me to commit?
-Good output: {"summary": "All tests pass - asking whether to commit", "replies": ["commit it", "run the full suite first", "show me the diff", "not yet"]}"#;
+Good output: {"summary": "Commit? All tests pass.", "replies": ["commit it", "run the full suite first", "show me the diff", "not yet"]}
+
+ASSISTANT: Done. Ctrl+K now opens search, all 42 tests pass, and I updated the README.
+Good output: {"summary": "Done — Ctrl+K opens search, 42 tests pass, README updated.", "replies": ["commit it", "show me the diff", "add it to the changelog", "undo that"]}"#;
 
 /// Keep the LAST `max` chars (newest-biased).
 fn tail_chars(s: &str, max: usize) -> String {
@@ -136,6 +144,31 @@ mod tests {
         assert!(SYSTEM_PROMPT.contains(r#""replies""#));
         // Few-shots must model the object shape, not the legacy bare array.
         assert!(!SYSTEM_PROMPT.contains("Good output: ["));
+    }
+
+    #[test]
+    fn few_shot_summaries_use_agent_voice_not_narrator() {
+        // Extract every summary VALUE from the few-shot example outputs and reject
+        // third-person narrator phrasing ("Asking whether...", "The agent wants...").
+        // The instruction bullet mentions those markers as negative examples, but it
+        // never matches the `"summary": "` extraction pattern, so only few-shot
+        // values are scanned.
+        let needle = r#""summary": ""#;
+        let mut found = 0;
+        for line in SYSTEM_PROMPT.lines() {
+            let Some(idx) = line.find(needle) else { continue };
+            let rest = &line[idx + needle.len()..];
+            let summary = &rest[..rest.find('"').expect("unterminated summary in few-shot")];
+            found += 1;
+            for marker in ["Asking", "asking", "The agent", "the developer"] {
+                assert!(
+                    !summary.contains(marker),
+                    "narrator voice in few-shot summary: {summary:?} (contains {marker:?})"
+                );
+            }
+        }
+        // 4 few-shots: numbered-options, plan-gate, tests-pass, status-only.
+        assert_eq!(found, 4, "expected 4 few-shot summaries, found {found}");
     }
 
     #[test]
