@@ -57,7 +57,7 @@ pub fn build_user_prompt(exchanges: &[RecentMessage], rule_replies: &[String]) -
     }
     if !rule_replies.is_empty() {
         p.push_str(&format!(
-            "The user already has these canned replies on screen. Do not duplicate them: {}\n\n",
+            "The user already has these canned replies on screen: {}\nDo NOT suggest any of them or trivial variants of them (rewording, added filler, punctuation or case changes) - each of your replies must offer something these do not.\n\n",
             serde_json::to_string(rule_replies).unwrap_or_default()
         ));
     }
@@ -187,7 +187,15 @@ mod tests {
     #[test]
     fn user_prompt_omits_dedup_section_when_no_rule_replies() {
         let p = build_user_prompt(&[msg("assistant", "hi")], &[]);
-        assert!(!p.contains("Do not duplicate"));
+        assert!(!p.contains("canned replies on screen"));
+    }
+
+    #[test]
+    fn user_prompt_dedup_hint_forbids_trivial_variants() {
+        let p = build_user_prompt(&[msg("assistant", "Done.")], &["sounds good".into()]);
+        assert!(p.contains("canned replies on screen"));
+        assert!(p.contains("trivial variants"));
+        assert!(p.contains("sounds good"));
     }
 
     #[test]
