@@ -29,8 +29,10 @@ the cramped accordion drawers with iOS-style sub-page navigation.
 3. **Theming: shared structure, per-theme skins.** The card layout/markup is the same for all
    themes; the mockup's neon palette becomes the **default** theme's skin. Existing themes
    (glass, brutal, terminal, panel, vscode, claude) keep overriding tokens as today.
-4. **Status pill is purely indicative** — `● Listening` (green) / `● Paused` (grey), no
-   dropdown chevron, attention count stays in the tooltip.
+4. **Status pill is purely indicative** — no dropdown chevron. Text shows the live session
+   count from `get_status` (`Listening` / `N Claude Code instances`, green dot), except while
+   paused: `Paused` (grey dot) always wins so the pill never contradicts the paused state.
+   (Amended post-review at the user's request — the count was briefly tooltip-only.)
 
 ## Home view layout (top → bottom)
 

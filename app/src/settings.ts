@@ -60,10 +60,12 @@ function reflect(s: Settings) {
   if (volOut) volOut.textContent = `${Math.round((s.soundVolume ?? 0.6) * 100)}%`;
 }
 
-// Pill text tracks paused state; the live session count lives in its tooltip (refreshStatus).
+// Pill text shows the live session count ("Listening" / "N Claude Code instances"),
+// except while paused — paused always wins so the pill never contradicts the grey dot.
+let statusLabel = "Listening";
 function syncPill() {
   const s = panel.querySelector<HTMLElement>(".sp-status");
-  if (s) s.textContent = panel.dataset.paused === "true" ? "Paused" : "Listening";
+  if (s) s.textContent = panel.dataset.paused === "true" ? "Paused" : statusLabel;
 }
 
 invoke<Settings>("get_settings").then(reflect).catch(() => {
@@ -123,12 +125,13 @@ async function mountAiDrawer() {
 }
 mountAiDrawer();
 
-// The live count of active Claude Code sessions goes in the pill tooltip; refresh periodically.
+// Refresh the live session count periodically; syncPill paints it unless paused.
 async function refreshStatus() {
   try {
-    const label = await invoke<string>("get_status");
+    statusLabel = await invoke<string>("get_status");
     const s = panel.querySelector<HTMLElement>(".sp-status");
-    if (s) s.title = label;
+    if (s) s.title = statusLabel;
+    syncPill();
   } catch { /* ignore */ }
 }
 refreshStatus();
