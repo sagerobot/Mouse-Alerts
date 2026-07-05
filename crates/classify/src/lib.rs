@@ -180,12 +180,78 @@ impl Default for QuickReplyConfig {
     }
 }
 
-/// Resolve which responses to show. Every rule whose `when_contains` is a case-insensitive
-/// substring of `last_message` contributes its `responses` (unioned in rule order, de-duped).
-/// If no rule matches, returns `qr.default`.
+/// Max options served from one extracted menu.
+const MAX_OPTIONS: usize = 9;
+/// Max chars per extracted option line (matches the AI-reply cap).
+const MAX_OPTION_CHARS: usize = 80;
+
+/// Parse `line` as a numbered option line — optional leading whitespace, a 1-2 digit
+/// number, `.` or `)`, at least one whitespace char, then non-empty text — returning
+/// the number.
+fn option_number(line: &str) -> Option<u32> {
+    let s = line.trim_start();
+    let digits: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() || digits.len() > 2 {
+        return None;
+    }
+    let mut rest = s[digits.len()..].chars();
+    if !matches!(rest.next(), Some('.') | Some(')')) {
+        return None;
+    }
+    let tail = rest.as_str();
+    if !tail.starts_with(|c: char| c.is_whitespace()) || tail.trim().is_empty() {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// If `current` holds a valid menu (>= 2 items, numbered sequentially from 1), it
+/// replaces `best` — later valid blocks win. Always drains `current`.
+fn flush_menu_block(current: &mut Vec<(u32, String)>, best: &mut Vec<String>) {
+    let valid = current.len() >= 2
+        && current.iter().enumerate().all(|(i, (n, _))| *n == i as u32 + 1);
+    if valid {
+        *best = current.iter().take(MAX_OPTIONS).map(|(_, t)| t.clone()).collect();
+    }
+    current.clear();
+}
+
+/// The numbered options of the LAST valid menu in `last_message`, or empty. Fenced
+/// code blocks are stripped (an unclosed fence drops the rest), option lines are
+/// grouped into contiguous blocks (any non-option line ends a block), and a block
+/// is valid with >= 2 items numbered sequentially from 1. Each option is the full
+/// trimmed line ("N. text" as written), truncated to 80 chars, at most 9 per menu.
+pub fn extract_numbered_options(last_message: &str) -> Vec<String> {
+    let mut best: Vec<String> = Vec::new();
+    let mut current: Vec<(u32, String)> = Vec::new();
+    let mut in_fence = false;
+    for raw in last_message.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+            flush_menu_block(&mut current, &mut best);
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        match option_number(raw) {
+            Some(n) => current.push((n, line.chars().take(MAX_OPTION_CHARS).collect())),
+            None => flush_menu_block(&mut current, &mut best),
+        }
+    }
+    flush_menu_block(&mut current, &mut best);
+    best
+}
+
+/// Resolve which responses to show. Numbered options extracted from the message come
+/// first (they ARE the answer to a menu question); then every rule whose `when_contains`
+/// is a case-insensitive substring of `last_message` contributes its `responses`
+/// (unioned in rule order, de-duped — extracted options participate in the dedup).
+/// `qr.default` is served only when there are neither options nor rule matches.
 pub fn resolve_quick_replies(last_message: &str, qr: &QuickReplyConfig) -> Vec<String> {
     let hay = last_message.to_lowercase();
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<String> = extract_numbered_options(last_message);
     for rule in &qr.rule {
         if !rule.when_contains.is_empty() && hay.contains(&rule.when_contains.to_lowercase()) {
             for r in &rule.responses {
@@ -539,6 +605,92 @@ mod tests {
         assert_eq!(
             resolve_quick_replies("Subagent-Driven development", &q),
             vec!["1. Subagent".to_string(), "yes".to_string()]
+        );
+    }
+
+    #[test]
+    fn extracts_a_numbered_menu() {
+        let msg = "Implementation complete. What would you like to do?\n\n1. Merge back to main locally\n2. Push and create a Pull Request\n3. Keep the branch as-is\n4. Discard this work\n\nWhich option?";
+        assert_eq!(extract_numbered_options(msg), vec![
+            "1. Merge back to main locally",
+            "2. Push and create a Pull Request",
+            "3. Keep the branch as-is",
+            "4. Discard this work",
+        ]);
+    }
+
+    #[test]
+    fn extracts_paren_style_numbering() {
+        assert_eq!(extract_numbered_options("Pick:\n1) fast\n2) safe"), vec!["1) fast", "2) safe"]);
+    }
+
+    #[test]
+    fn ignores_numbered_lines_inside_code_fences() {
+        let msg = "Steps I ran:\n```\n1. not an option\n2. also not\n```\nChoose:\n1. yes\n2. no";
+        assert_eq!(extract_numbered_options(msg), vec!["1. yes", "2. no"]);
+        // An unclosed fence swallows the rest of the message.
+        assert!(extract_numbered_options("```\n1. a\n2. b").is_empty());
+    }
+
+    #[test]
+    fn last_valid_menu_wins_but_not_an_invalid_fragment() {
+        // A final menu beats an earlier numbered list in the same message.
+        let msg = "What I did:\n1. wrote code\n2. ran tests\n\nNow choose:\n1. commit\n2. wait";
+        assert_eq!(extract_numbered_options(msg), vec!["1. commit", "2. wait"]);
+        // Wrapped-menu case: the trailing fragment starts at 3 (invalid), so the
+        // earlier valid block [1, 2] serves.
+        let wrapped = "1. merge\n2. push and create a\nPR with description\n3. keep\n4. discard";
+        assert_eq!(extract_numbered_options(wrapped), vec!["1. merge", "2. push and create a"]);
+    }
+
+    #[test]
+    fn rejects_lone_items_and_non_sequential_lists() {
+        assert!(extract_numbered_options("only:\n1. single item").is_empty());
+        assert!(extract_numbered_options("2. two\n3. three").is_empty());   // doesn't start at 1
+        assert!(extract_numbered_options("1. one\n3. three").is_empty());   // gap
+        assert!(extract_numbered_options("no numbers at all").is_empty());
+        assert!(extract_numbered_options("").is_empty());
+    }
+
+    #[test]
+    fn truncates_options_to_80_chars_and_caps_at_nine() {
+        let long = format!("1. {}\n2. ok", "x".repeat(120));
+        assert_eq!(extract_numbered_options(&long)[0].chars().count(), 80);
+        let many: String = (1..=12).map(|i| format!("{i}. option {i}\n")).collect();
+        assert_eq!(extract_numbered_options(&many).len(), 9);
+    }
+
+    #[test]
+    fn resolve_puts_options_before_rule_matches_and_suppresses_defaults() {
+        // The menu's first line also matches the "Subagent-Driven" rule, so the rule's
+        // response appends AFTER the extracted options.
+        let msg = "Choose:\n1. Subagent-Driven development\n2. Inline execution";
+        assert_eq!(
+            resolve_quick_replies(msg, &qr()),
+            vec![
+                "1. Subagent-Driven development".to_string(),
+                "2. Inline execution".to_string(),
+                "1. Subagent".to_string(),
+            ]
+        );
+        // A menu with no rule match: options only — the default set is suppressed.
+        assert_eq!(
+            resolve_quick_replies("Pick one:\n1. red\n2. blue", &qr()),
+            vec!["1. red".to_string(), "2. blue".to_string()]
+        );
+    }
+
+    #[test]
+    fn resolve_dedups_rule_responses_against_extracted_options() {
+        let mut q = qr();
+        q.rule.push(QuickReplyRule {
+            when_contains: "pick".into(),
+            responses: vec!["1. red".into(), "go".into()],
+        });
+        // "1. red" is already present as an extracted option; only "go" appends.
+        assert_eq!(
+            resolve_quick_replies("Pick:\n1. red\n2. blue", &q),
+            vec!["1. red".to_string(), "2. blue".to_string(), "go".to_string()]
         );
     }
 
