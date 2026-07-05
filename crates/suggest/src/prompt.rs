@@ -22,15 +22,16 @@ Rules for replies:
 - Each reply is a single short line, at most 80 characters, plain text (no markdown, no surrounding quotes).
 - Make the set DIVERSE in intent: roughly one affirm/proceed, one redirect/decline, one that answers the
   specific question asked, one follow-up or refinement. Never suggest four variations of "sounds good".
-- When the agent listed numbered options, replies should pick options (a bare number is fine, or a
-  number plus a tweak).
+- When the agent listed numbered options, those options are already on screen as canned replies -
+  never answer with a bare number or restate an option; suggest a number plus a tweak, or a
+  different follow-up entirely.
 
 Answer ONLY with the JSON object. No prose before or after.
 
 Examples:
 
 ASSISTANT: Which approach? 1. Subagent-driven 2. Inline execution
-Good output: {"summary": "Which approach — subagent-driven or inline execution?", "replies": ["1", "2", "1 but review after each task", "explain the tradeoffs first"]}
+Good output: {"summary": "Which approach — subagent-driven or inline execution?", "replies": ["1 but review after each task", "2 if it's simpler", "explain the tradeoffs first", "can we combine both?"]}
 
 ASSISTANT: The plan is written. Does it look right?
 Good output: {"summary": "Plan's written — does it look right before I start?", "replies": ["approved, go ahead", "revise section 2 first", "looks right but add tests", "walk me through the risks"]}
@@ -230,5 +231,13 @@ mod tests {
     fn parse_judge_rejects_garbage_and_empty_scores() {
         assert!(crate::parse_judge("no json here").is_none());
         assert!(crate::parse_judge("{\"scores\": [], \"verdict\": \"x\"}").is_none());
+    }
+
+    #[test]
+    fn system_prompt_forbids_bare_number_parrots() {
+        assert!(!SYSTEM_PROMPT.contains("a bare number is fine"));
+        assert!(SYSTEM_PROMPT.contains("never answer with a bare number"));
+        // The numbered-options few-shot must not model bare-number replies.
+        assert!(!SYSTEM_PROMPT.contains(r#""replies": ["1", "2""#));
     }
 }

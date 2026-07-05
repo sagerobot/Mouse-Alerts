@@ -46,17 +46,37 @@ fn is_near_duplicate(a: &str, b: &str) -> bool {
     short.len() >= 2 && long.windows(short.len()).any(|w| w == short.as_slice())
 }
 
+/// If `rule`'s normalized form starts with an all-digit token (e.g. "1. Merge back to main
+/// locally" -> "1"), return that token. Directional (rule-vs-reply, not symmetric like
+/// `is_near_duplicate`): a numbered on-screen option's leading digit is the parrot risk, not
+/// any digit token elsewhere in an AI reply.
+fn bare_number_of(rule: &str) -> Option<String> {
+    let normalized = normalize(rule);
+    let first = normalized.split_whitespace().next()?;
+    if !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) {
+        Some(first.to_string())
+    } else {
+        None
+    }
+}
+
 /// Reply hygiene over a parsed JSON array: strings only, cleaned, deduped against each
 /// other (normalized equality) and against `exclude` (the rule-based replies already on
-/// screen; near-duplicate check), capped at MAX_REPLIES. Exclusion runs BEFORE the cap,
-/// so a dropped dupe frees its slot for the next candidate.
+/// screen; near-duplicate check, plus the bare-number-of-a-numbered-option check), capped
+/// at MAX_REPLIES. Exclusion runs BEFORE the cap, so a dropped dupe frees its slot for the
+/// next candidate.
 fn clean_replies(values: &[serde_json::Value], exclude: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for v in values {
         let Some(s) = v.as_str() else { continue };
         let Some(s) = clean_line(s.trim(), MAX_REPLY_CHARS) else { continue };
-        if out.iter().any(|e| normalize(e) == normalize(&s)) { continue; }
-        if exclude.iter().any(|r| is_near_duplicate(&s, r)) { continue; }
+        let normalized_s = normalize(&s);
+        if out.iter().any(|e| normalize(e) == normalized_s) { continue; }
+        if exclude.iter().any(|r| {
+            is_near_duplicate(&s, r) || bare_number_of(r).is_some_and(|n| n == normalized_s)
+        }) {
+            continue;
+        }
         out.push(s);
         if out.len() == MAX_REPLIES { break; }
     }
@@ -377,5 +397,21 @@ mod tests {
         let g = parse_generation(raw, &rules);
         assert_eq!(g.summary.as_deref(), Some("Commit? All tests pass."));
         assert_eq!(g.replies, vec!["show me the diff"]);
+    }
+
+    #[test]
+    fn bare_number_replies_duplicate_their_numbered_option() {
+        let rules = vec!["1. Merge back to main locally".to_string(), "2) Push and create a PR".to_string()];
+        // Bare numbers (and punctuation variants) of an on-screen option are parrots.
+        assert!(parse_suggestions(r#"["1", "2."]"#, &rules).is_empty());
+        // A number PLUS a tweak is a genuinely different reply.
+        assert_eq!(
+            parse_suggestions(r#"["1 but review after each task"]"#, &rules),
+            vec!["1 but review after each task"]
+        );
+        // "10" is not "1"; non-numbered rules produce no bare-number matches.
+        let other = vec!["sounds good".to_string()];
+        assert_eq!(parse_suggestions(r#"["10"]"#, &rules), vec!["10"]);
+        assert_eq!(parse_suggestions(r#"["1"]"#, &other), vec!["1"]);
     }
 }
