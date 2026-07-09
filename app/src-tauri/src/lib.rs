@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod benchmark;
 mod hook_setup;
+mod local_ai;
 mod mouse_hook;
 mod palette;
 mod peacock;
