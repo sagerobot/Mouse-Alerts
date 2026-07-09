@@ -181,7 +181,12 @@ function renderHook(status: HookStatus, justChanged = false) {
 invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
 
 // ---- Local AI status pill (header) ----
+// True while a start_local_ai click is in flight: suppresses the 3s poll from clobbering the
+// transient "Starting..." label and re-arming the button mid-start (which could double-start).
+let aiStartInFlight = false;
+
 function applyAiPill(s: AiPillState) {
+  if (aiStartInFlight) return;
   const pill = panel.querySelector<HTMLElement>(".sp-ai-pill");
   if (!pill) return;
   const v = aiPillView(s);
@@ -199,16 +204,19 @@ function refreshAiPill() {
 // Click a startable (gray + LM Studio) pill to start the server; re-probe after.
 panel.querySelector<HTMLElement>(".sp-ai-pill")?.addEventListener("click", async () => {
   const pill = panel.querySelector<HTMLElement>(".sp-ai-pill");
-  if (!pill || pill.dataset.startable !== "true") return;
+  if (!pill || pill.dataset.startable !== "true" || aiStartInFlight) return;
   const label = pill.querySelector<HTMLElement>(".sp-status");
   if (label) label.textContent = "Starting...";
   pill.dataset.startable = "false";
+  aiStartInFlight = true;
   try {
     await invoke("start_local_ai");
+    aiStartInFlight = false;
+    refreshAiPill(); // success: reflect the now-running server promptly
   } catch {
-    /* leave it gray; next poll reflects reality */
+    if (label) label.textContent = "Start failed";
+    aiStartInFlight = false; // let the next visible poll (<=3s) quietly revert to gray
   }
-  refreshAiPill();
 });
 
 refreshAiPill();
