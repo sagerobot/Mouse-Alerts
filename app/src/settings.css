@@ -21,6 +21,12 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 .sp-status { font-size: 11.5px; color: var(--sp-ok); white-space: nowrap; }
 .sp-panel[data-paused="true"] .sp-dot { background: var(--sp-fg-dim); box-shadow: none; }
 .sp-panel[data-paused="true"] .sp-status { color: var(--sp-fg-dim); }
+.sp-ai-pill[data-state="hidden"] { display: none; }
+.sp-ai-pill[data-state="online"] .sp-dot { background: var(--sp-ai); box-shadow: 0 0 6px var(--sp-ai); }
+.sp-ai-pill[data-state="online"] .sp-status { color: var(--sp-ai); }
+.sp-ai-pill[data-state="offline"] .sp-dot { background: var(--sp-fg-dim); box-shadow: none; }
+.sp-ai-pill[data-state="offline"] .sp-status { color: var(--sp-fg-dim); }
+.sp-ai-pill[data-startable="true"] { cursor: pointer; }
 
 /* ---- sliding views ---- */
 .sp-views { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; border-radius: 0 0 calc(var(--sp-radius) - 1px) calc(var(--sp-radius) - 1px); }

@@ -148,6 +148,27 @@ export function setSoundLock(panel: HTMLElement, disabled: boolean): void {
   if (container) container.classList.toggle("sp-row-disabled", disabled);
 }
 
+export type AiPillState = { enabled: boolean; online: boolean; startable: boolean };
+
+/** Pure view model for the Local AI pill — maps daemon state to dot/label/tooltip. */
+export function aiPillView(s: AiPillState): {
+  state: "hidden" | "online" | "offline";
+  startable: boolean;
+  label: string;
+  title: string;
+} {
+  if (!s.enabled) return { state: "hidden", startable: false, label: "Local AI", title: "" };
+  if (s.online) return { state: "online", startable: false, label: "Local AI", title: "Local AI online" };
+  return {
+    state: "offline",
+    startable: s.startable,
+    label: "Local AI offline",
+    title: s.startable
+      ? "LM Studio isn't running - click to start it"
+      : "Local AI unreachable - start your AI server",
+  };
+}
+
 export function buildPanel(): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "sp-panel";
@@ -168,7 +189,7 @@ export function buildPanel(): HTMLElement {
     `</div></section>`;
   panel.innerHTML =
     `<div class="sp-tail"></div>` +
-    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-pill"><span class="sp-dot"></span><span class="sp-status" title="${TIPS.status}">Listening</span></span></div>` +
+    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-pill sp-ai-pill" data-state="hidden" data-startable="false"><span class="sp-dot"></span><span class="sp-status">Local AI</span></span><span class="sp-pill"><span class="sp-dot"></span><span class="sp-status" title="${TIPS.status}">Listening</span></span></div>` +
     `<div class="sp-views">` + home + PAGES.map((p) => page(p.id, p.title, p.body)).join("") + `</div>`;
   return panel;
 }

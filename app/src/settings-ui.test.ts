@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiPillView } from "./settings-ui";
 
 const PAGE_IDS = ["appearance", "sound", "focus", "quick-replies", "general"];
 
@@ -12,6 +12,7 @@ describe("buildPanel structure", () => {
     expect(el.dataset.view).toBe("home");
     expect(el.querySelector(".sp-head .sp-pill .sp-dot")).toBeTruthy();
     expect(el.querySelector(".sp-head .sp-pill .sp-status")).toBeTruthy();
+    expect(el.querySelector(".sp-head .sp-ai-pill")).toBeTruthy();
   });
 
   it("renders home plus the five section pages, each page with a back button", () => {
@@ -157,5 +158,30 @@ describe("lock helpers on the new DOM", () => {
     setSoundLock(el, false);
     expect(el.querySelector<HTMLElement>(sel)!.hasAttribute("disabled")).toBe(false);
     expect(slider.closest(".sp-card")!.classList.contains("sp-row-disabled")).toBe(false);
+  });
+});
+
+describe("aiPillView", () => {
+  it("hides when AI is disabled", () => {
+    expect(aiPillView({ enabled: false, online: false, startable: false }).state).toBe("hidden");
+  });
+  it("blue online with plain tooltip", () => {
+    const v = aiPillView({ enabled: true, online: true, startable: false });
+    expect(v.state).toBe("online");
+    expect(v.label).toBe("Local AI");
+    expect(v.title).toBe("Local AI online");
+    expect(v.startable).toBe(false);
+  });
+  it("gray + startable prompts to start LM Studio", () => {
+    const v = aiPillView({ enabled: true, online: false, startable: true });
+    expect(v.state).toBe("offline");
+    expect(v.label).toBe("Local AI offline");
+    expect(v.startable).toBe(true);
+    expect(v.title).toBe("LM Studio isn't running - click to start it");
+  });
+  it("gray + not startable shows the generic hint", () => {
+    const v = aiPillView({ enabled: true, online: false, startable: false });
+    expect(v.state).toBe("offline");
+    expect(v.title).toBe("Local AI unreachable - start your AI server");
   });
 });
