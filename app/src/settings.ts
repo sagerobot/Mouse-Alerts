@@ -1,6 +1,6 @@
 import "./theme.css";
 import "./settings.css";
-import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiPillView, type AiPillState } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { buildAiDrawerCard } from "./ai-settings";
@@ -179,6 +179,45 @@ function renderHook(status: HookStatus, justChanged = false) {
   hookMount.replaceChildren(buildHookSetup(status, justChanged));
 }
 invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
+
+// ---- Local AI status pill (header) ----
+function applyAiPill(s: AiPillState) {
+  const pill = panel.querySelector<HTMLElement>(".sp-ai-pill");
+  if (!pill) return;
+  const v = aiPillView(s);
+  pill.dataset.state = v.state;
+  pill.dataset.startable = String(v.startable);
+  pill.title = v.title;
+  const label = pill.querySelector<HTMLElement>(".sp-status");
+  if (label) label.textContent = v.label;
+}
+
+function refreshAiPill() {
+  invoke<AiPillState>("probe_local_ai").then(applyAiPill).catch(() => {});
+}
+
+// Click a startable (gray + LM Studio) pill to start the server; re-probe after.
+panel.querySelector<HTMLElement>(".sp-ai-pill")?.addEventListener("click", async () => {
+  const pill = panel.querySelector<HTMLElement>(".sp-ai-pill");
+  if (!pill || pill.dataset.startable !== "true") return;
+  const label = pill.querySelector<HTMLElement>(".sp-status");
+  if (label) label.textContent = "Starting...";
+  pill.dataset.startable = "false";
+  try {
+    await invoke("start_local_ai");
+  } catch {
+    /* leave it gray; next poll reflects reality */
+  }
+  refreshAiPill();
+});
+
+refreshAiPill();
+setInterval(() => {
+  if (document.visibilityState === "visible") refreshAiPill();
+}, 3000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshAiPill();
+});
 
 // The window is fixed-size (resizing a transparent WebView2 window flashes); section pages
 // slide over the home view via CSS transforms — no window resize, so no flash.
