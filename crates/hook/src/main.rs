@@ -161,6 +161,10 @@ fn extract_last_assistant_message(jsonl: &str) -> Option<String> {
     last
 }
 
+/// AI-context window: keep at most this many recent messages, each capped to `MAX_MSG_CHARS`.
+const MAX_RECENT_MSGS: usize = 4;
+const MAX_MSG_CHARS: usize = 2000;
+
 /// Keep the LAST `max` chars of `s` (newest-biased truncation for long messages).
 fn tail_chars(s: &str, max: usize) -> String {
     let n = s.chars().count();
@@ -175,8 +179,6 @@ fn tail_chars(s: &str, max: usize) -> String {
 /// user's actual request falls out of the window entirely. Truncation is applied AFTER
 /// merging, per resulting message.
 fn extract_recent_messages(jsonl: &str) -> Vec<protocol::RecentMessage> {
-    const MAX_MSGS: usize = 4;
-    const MAX_CHARS: usize = 2000;
     let mut msgs: Vec<protocol::RecentMessage> = Vec::new();
     for line in jsonl.lines() {
         let line = line.trim();
@@ -206,24 +208,39 @@ fn extract_recent_messages(jsonl: &str) -> Vec<protocol::RecentMessage> {
         }
         msgs.push(protocol::RecentMessage { role: role.into(), text });
     }
-    let skip = msgs.len().saturating_sub(MAX_MSGS);
+    let skip = msgs.len().saturating_sub(MAX_RECENT_MSGS);
     msgs.into_iter()
         .skip(skip)
-        .map(|mut m| { m.text = tail_chars(&m.text, MAX_CHARS); m })
+        .map(|mut m| { m.text = tail_chars(&m.text, MAX_MSG_CHARS); m })
         .collect()
 }
 
-/// Context for AI suggestions: prefer the transcript (real exchanges); fall back to the Stop
-/// payload's `last_assistant_message` as a single-message context; else empty.
+/// Context for AI suggestions/summary: the transcript tail (real exchanges), with the Stop
+/// payload's authoritative `last_assistant_message` spliced in as the newest assistant entry.
+///
+/// The transcript file frequently LAGS at Stop time — Claude Code fires the Stop hook before
+/// flushing the turn's final assistant message to the JSONL — so `extract_recent_messages`
+/// alone yields a tail whose last ASSISTANT line is one message stale. The AI summary and
+/// suggestions are generated from this context, so without the splice they describe the
+/// PREVIOUS message (`read_last_message` already dodges this by preferring the field).
 /// `transcript` is the pre-read transcript contents (the caller reads the file at most once).
 fn read_recent_messages(v: &Value, transcript: Option<&str>) -> Vec<protocol::RecentMessage> {
-    if let Some(contents) = transcript {
-        let msgs = extract_recent_messages(contents);
-        if !msgs.is_empty() { return msgs; }
+    let mut msgs = transcript.map(extract_recent_messages).unwrap_or_default();
+    if let Some(field) = v["last_assistant_message"].as_str().filter(|s| !s.is_empty()) {
+        let field = tail_chars(field, MAX_MSG_CHARS);
+        // Skip the splice when the transcript already caught up (its tail equals the field, or
+        // one is a suffix of the other after truncation) — else we'd duplicate the last line.
+        let already_current = msgs.last().is_some_and(|m| {
+            m.role == "assistant"
+                && (m.text == field || field.ends_with(m.text.as_str()) || m.text.ends_with(field.as_str()))
+        });
+        if !already_current {
+            msgs.push(protocol::RecentMessage { role: "assistant".into(), text: field });
+            let skip = msgs.len().saturating_sub(MAX_RECENT_MSGS);
+            msgs.drain(..skip);
+        }
     }
-    let last = read_last_message(v, transcript);
-    if last.is_empty() { return Vec::new(); }
-    vec![protocol::RecentMessage { role: "assistant".into(), text: last }]
+    msgs
 }
 
 /// Best-effort: read Claude's last message for the Stop payload — prefer the inline
@@ -585,6 +602,39 @@ mod tests {
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].role, "assistant");
         assert_eq!(msgs[0].text, "over to you");
+    }
+
+    #[test]
+    fn read_recent_messages_splices_fresh_field_over_stale_transcript_tail() {
+        // The transcript lags at Stop time (Claude Code hasn't flushed the final assistant
+        // message yet), so its last ASSISTANT line is one message behind. The authoritative
+        // `last_assistant_message` field must become the newest assistant entry, else the AI
+        // summary/suggestions describe the PREVIOUS message.
+        let jsonl = concat!(
+            r#"{"type":"user","message":{"role":"user","content":"do the thing"}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"PREVIOUS message"}]}}"#,
+        );
+        let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "CURRENT message" });
+        let msgs = read_recent_messages(&v, Some(jsonl));
+        let last = msgs.last().expect("non-empty");
+        assert_eq!(last.role, "assistant");
+        assert_eq!(last.text, "CURRENT message"); // fresh field, not the stale transcript tail
+        // Prior context is still present (the user's request survives for the AI).
+        assert!(msgs.iter().any(|m| m.role == "user" && m.text == "do the thing"));
+    }
+
+    #[test]
+    fn read_recent_messages_does_not_duplicate_when_transcript_is_current() {
+        // When the transcript DID flush in time, its tail already equals the field — don't
+        // append a duplicate assistant line.
+        let jsonl = concat!(
+            r#"{"type":"user","message":{"role":"user","content":"do it"}}"#, "\n",
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"all done"}]}}"#,
+        );
+        let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "all done" });
+        let msgs = read_recent_messages(&v, Some(jsonl));
+        assert_eq!(msgs.iter().filter(|m| m.role == "assistant" && m.text == "all done").count(), 1);
+        assert_eq!(msgs.last().unwrap().text, "all done");
     }
 
     #[test]
