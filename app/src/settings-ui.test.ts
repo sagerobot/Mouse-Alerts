@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiPillView } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiCardView } from "./settings-ui";
 
 const PAGE_IDS = ["appearance", "sound", "focus", "quick-replies", "general"];
 
@@ -12,7 +12,9 @@ describe("buildPanel structure", () => {
     expect(el.dataset.view).toBe("home");
     expect(el.querySelector(".sp-head .sp-pill .sp-dot")).toBeTruthy();
     expect(el.querySelector(".sp-head .sp-pill .sp-status")).toBeTruthy();
-    expect(el.querySelector(".sp-head .sp-ai-pill")).toBeTruthy();
+    // Local AI status lives in a home-body card now, not a header pill.
+    expect(el.querySelector(".sp-head .sp-ai-pill")).toBeNull();
+    expect(el.querySelector(".sp-ai-card .sp-ai-start")).toBeTruthy();
   });
 
   it("renders home plus the five section pages, each page with a back button", () => {
@@ -161,27 +163,28 @@ describe("lock helpers on the new DOM", () => {
   });
 });
 
-describe("aiPillView", () => {
+describe("aiCardView", () => {
   it("hides when AI is disabled", () => {
-    expect(aiPillView({ enabled: false, online: false, startable: false }).state).toBe("hidden");
+    expect(aiCardView({ enabled: false, online: false, startable: false }).state).toBe("hidden");
   });
-  it("blue online with plain tooltip", () => {
-    const v = aiPillView({ enabled: true, online: true, startable: false });
+  it("online: blue state, 'online' word, plain tooltip", () => {
+    const v = aiCardView({ enabled: true, online: true, startable: false });
     expect(v.state).toBe("online");
-    expect(v.label).toBe("Local AI");
+    expect(v.statusWord).toBe("online");
     expect(v.title).toBe("Local AI online");
     expect(v.startable).toBe(false);
   });
-  it("gray + startable prompts to start LM Studio", () => {
-    const v = aiPillView({ enabled: true, online: false, startable: true });
+  it("offline + startable prompts to start LM Studio", () => {
+    const v = aiCardView({ enabled: true, online: false, startable: true });
     expect(v.state).toBe("offline");
-    expect(v.label).toBe("Local AI offline");
+    expect(v.statusWord).toBe("offline");
     expect(v.startable).toBe(true);
-    expect(v.title).toBe("LM Studio isn't running - click to start it");
+    expect(v.title).toBe("LM Studio isn't running - click Start");
   });
-  it("gray + not startable shows the generic hint", () => {
-    const v = aiPillView({ enabled: true, online: false, startable: false });
+  it("offline + not startable shows the generic hint", () => {
+    const v = aiCardView({ enabled: true, online: false, startable: false });
     expect(v.state).toBe("offline");
+    expect(v.startable).toBe(false);
     expect(v.title).toBe("Local AI unreachable - start your AI server");
   });
 });

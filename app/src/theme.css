@@ -373,7 +373,7 @@ body { padding: 40px; box-sizing: border-box; }
   --sp-accent: #8b5cf6;    /* toggles / slider / selected swatch */
   /* semantic per-control accents (themes may override) */
   --sp-ok: #4ade80;        /* alerts hero, status pill */
-  --sp-ai: #89b4fa;        /* Local AI status pill */
+  --sp-ai: #89b4fa;        /* Local AI status card */
   --sp-media: #8b5cf6;     /* sound / volume */
   --sp-code: #3b82f6;      /* VS Code */
   --sp-game: #f97316;      /* game mode */

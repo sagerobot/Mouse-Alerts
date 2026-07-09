@@ -1,6 +1,6 @@
 import "./theme.css";
 import "./settings.css";
-import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiPillView, type AiPillState } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiCardView, type AiPillState } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { buildAiDrawerCard } from "./ai-settings";
@@ -180,51 +180,52 @@ function renderHook(status: HookStatus, justChanged = false) {
 }
 invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
 
-// ---- Local AI status pill (header) ----
+// ---- Local AI status card (home body) ----
 // True while a start_local_ai click is in flight: suppresses the 3s poll from clobbering the
-// transient "Starting..." label and re-arming the button mid-start (which could double-start).
+// transient "Starting..." button and re-arming it mid-start (which could double-start).
 let aiStartInFlight = false;
 
-function applyAiPill(s: AiPillState) {
+function applyAiCard(s: AiPillState) {
   if (aiStartInFlight) return;
-  const pill = panel.querySelector<HTMLElement>(".sp-ai-pill");
-  if (!pill) return;
-  const v = aiPillView(s);
-  pill.dataset.state = v.state;
-  pill.dataset.startable = String(v.startable);
-  pill.title = v.title;
-  const label = pill.querySelector<HTMLElement>(".sp-status");
-  if (label) label.textContent = v.label;
+  const card = panel.querySelector<HTMLElement>(".sp-ai-card");
+  if (!card) return;
+  const v = aiCardView(s);
+  card.dataset.state = v.state;
+  card.dataset.startable = String(v.startable);
+  card.title = v.title;
+  const status = card.querySelector<HTMLElement>(".sp-ai-status");
+  if (status) status.textContent = v.statusWord;
+  const startBtn = card.querySelector<HTMLElement>(".sp-ai-start");
+  if (startBtn) startBtn.textContent = "Start"; // self-heal after a prior "Starting..."/"Failed"
 }
 
-function refreshAiPill() {
-  invoke<AiPillState>("probe_local_ai").then(applyAiPill).catch(() => {});
+function refreshAiCard() {
+  invoke<AiPillState>("probe_local_ai").then(applyAiCard).catch(() => {});
 }
 
-// Click a startable (gray + LM Studio) pill to start the server; re-probe after.
-panel.querySelector<HTMLElement>(".sp-ai-pill")?.addEventListener("click", async () => {
-  const pill = panel.querySelector<HTMLElement>(".sp-ai-pill");
-  if (!pill || pill.dataset.startable !== "true" || aiStartInFlight) return;
-  const label = pill.querySelector<HTMLElement>(".sp-status");
-  if (label) label.textContent = "Starting...";
-  pill.dataset.startable = "false";
+// Click Start (offline + local LM Studio) to launch the server; re-probe after.
+panel.querySelector<HTMLElement>(".sp-ai-start")?.addEventListener("click", async () => {
+  const card = panel.querySelector<HTMLElement>(".sp-ai-card");
+  const startBtn = panel.querySelector<HTMLElement>(".sp-ai-start");
+  if (!card || card.dataset.startable !== "true" || aiStartInFlight) return;
+  if (startBtn) startBtn.textContent = "Starting...";
   aiStartInFlight = true;
   try {
     await invoke("start_local_ai");
     aiStartInFlight = false;
-    refreshAiPill(); // success: reflect the now-running server promptly
+    refreshAiCard(); // success: reflect the now-running server promptly
   } catch {
-    if (label) label.textContent = "Start failed";
-    aiStartInFlight = false; // let the next visible poll (<=3s) quietly revert to gray
+    if (startBtn) startBtn.textContent = "Failed";
+    aiStartInFlight = false; // let the next visible poll (<=3s) reset the button
   }
 });
 
-refreshAiPill();
+refreshAiCard();
 setInterval(() => {
-  if (document.visibilityState === "visible") refreshAiPill();
+  if (document.visibilityState === "visible") refreshAiCard();
 }, 3000);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshAiPill();
+  if (document.visibilityState === "visible") refreshAiCard();
 });
 
 // The window is fixed-size (resizing a transparent WebView2 window flashes); section pages

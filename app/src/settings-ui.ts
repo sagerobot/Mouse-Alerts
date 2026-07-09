@@ -61,12 +61,24 @@ const ICONS: Record<string, string> = {
   chat: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.6 8.6 0 0 1-3.6-.8L3 21l1.9-5.9a8.4 8.4 0 1 1 16.1-3.6z"/></svg>`,
   gear: `<svg viewBox="0 0 24 24" ${STROKE}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   power: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M12 2v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>`,
+  chip: `<svg viewBox="0 0 24 24" ${STROKE}><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v2M12 3v2M15 3v2M9 19v2M12 19v2M15 19v2M3 9h2M3 12h2M3 15h2M19 9h2M19 12h2M19 15h2"/></svg>`,
 };
 function ico(name: string, colorCls: string): string {
   return `<span class="sp-ico ${colorCls}">${ICONS[name]}</span>`;
 }
 function card(icon: string, colorCls: string, label: string, control: string, extraCls = "", tip?: string): string {
   return `<div class="sp-card${extraCls ? " " + extraCls : ""}">${ico(icon, colorCls)}<span class="sp-card-label">${label}${tip ? info(tip) : ""}</span>${control}</div>`;
+}
+// The Local AI status card (home). data-state / data-startable + the status word are driven
+// live from settings.ts (aiCardView): blue "online" when reachable, a Start button when an
+// offline LM Studio can be launched, a muted "offline" otherwise. Hidden when AI is disabled.
+function aiCard(): string {
+  return `<div class="sp-card sp-ai-card" data-state="hidden" data-startable="false">` +
+    ico("chip", "sp-c-code") +
+    `<span class="sp-card-label">Local AI</span>` +
+    `<button class="sp-ai-start" type="button">Start</button>` +
+    `<span class="sp-ai-status"></span>` +
+    `</div>`;
 }
 function navRow(id: string, icon: string, colorCls: string, label: string): string {
   return `<button class="sp-nav-row" data-nav="${id}">${ico(icon, colorCls)}<span class="sp-nav-label">${label}</span><span class="sp-chevron">›</span></button>`;
@@ -150,21 +162,22 @@ export function setSoundLock(panel: HTMLElement, disabled: boolean): void {
 
 export type AiPillState = { enabled: boolean; online: boolean; startable: boolean };
 
-/** Pure view model for the Local AI pill — maps daemon state to dot/label/tooltip. */
-export function aiPillView(s: AiPillState): {
+/** Pure view model for the Local AI status card — maps daemon state to icon color, a
+ *  right-aligned status word, the Start-button gate, and a tooltip. */
+export function aiCardView(s: AiPillState): {
   state: "hidden" | "online" | "offline";
   startable: boolean;
-  label: string;
+  statusWord: string;
   title: string;
 } {
-  if (!s.enabled) return { state: "hidden", startable: false, label: "Local AI", title: "" };
-  if (s.online) return { state: "online", startable: false, label: "Local AI", title: "Local AI online" };
+  if (!s.enabled) return { state: "hidden", startable: false, statusWord: "", title: "" };
+  if (s.online) return { state: "online", startable: false, statusWord: "online", title: "Local AI online" };
   return {
     state: "offline",
     startable: s.startable,
-    label: "Local AI offline",
+    statusWord: "offline",
     title: s.startable
-      ? "LM Studio isn't running - click to start it"
+      ? "LM Studio isn't running - click Start"
       : "Local AI unreachable - start your AI server",
   };
 }
@@ -184,12 +197,13 @@ export function buildPanel(): HTMLElement {
         `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"><span class="sp-vol-val"></span>`,
         "sp-card-volume", TIPS.volume) +
       card("vscode", "sp-c-code", "Hide in VS Code", toggle("suppress_in_vscode"), "", TIPS.vscode) +
+      aiCard() +
       `<nav class="sp-nav">` + PAGES.map((p) => navRow(p.id, p.icon, p.color, p.title)).join("") + `</nav>` +
       `<button class="sp-quit" data-action="quit" title="${TIPS.quit}">${ICONS.power}<span>Quit Mouse Alerts</span></button>` +
     `</div></section>`;
   panel.innerHTML =
     `<div class="sp-tail"></div>` +
-    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-pill sp-ai-pill" data-state="hidden" data-startable="false"><span class="sp-dot"></span><span class="sp-status">Local AI</span></span><span class="sp-pill"><span class="sp-dot"></span><span class="sp-status" title="${TIPS.status}">Listening</span></span></div>` +
+    `<div class="sp-head"><span class="sp-logo" title="${TIPS.app}"></span><span class="sp-title" title="${TIPS.app}">Mouse Alerts</span><span class="sp-pill"><span class="sp-dot"></span><span class="sp-status" title="${TIPS.status}">Listening</span></span></div>` +
     `<div class="sp-views">` + home + PAGES.map((p) => page(p.id, p.title, p.body)).join("") + `</div>`;
   return panel;
 }
