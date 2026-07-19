@@ -203,6 +203,24 @@ or **side-by-side per-scenario view**. The last run persists to `%APPDATA%\mouse
 (a data file, not config.toml). An optional `[quick_reply.judge]` frontier judge endpoint scores
 each model's suggestions.
 
+## Box-show diagnostics & recovery
+
+Every alert-box show is logged to `%APPDATA%\mouse-alerts\box.log` (rotated to
+`.old` at 256 KB) by `app/src-tauri/src/boxlog.rs`: a `present: emit` line when
+the payload goes to the webview and a `show:` line from `box_ready` with the
+final position/visibility. An `emit` with no following `show:` means the
+frontend broke between `ma://show` and `box_ready` — check that log FIRST for
+any "sound played but no box appeared" report. The show path self-heals three
+failure modes seen around display-sleep cycles (DP monitors detach when
+displays sleep, so window coords can go stale): a failed cursor read centers on
+a live monitor instead of leaving the stale position, a minimized box (Win+D
+while it was up) is unminimized before show, and a post-show rect that overlaps
+no live monitor (`foreground::rect_on_any_monitor`) is re-centered. Tray →
+**Reset alert windows** destroys and recreates the box + palette windows from
+config (re-running the launch warm-up) for anything the self-heal can't reach,
+e.g. a WebView2 renderer whose composition surface died; a pending alert
+resolves as Ask.
+
 ## Testing alerts manually
 
 Real alerts need a hook event. To fire one on demand, inject a framed `Request`

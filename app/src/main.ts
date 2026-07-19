@@ -73,7 +73,15 @@ listen<Payload>("ma://show", async (e) => {
     anchorY = r.top + r.height / 2;
   }
   box.style.animation = "";
-  await getCurrentWindow().setSize(new LogicalSize(width, height));
+  // The chime has already played by this point, so any failure below would leave the user
+  // hearing an alert that never appears. If setSize fails (seen as a risk across display
+  // sleep/resume cycles), still call box_ready — a mis-sized box beats an invisible one —
+  // and box_ready itself must always be attempted.
+  try {
+    await getCurrentWindow().setSize(new LogicalSize(width, height));
+  } catch {
+    /* keep going: show at the window's current size */
+  }
   await invoke("box_ready", { anchorX, anchorY });
 
   // The synchronous measure above can under-report height on a COLD WebView2 layout, which

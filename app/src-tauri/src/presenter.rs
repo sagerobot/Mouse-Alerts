@@ -220,10 +220,15 @@ impl Presenter for TauriPresenter {
 
             // Emit the payload to the hidden box window; the frontend will resize the window
             // to fit its content and then invoke box_ready, which positions and shows the window.
+            // The two log lines bracket the webview round-trip: an "emit" with no following
+            // "show:" line in box.log means the frontend broke between ma://show and box_ready.
+            crate::boxlog::log(&format!("present: emit ma://show kind={kind} project={project}"));
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || {
                 if let Some(win) = app2.get_webview_window("box") {
                     let _ = win.emit("ma://show", payload);
+                } else {
+                    crate::boxlog::log("present: no box window to emit to");
                 }
             });
 
@@ -384,6 +389,12 @@ pub fn warm_done(app: AppHandle) {
 #[tauri::command]
 pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
     if let Some(win) = app.get_webview_window("box") {
+        // A Show Desktop (Win+D) while a box was up leaves this window minimized, and a
+        // plain show() on a minimized window keeps it invisible forever — restore it first.
+        if win.is_minimized().unwrap_or(false) {
+            crate::boxlog::log("box_ready: window was minimized -> unminimizing");
+            let _ = win.unminimize();
+        }
         if crate::settings_window::take_centered_box() {
             crate::center_box_on_screen(&app, &win); // "Test box" preview → screen center
         } else {
@@ -391,6 +402,9 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
         }
         let _ = win.show();
         let _ = win.set_always_on_top(true);
+        crate::verify_box_on_screen(&app, &win);
+    } else {
+        crate::boxlog::log("box_ready: no box window exists");
     }
 }
 

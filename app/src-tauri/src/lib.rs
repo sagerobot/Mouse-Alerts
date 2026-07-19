@@ -4,6 +4,7 @@ use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod benchmark;
+mod boxlog;
 mod hook_setup;
 mod mouse_hook;
 mod palette;
@@ -31,7 +32,15 @@ pub fn position_box_at_cursor(
 ) {
     let cursor = match app.cursor_position() {
         Ok(c) => c,
-        Err(_) => return,
+        Err(e) => {
+            // Bailing out here used to leave the box at its STALE last position — which,
+            // after a display-sleep topology change, can be coordinates no live monitor
+            // covers (the box then "shows" invisibly off-screen). Center on a real monitor
+            // instead so the box is always somewhere the user can see.
+            boxlog::log(&format!("position: cursor_position failed ({e}) -> centering instead"));
+            center_box_on_screen(app, win);
+            return;
+        }
     };
     let size = win
         .outer_size()
@@ -104,6 +113,96 @@ pub fn center_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewWindow) 
         let x = p.x + (s.width as i32 - size.width as i32) / 2;
         let y = p.y + (s.height as i32 - size.height as i32) / 2;
         let _ = win.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+/// Post-show sanity check for the alert box: if the window ended up with no meaningful
+/// overlap with any live monitor (e.g. a stale position pointing at a monitor that detached
+/// while the displays slept), pull it to the center of a real monitor instead of leaving it
+/// invisibly off-screen. Logs the outcome either way, so `box.log` records every show.
+pub(crate) fn verify_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else {
+        boxlog::log("show: could not read box geometry after show");
+        return;
+    };
+    let rect = foreground::Rect {
+        left: pos.x,
+        top: pos.y,
+        right: pos.x + size.width as i32,
+        bottom: pos.y + size.height as i32,
+    };
+    let monitors: Vec<foreground::Rect> = app
+        .available_monitors()
+        .map(|ms| {
+            ms.iter()
+                .map(|m| {
+                    let p = m.position();
+                    let s = m.size();
+                    foreground::Rect {
+                        left: p.x,
+                        top: p.y,
+                        right: p.x + s.width as i32,
+                        bottom: p.y + s.height as i32,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if foreground::rect_on_any_monitor(rect, &monitors) {
+        boxlog::log(&format!(
+            "show: box at ({},{}) {}x{}, visible={}, {} monitors",
+            pos.x, pos.y, size.width, size.height,
+            win.is_visible().unwrap_or(false), monitors.len()
+        ));
+    } else {
+        boxlog::log(&format!(
+            "show: box at ({},{}) overlaps NO live monitor ({} known) -> recentering",
+            pos.x, pos.y, monitors.len()
+        ));
+        center_box_on_screen(app, win);
+    }
+}
+
+/// Tray "Reset alert windows" handler: destroy and recreate the box + palette windows from
+/// their original config, then re-run the launch warm-up so their webviews are initialized
+/// and listening before the next alert. Recovers from any wedged window/WebView2 state (e.g.
+/// a renderer whose composition surface died across a display-sleep cycle) without restarting
+/// the daemon. Any alert pending in the old box resolves as Ask (defer to the terminal).
+pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
+    boxlog::log("reset: rebuilding box + palette windows");
+    if let Some(tx) = app.state::<Pending>().slot.lock().unwrap().take() {
+        let _ = tx.send(protocol::Decision::Ask);
+    }
+    palette::dismiss(app); // clears the visible flag + captured target for the old window
+    for label in ["box", "palette"] {
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.destroy();
+        }
+        let Some(wcfg) = app.config().app.windows.iter().find(|w| w.label == label).cloned()
+        else {
+            continue;
+        };
+        // Two attempts: destroy() unregisters the label asynchronously enough that an
+        // immediate rebuild can transiently collide with the old registration.
+        let mut built = None;
+        for attempt in 0..2 {
+            match tauri::WebviewWindowBuilder::from_config(app, &wcfg).and_then(|b| b.build()) {
+                Ok(win) => {
+                    built = Some(win);
+                    break;
+                }
+                Err(e) => {
+                    boxlog::log(&format!("reset: rebuilding '{label}' failed (attempt {attempt}): {e}"));
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                }
+            }
+        }
+        if let Some(win) = built {
+            // Same warm-up as launch: initialize the webview far off-screen; the page
+            // hides itself via warm_done / palette_warm_done once its listeners are live.
+            let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
+            let _ = win.show();
+        }
     }
 }
 
@@ -288,6 +387,7 @@ pub fn run() {
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "test" => show_test_box(app),
                     "test_palette" => palette::trigger_palette(app.clone()),
+                    "reset_box" => reset_alert_windows(app),
                     "ai" => settings_window::show_ai_window(app.clone()),
                     "update" => {
                         settings_window::show_settings(app);

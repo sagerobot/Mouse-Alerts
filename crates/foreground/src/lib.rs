@@ -108,6 +108,23 @@ pub fn cursor_outside(cx: i32, cy: i32, rect: Rect, buffer: i32) -> bool {
         || cy > rect.bottom + buffer
 }
 
+/// True when `rect` has a meaningful overlap (>= 48px in both axes, enough to see and click)
+/// with at least one of `monitors`. Used after showing the alert box to detect a window left
+/// at coordinates that no longer map to a live monitor (DisplayPort monitors detach while the
+/// displays sleep, so a stale position can point at a monitor that no longer exists). An empty
+/// `monitors` list means enumeration itself failed — report visible rather than relocate blind.
+pub fn rect_on_any_monitor(rect: Rect, monitors: &[Rect]) -> bool {
+    const MIN_OVERLAP: i32 = 48;
+    if monitors.is_empty() {
+        return true;
+    }
+    monitors.iter().any(|m| {
+        let w = rect.right.min(m.right) - rect.left.max(m.left);
+        let h = rect.bottom.min(m.bottom) - rect.top.max(m.top);
+        w >= MIN_OVERLAP && h >= MIN_OVERLAP
+    })
+}
+
 /// True when `window` covers `monitor`'s full bounds (real fullscreen). A merely *maximized*
 /// window stops at the work area (taskbar still visible), so its bottom/right fall short and it
 /// returns false. `<=`/`>=` (not `==`) so windows that overshoot the monitor edge still count.
@@ -508,6 +525,28 @@ mod tests {
         assert!(cursor_outside(100 - 41, 150, r, 40)); // left
         assert!(cursor_outside(150, 100 - 41, r, 40)); // top
         assert!(cursor_outside(150, 200 + 41, r, 40)); // bottom
+    }
+
+    #[test]
+    fn box_on_monitor_requires_a_meaningful_overlap() {
+        let primary = Rect { left: 0, top: 0, right: 3440, bottom: 1440 };
+        let top = Rect { left: 465, top: -1440, right: 3025, bottom: 0 };
+        let monitors = [primary, top];
+        let boxr = |l: i32, t: i32| Rect { left: l, top: t, right: l + 420, bottom: t + 233 };
+
+        // Fully on the primary / the top monitor → visible.
+        assert!(rect_on_any_monitor(boxr(1500, 600), &monitors));
+        assert!(rect_on_any_monitor(boxr(800, -900), &monitors));
+        // Straddling the seam between the two → visible.
+        assert!(rect_on_any_monitor(boxr(1500, -100), &monitors));
+        // Parked at the warm-up position / on a detached monitor's old coords → NOT visible.
+        assert!(!rect_on_any_monitor(boxr(-32000, -32000), &monitors));
+        assert!(!rect_on_any_monitor(boxr(5000, 600), &monitors));
+        // Only a sliver (< the 48px minimum) peeking onto a monitor → NOT visible.
+        assert!(!rect_on_any_monitor(boxr(-420 + 20, 600), &monitors));
+        assert!(!rect_on_any_monitor(boxr(1500, 1440 - 20), &monitors));
+        // No monitors known (enumeration failed) → treat as visible; never relocate blind.
+        assert!(rect_on_any_monitor(boxr(1500, 600), &[]));
     }
 
     #[test]
