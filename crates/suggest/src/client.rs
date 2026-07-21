@@ -60,6 +60,19 @@ pub async fn list_models(ep: &Endpoint) -> Result<Vec<String>, String> {
         .unwrap_or_default())
 }
 
+/// Short timeout for the status-pill probe — a liveness check, not a real request.
+const PROBE_TIMEOUT: Duration = Duration::from_millis(1500);
+
+/// Backend-agnostic reachability: true iff `GET {base_url}/models` answers 2xx within a short
+/// timeout. Any failure (server down, connection refused, timeout, non-2xx) -> false. Used by
+/// the Local AI status pill; never surfaces an error.
+pub async fn endpoint_reachable(ep: &Endpoint) -> bool {
+    match auth(client_with_timeout(PROBE_TIMEOUT).get(url(ep, "models")), ep).send().await {
+        Ok(resp) => resp.status().is_success(),
+        Err(_) => false,
+    }
+}
+
 async fn resolve_model(ep: &Endpoint) -> Result<String, String> {
     if !ep.model.is_empty() { return Ok(ep.model.clone()); }
     list_models(ep).await?.into_iter().next().ok_or_else(|| "no models available".to_string())
@@ -118,4 +131,16 @@ pub async fn judge(ep: &Endpoint, results: &[(String, Vec<String>)]) -> Result<J
     let model = resolve_model(ep).await?;
     let raw = chat_with_timeout(ep, &model, JUDGE_SYSTEM_PROMPT, &build_judge_prompt(results), JUDGE_TIMEOUT).await?;
     crate::parse_judge(&raw).ok_or_else(|| "unparseable judge output".into())
+}
+
+#[cfg(test)]
+mod reachable_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn unreachable_endpoint_is_false() {
+        // Nothing listens on port 1 -> connection refused -> false (fast, deterministic).
+        let ep = Endpoint { base_url: "http://127.0.0.1:1/v1".into(), model: String::new(), api_key: String::new() };
+        assert!(!endpoint_reachable(&ep).await);
+    }
 }

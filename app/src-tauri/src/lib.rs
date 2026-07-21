@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod benchmark;
 mod hook_setup;
+mod local_ai;
 mod mouse_hook;
 mod palette;
 mod peacock;
@@ -246,6 +247,8 @@ pub fn run() {
             settings_window::set_ai_settings,
             settings_window::ai_list_models,
             settings_window::ai_test_connection,
+            settings_window::probe_local_ai,
+            settings_window::start_local_ai,
             settings_window::get_hook_status,
             settings_window::setup_hook,
             settings_window::remove_hook,

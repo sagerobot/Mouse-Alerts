@@ -1,6 +1,6 @@
 import "./theme.css";
 import "./settings.css";
-import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiCardView, type AiPillState } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
 import { buildAiDrawerCard } from "./ai-settings";
@@ -179,6 +179,54 @@ function renderHook(status: HookStatus, justChanged = false) {
   hookMount.replaceChildren(buildHookSetup(status, justChanged));
 }
 invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
+
+// ---- Local AI status card (home body) ----
+// True while a start_local_ai click is in flight: suppresses the 3s poll from clobbering the
+// transient "Starting..." button and re-arming it mid-start (which could double-start).
+let aiStartInFlight = false;
+
+function applyAiCard(s: AiPillState) {
+  if (aiStartInFlight) return;
+  const card = panel.querySelector<HTMLElement>(".sp-ai-card");
+  if (!card) return;
+  const v = aiCardView(s);
+  card.dataset.state = v.state;
+  card.dataset.startable = String(v.startable);
+  card.title = v.title;
+  const status = card.querySelector<HTMLElement>(".sp-ai-status");
+  if (status) status.textContent = v.statusWord;
+  const startBtn = card.querySelector<HTMLElement>(".sp-ai-start");
+  if (startBtn) startBtn.textContent = "Start"; // self-heal after a prior "Starting..."/"Failed"
+}
+
+function refreshAiCard() {
+  invoke<AiPillState>("probe_local_ai").then(applyAiCard).catch(() => {});
+}
+
+// Click Start (offline + local LM Studio) to launch the server; re-probe after.
+panel.querySelector<HTMLElement>(".sp-ai-start")?.addEventListener("click", async () => {
+  const card = panel.querySelector<HTMLElement>(".sp-ai-card");
+  const startBtn = panel.querySelector<HTMLElement>(".sp-ai-start");
+  if (!card || card.dataset.startable !== "true" || aiStartInFlight) return;
+  if (startBtn) startBtn.textContent = "Starting...";
+  aiStartInFlight = true;
+  try {
+    await invoke("start_local_ai");
+    aiStartInFlight = false;
+    refreshAiCard(); // success: reflect the now-running server promptly
+  } catch {
+    if (startBtn) startBtn.textContent = "Failed";
+    aiStartInFlight = false; // let the next visible poll (<=3s) reset the button
+  }
+});
+
+refreshAiCard();
+setInterval(() => {
+  if (document.visibilityState === "visible") refreshAiCard();
+}, 3000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshAiCard();
+});
 
 // The window is fixed-size (resizing a transparent WebView2 window flashes); section pages
 // slide over the home view via CSS transforms — no window resize, so no flash.

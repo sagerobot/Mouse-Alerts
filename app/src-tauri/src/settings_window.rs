@@ -367,6 +367,50 @@ pub async fn ai_test_connection(state: tauri::State<'_, AppState>) -> Result<Str
     Ok(connection_label(&models, &pinned))
 }
 
+/// State of the Local AI status pill (see the status-pill design). All fields are single
+/// words, so serde JSON already matches the frontend's camelCase reads.
+#[derive(serde::Serialize)]
+pub struct AiPillState {
+    pub enabled: bool,
+    pub online: bool,
+    pub startable: bool,
+}
+
+/// Probe the configured AI endpoint for the status pill. Never errors to the UI: a disabled
+/// or unreachable endpoint is just `online: false`. `startable` is true only when the endpoint
+/// is an offline *local LM Studio* whose `lms` CLI is present.
+#[tauri::command]
+pub async fn probe_local_ai(state: tauri::State<'_, AppState>) -> Result<AiPillState, String> {
+    let (enabled, ep, base_url) = {
+        let cfg = state.config.lock().unwrap();
+        let ai = &cfg.quick_reply.ai;
+        (ai.enabled, endpoint_from(ai), ai.base_url.clone())
+    };
+    if !enabled {
+        return Ok(AiPillState { enabled: false, online: false, startable: false });
+    }
+    let online = suggest::endpoint_reachable(&ep).await;
+    let startable = !online
+        && matches!(crate::local_ai::detect_backend(&base_url), crate::local_ai::Backend::LmStudio)
+        && crate::local_ai::lms_available();
+    Ok(AiPillState { enabled: true, online, startable })
+}
+
+/// Start the local AI server for a recognized local backend (LM Studio today). `lms server
+/// start` returns within a few seconds; briefly blocking one async worker on a user click is
+/// acceptable (the model preload it kicks off is backgrounded inside `start_lm_studio`).
+#[tauri::command]
+pub async fn start_local_ai(state: tauri::State<'_, AppState>) -> Result<(), String> {
+    let (base_url, model) = {
+        let cfg = state.config.lock().unwrap();
+        (cfg.quick_reply.ai.base_url.clone(), cfg.quick_reply.ai.model.clone())
+    };
+    match crate::local_ai::detect_backend(&base_url) {
+        crate::local_ai::Backend::LmStudio => crate::local_ai::start_lm_studio(&model),
+        crate::local_ai::Backend::Other => Err("no known way to start this endpoint".into()),
+    }
+}
+
 #[tauri::command]
 pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: String, value: Value) {
     let (theme, text_scale, reduce_motion, theme_faithful) = {
