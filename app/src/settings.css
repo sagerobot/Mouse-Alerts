@@ -13,7 +13,7 @@ body { padding: 14px; box-sizing: border-box; color: var(--sp-fg); }
 /* ---- header ---- */
 .sp-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
 .sp-logo { width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--sp-card) url("./assets/logo.png") center/contain no-repeat; box-shadow: 0 0 12px color-mix(in srgb, var(--sp-game) 35%, transparent); }
-/* min-width:0 + ellipsis: the title yields to a long pill label ("3 Claude Code instances")
+/* min-width:0 + ellipsis: the title yields to a long pill label ("3 agent sessions")
    instead of pushing the pill out of the fixed-width window. */
 .sp-title { font-size: 16px; font-weight: 700; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-pill { display: flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; background: var(--sp-card); border: 1px solid var(--sp-card-border); }

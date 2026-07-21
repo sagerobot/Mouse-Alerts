@@ -1,8 +1,8 @@
 # Mouse Alerts
 
-**An approval box that appears at your mouse cursor — even over fullscreen video — so you never miss a Claude Code approval prompt again.**
+**An approval box that appears at your mouse cursor — even over fullscreen video — so you never miss a Claude Code or Codex approval prompt again.**
 
-When you vibe-code with Claude Code on a second monitor and watch something on your main screen, it's easy to miss that Claude is waiting for you to approve a tool. Mouse Alerts replaces the terminal's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
+When you vibe-code with an agent on a second monitor and watch something on your main screen, it's easy to miss that it is waiting for you to approve a tool. Mouse Alerts replaces the agent's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
 
 > Windows 11 only. Built with Tauri v2 (Rust + WebView2 + TypeScript).
 
@@ -19,19 +19,20 @@ When you vibe-code with Claude Code on a second monitor and watch something on y
 - **Pauses your video when you come back.** When Claude finishes a turn or asks a question and you click **OK** on the box, it can pause whatever's playing and drop it out of fullscreen — so you land back at the terminal without fumbling. The exit-fullscreen part is off by default, and a one-switch **Game Mode** disables both while you game. Ignoring an alert leaves your video untouched, and tool approvals never pause it.
 - **Never auto-approves.** The tool itself makes no decisions. If anything goes wrong (daemon down, etc.) it safely falls back to the normal terminal prompt — you're never stuck and never silently approved.
 - **Autostarts at login.** Runs quietly in your system tray.
+- **Codex Cloud watcher (optional).** Polls the signed-in Codex CLI every 30 seconds and alerts once when a cloud task completes, fails, or needs input. It is off by default because `codex cloud` is experimental.
 
 ---
 
 ## How it works
 
-Mouse Alerts has two pieces and hooks into Claude Code's built-in `PermissionRequest` hook
-(plus `Stop` for the "Claude is waiting" nudge):
+Mouse Alerts has two pieces and hooks into Claude Code or Codex's built-in
+`PermissionRequest` hook (plus `Stop` for the waiting nudge):
 
 ```
-Claude needs approval for a tool (Bash, Write, Edit, ...)
+Claude or Codex needs approval for a tool (Bash, Write, Edit, ...)
    │
    ▼
-Claude Code runs  mouse-alerts-hook.exe   ← tiny, registered in settings.json
+The agent runs  mouse-alerts-hook.exe     ← tiny, registered in its hook JSON
    │  (sends the tool details over a local named pipe)
    ▼
 The daemon (system-tray app)              ← always running
@@ -43,7 +44,7 @@ The daemon (system-tray app)              ← always running
 You click Approve / Deny
    │
    ▼
-The decision flows back through the hook to Claude Code
+The decision flows back through the hook to the agent
 ```
 
 Your click **is** the decision — the terminal prompt does not also appear. The terminal only takes over in the two deliberate fallback cases: when the box is suppressed (you're in that project's window) or when something is wrong (fail-safe).
@@ -59,12 +60,18 @@ See **[docs/INSTALL.md](docs/INSTALL.md)** for full steps. In short:
    cargo build --release -p hook         # the hook Claude runs
    cd app && npm install && npm run tauri build   # the daemon + installers
    ```
-2. Register the hook in `C:\Users\<you>\.claude\settings.json` (see INSTALL.md for the exact block).
+2. Left-click the tray icon → **General**, then set up Claude Code and/or Codex integration. The app safely merges into `~/.claude/settings.json` and `~/.codex/hooks.json`.
 3. The daemon autostarts at login; or run it now from `target\release\app.exe`, or install via `target\release\bundle\`.
 
 > **Rebuilding the daemon later:** always use the Tauri CLI — `cd app && npx tauri build --no-bundle` — and **stop the running daemon first** (it locks `target\release\app.exe`). Plain `cargo build --release` produces a broken *dev-mode* binary whose UI can't load (a blank "can't reach localhost" page). See [CLAUDE.md](CLAUDE.md) for the full build/deploy notes.
 
-Hook changes take effect in **new and resumed** Claude Code sessions (a session already running before you added the hook keeps its old config until you restart it).
+Hook changes take effect after restarting the relevant agent session. Codex also requires a one-time hook review via `/hooks`.
+
+### Codex Cloud
+
+Enable **General → Watch Codex Cloud** to receive completion/failure/input alerts for hosted tasks. Mouse Alerts runs `codex cloud list --json --limit 20`, keeps a local state file so it does not repeat alerts, and treats the first result as a baseline so old tasks do not all pop at once. The Codex CLI (or the Codex VS Code extension's bundled CLI) must be installed and signed in.
+
+This is a polling integration because the [official Codex Cloud documentation](https://developers.openai.com/codex/cloud) does not currently document a task-completion webhook. ChatGPT desktop/web notifications remain a useful independent fallback.
 
 ---
 
@@ -107,6 +114,7 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
 | `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window is focused | `false` (always show the box) |
+| `codex_cloud_enabled` | Poll signed-in Codex Cloud tasks for attention-worthy changes | `false` |
 
 Matching is case-insensitive substring search. Example:
 
@@ -136,7 +144,7 @@ crates/
   protocol/    wire types + named-pipe framing (shared)
   classify/    risk classifier + TOML config
   foreground/  "is the right VS Code window focused?" suppression
-  hook/        the mouse-alerts-hook binary Claude Code runs
+  hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)
 app/           Tauri v2 tray daemon — the visible box (Rust + vanilla TS + CSS)
 docs/          INSTALL.md, TROUBLESHOOTING.md, and the design spec + plan
@@ -148,7 +156,7 @@ The headless crates are fully unit-tested; the box UI is tested with Vitest.
 
 ## Disable / uninstall
 
-- **Pause it:** remove the `"hooks"` block from `~/.claude/settings.json` (approvals go back to the terminal), and/or right-click the tray icon → **Quit**.
+- **Pause it:** remove the integration in **General**, disable **Watch Codex Cloud**, and/or right-click the tray icon → **Quit**.
 - **Stop autostart:** delete the `Mouse Alerts` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (or use the bundled uninstaller if you installed via MSI/NSIS).
 
 If the daemon isn't running, approvals safely fall back to the normal terminal prompt.

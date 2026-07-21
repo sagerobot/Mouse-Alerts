@@ -1,7 +1,7 @@
-// Pure builder for the General-drawer "Claude Code hook" status + button. Buttons carry
-// data-action (setup_hook / remove_hook); settings.ts binds them. No IO here.
+// Pure builder for a General-drawer agent hook status + button. No IO here.
 
 export type HookStatus = "notSetUp" | "connected" | "stalePath" | "noHook";
+export type HookProvider = "claude" | "codex";
 
 const STATUS_TEXT: Record<HookStatus, string> = {
   connected: "Connected ✓",
@@ -10,24 +10,33 @@ const STATUS_TEXT: Record<HookStatus, string> = {
   noHook: "Hook file not found",
 };
 
-export function buildHookSetup(status: HookStatus, justChanged: boolean = false): HTMLElement {
+export function buildHookSetup(
+  status: HookStatus,
+  justChanged: boolean = false,
+  provider: HookProvider = "claude",
+): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "sp-hook";
   wrap.dataset.status = status;
 
-  const line = `<div class="sp-hook-status">Claude Code hook: <span class="sp-hook-state">${STATUS_TEXT[status]}</span></div>`;
+  const label = provider === "codex" ? "Codex" : "Claude Code";
+  const actionSuffix = provider === "codex" ? "_codex" : "";
+  const line = `<div class="sp-hook-status">${label} hook: <span class="sp-hook-state">${STATUS_TEXT[status]}</span></div>`;
 
   let control = "";
   if (status === "connected") {
-    control = `<button class="sp-action" data-action="remove_hook">Remove integration</button>`;
+    control = `<button class="sp-action" data-action="remove${actionSuffix}_hook">Remove integration</button>`;
   } else if (status === "notSetUp" || status === "stalePath") {
-    control = `<button class="sp-action" data-action="setup_hook">Set up Claude Code integration</button>`;
+    control = `<button class="sp-action" data-action="setup${actionSuffix}_hook">Set up ${label} integration</button>`;
   } else {
     // noHook: no button; explain.
     control = `<div class="sp-hook-note">mouse-alerts-hook.exe wasn't found next to the app — rebuild the hook.</div>`;
   }
 
-  const note = justChanged ? `<div class="sp-hook-note">Restart your Claude Code sessions to apply.</div>` : "";
+  const restart = provider === "codex"
+    ? "Restart Codex, then run /hooks once to review and trust it."
+    : "Restart your Claude Code sessions to apply.";
+  const note = justChanged ? `<div class="sp-hook-note">${restart}</div>` : "";
 
   wrap.innerHTML = line + control + note;
   return wrap;

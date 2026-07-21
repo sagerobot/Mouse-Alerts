@@ -16,6 +16,7 @@ type Settings = {
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
   answerFromBox: boolean;
   suppressOnBackgroundTasks: boolean;
+  codexCloudEnabled: boolean;
   themeFaithful: boolean;
   soundVolume: number; soundChime: string;
 };
@@ -27,6 +28,7 @@ const CAMEL: Record<string, keyof Settings> = {
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
   answer_from_box: "answerFromBox",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
+  codex_cloud_enabled: "codexCloudEnabled",
   theme_faithful: "themeFaithful",
   sound_volume: "soundVolume", sound_chime: "soundChime",
 };
@@ -60,7 +62,7 @@ function reflect(s: Settings) {
   if (volOut) volOut.textContent = `${Math.round((s.soundVolume ?? 0.6) * 100)}%`;
 }
 
-// Pill text shows the live session count ("Listening" / "N Claude Code instances"),
+// Pill text shows the live session count ("Listening" / "N agent sessions"),
 // except while paused — paused always wins so the pill never contradicts the grey dot.
 let statusLabel = "Listening";
 function syncPill() {
@@ -173,7 +175,7 @@ listen("ma://settings-changed", () => {
   invoke<Settings>("get_settings").then(reflect).catch(() => {});
 });
 
-// ---- Claude Code hook setup (General drawer) ----
+// ---- Local agent hook setup (General drawer) ----
 const hookMount = panel.querySelector<HTMLElement>("[data-hook-mount]")!;
 function renderHook(status: HookStatus, justChanged = false) {
   hookMount.replaceChildren(buildHookSetup(status, justChanged));
@@ -226,6 +228,27 @@ setInterval(() => {
 }, 3000);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshAiCard();
+});
+
+const codexHookMount = panel.querySelector<HTMLElement>("[data-codex-hook-mount]")!;
+function renderCodexHook(status: HookStatus, justChanged = false) {
+  codexHookMount.replaceChildren(buildHookSetup(status, justChanged, "codex"));
+}
+invoke<HookStatus>("get_codex_hook_status").then((s) => renderCodexHook(s)).catch(() => renderCodexHook("noHook"));
+
+async function refreshCodexCloudStatus() {
+  const el = panel.querySelector<HTMLElement>("[data-codex-cloud-status]");
+  if (!el) return;
+  try {
+    el.textContent = `Cloud watcher: ${await invoke<string>("get_codex_cloud_status")}`;
+  } catch { el.textContent = "Cloud watcher: unavailable"; }
+}
+refreshCodexCloudStatus();
+setInterval(() => {
+  if (document.visibilityState === "visible") refreshCodexCloudStatus();
+}, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshCodexCloudStatus();
 });
 
 // The window is fixed-size (resizing a transparent WebView2 window flashes); section pages
@@ -365,6 +388,21 @@ panel.addEventListener("click", async (e) => {
     try {
       const s = await invoke<HookStatus>("remove_hook");
       renderHook(s, true);
+    } catch (e) {
+      console.error(e);
+    }
+  } else if (action === "setup_codex_hook") {
+    try {
+      const s = await invoke<HookStatus>("setup_codex_hook");
+      renderCodexHook(s, true);
+    } catch (e) {
+      renderCodexHook("noHook");
+      console.error(e);
+    }
+  } else if (action === "remove_codex_hook") {
+    try {
+      const s = await invoke<HookStatus>("remove_codex_hook");
+      renderCodexHook(s, true);
     } catch (e) {
       console.error(e);
     }

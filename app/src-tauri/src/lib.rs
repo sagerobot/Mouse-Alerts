@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod benchmark;
 mod boxlog;
+mod cloud_watch;
 mod hook_setup;
 mod local_ai;
 mod mouse_hook;
@@ -324,6 +325,7 @@ pub fn run() {
             update_checked: std::sync::atomic::AtomicBool::new(false),
             tray: std::sync::Mutex::new(None),
             bench_abort: std::sync::Mutex::new(None),
+            codex_cloud_status: std::sync::Mutex::new("disabled".into()),
         })
         .invoke_handler(tauri::generate_handler![
             presenter::submit_decision,
@@ -337,6 +339,7 @@ pub fn run() {
             settings_window::get_settings,
             settings_window::set_setting,
             settings_window::set_paused,
+            settings_window::get_codex_cloud_status,
             settings_window::set_launch_at_login,
             settings_window::open_config,
             settings_window::trigger_test,
@@ -351,6 +354,9 @@ pub fn run() {
             settings_window::get_hook_status,
             settings_window::setup_hook,
             settings_window::remove_hook,
+            settings_window::get_codex_hook_status,
+            settings_window::setup_codex_hook,
+            settings_window::remove_codex_hook,
             settings_window::show_ai_window,
             palette::palette_ready,
             palette::pick_reply,
@@ -489,6 +495,11 @@ pub fn run() {
                 foreground::trigger_button_code(&cfg.quick_reply.button),
             );
             let presenter = Arc::new(TauriPresenter { app: handle });
+            let cloud_presenter = presenter.clone();
+            let cloud_app = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                cloud_watch::run(cloud_app, cloud_presenter).await;
+            });
             tauri::async_runtime::spawn(async move {
                 loop {
                     let cfg = cfg.clone();

@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Operational reference for working on **Mouse Alerts** — a Windows 11 system-tray
-daemon (Tauri v2: Rust + WebView2 + TypeScript) that replaces Claude Code's
+daemon (Tauri v2: Rust + WebView2 + TypeScript) that replaces Claude Code and Codex
 terminal approval prompt with a box at the mouse cursor, even over fullscreen
 video. User-facing overview lives in `README.md`; this file is the build/deploy
 and behavior reference for an agent working in the repo.
@@ -23,15 +23,15 @@ terminal prompt.
   `is_spotify_app_id`), and the "matching VS Code window?" suppression logic. Pure
   predicates are always compiled & unit-tested; the Win32/WinRT glue is `#[cfg(windows)]`.
 - `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain).
-- `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code runs; reads the
+- `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code or Codex runs; reads the
   hook JSON on stdin and sends a `Request` over the pipe.
 - `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
   `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
   (the tray panel), `ai-window.ts` (the AI settings & benchmark window), tested with Vitest.
 
-Flow: Claude Code hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` →
-box at cursor → user clicks → decision back through the pipe → hook → Claude Code.
+Flow: agent hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` → box at cursor →
+user clicks → decision back through the pipe → hook → agent.
 
 ## Build / deploy — IMPORTANT
 
@@ -78,7 +78,7 @@ cd app && npx tsc --noEmit       # typecheck
 Win32 input synthesis and the real pause / exit-fullscreen behavior cannot be
 unit-tested — verify by running the app (see "Testing alerts manually").
 
-## Claude Code hook integration
+## Claude Code and Codex hook integration
 
 Configured in the **user's global** `~/.claude/settings.json` (per-machine, NOT in
 this repo), under `hooks`:
@@ -93,6 +93,17 @@ this repo), under `hooks`:
   end of every turn).
 
 Hook config changes apply to **new/resumed** Claude Code sessions only.
+
+Codex is registered separately in `~/.codex/hooks.json` by the General settings page. Its
+command is shell-form with a quoted executable plus `--provider codex`; do not add Claude's
+`args: []` field to this handler. Codex CLI and VS Code share this config. After setup/relink,
+restart Codex and review the non-managed hook through `/hooks` once.
+
+`app/src-tauri/src/cloud_watch.rs` contains the optional Codex Cloud adapter. It polls
+`codex cloud list --json --limit 20` every 30 seconds only when `codex_cloud_enabled = true`,
+seeds the first result without alerts, persists task states for deduplication, and sends
+terminal/input/failure transitions through the normal presenter. Keep all experimental CLI
+schema parsing isolated in that module.
 
 ## Alert kinds & the pause / exit-fullscreen feature
 

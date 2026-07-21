@@ -45,6 +45,8 @@ const TIPS = {
   volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
   chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
   hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
+  codexHookSetup: "Register Mouse Alerts with the Codex CLI and VS Code extension (writes ~/.codex/hooks.json). Codex shares this configuration across both surfaces; review the hook with /hooks after setup.",
+  codexCloud: "Poll your signed-in Codex CLI for cloud tasks and alert when a task completes, fails, or needs input. This uses the experimental 'codex cloud list --json' command every 30 seconds.",
   aiSuggest: "Suggest quick-reply text from a local (or OpenAI-compatible) model server, based on Claude's last message, in addition to the rules above. Configure models and run benchmarks in the AI window.",
 };
 
@@ -125,6 +127,9 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
   },
   { id: "general", title: "General", icon: "gear", color: "sp-c-code", body:
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Claude Code integration${info(TIPS.hookSetup)}</span><div data-hook-mount></div></div>` +
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">Codex integration${info(TIPS.codexHookSetup)}</span><div data-codex-hook-mount></div></div>` +
+      row("Watch Codex Cloud", toggle("codex_cloud_enabled"), TIPS.codexCloud) +
+      `<div class="sp-hook-note" data-codex-cloud-status>Cloud watcher: disabled</div>` +
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Updates${info(TIPS.updates)}</span><div data-updates-mount></div></div>` +
       row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`, TIPS.patterns),
