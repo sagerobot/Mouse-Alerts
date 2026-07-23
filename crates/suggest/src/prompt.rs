@@ -22,9 +22,8 @@ Rules for replies:
 - Each reply is a single short line, at most 80 characters, plain text (no markdown, no surrounding quotes).
 - Make the set DIVERSE in intent: roughly one affirm/proceed, one redirect/decline, one that answers the
   specific question asked, one follow-up or refinement. Never suggest four variations of "sounds good".
-- When the agent listed numbered options, those options are already on screen as canned replies -
-  never answer with a bare number or restate an option; suggest a number plus a tweak, or a
-  different follow-up entirely.
+- When the agent listed numbered options, replies should pick options (a bare number is fine, or a
+  number plus a tweak like "2 but add tests"), plus at most one non-option follow-up.
 
 Answer ONLY with the JSON object. No prose before or after.
 
@@ -234,10 +233,10 @@ mod tests {
     }
 
     #[test]
-    fn system_prompt_forbids_bare_number_parrots() {
-        assert!(!SYSTEM_PROMPT.contains("a bare number is fine"));
-        assert!(SYSTEM_PROMPT.contains("never answer with a bare number"));
-        // The numbered-options few-shot must not model bare-number replies.
-        assert!(!SYSTEM_PROMPT.contains(r#""replies": ["1", "2""#));
+    fn system_prompt_tells_model_to_pick_numbered_options() {
+        // Numbered options are no longer extracted as canned replies, so the AI
+        // suggestions are how a menu gets answered.
+        assert!(SYSTEM_PROMPT.contains("a bare number is fine"));
+        assert!(!SYSTEM_PROMPT.contains("already on screen"));
     }
 }

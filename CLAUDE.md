@@ -168,10 +168,10 @@ Code without leaving the mouse.
   cursor stays away (a mouse-away watcher, like the alert box) or on Esc (best-effort). On pick,
   `foreground::type_text` does `SetForegroundWindow(captured)` + Unicode `SendInput` + Enter
   (no clipboard).
-- Which replies show is decided by `classify::resolve_quick_replies`: numbered options
-  deterministically extracted from **Claude's last message** (last valid `1./2)`-style menu,
-  fences stripped) come first, then case-insensitive substring rules, falling back to a
-  Default set only when both are empty.
+- Which replies show is decided by `classify::resolve_quick_replies`: case-insensitive
+  substring rules matched against **Claude's last message**, falling back to a Default set
+  when no rule matches. (Deterministic numbered-option extraction was removed 2026-07 — it
+  fired on any numbered list, not just menus; the AI suggestions cover menu answers now.)
   The last message is cached from the **Stop** hook (`last_assistant_message`, else parsed
   from `transcript_path`) via `Presenter::observe`.
 - Edit replies/rules in the tray panel's **Quick Replies** drawer. Config lives in
