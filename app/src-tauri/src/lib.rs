@@ -4,6 +4,7 @@ use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod benchmark;
+mod enhance;
 mod hook_setup;
 mod local_ai;
 mod mouse_hook;
