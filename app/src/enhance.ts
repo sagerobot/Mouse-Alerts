@@ -49,8 +49,8 @@ listen<Payload>("ma://enhance", (e) => {
   document.documentElement.dataset.theme = e.payload.theme || "default";
   document.documentElement.style.fontSize = `${(e.payload.textScale ?? 1) * 100}%`;
   window.clearTimeout(infoTimer);
+  ended = false;
   if (e.payload.phase === "cards") {
-    ended = false;
     points = e.payload.points ?? [];
     answers = points.map(() => null);
     current = 0;
