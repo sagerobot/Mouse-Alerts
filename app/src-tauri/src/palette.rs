@@ -33,7 +33,7 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
         dismiss(app);
         return;
     }
-    let (responses, ai, theme, text_scale, project, retry) = {
+    let (responses, ai, theme, text_scale, project, retry, can_enhance) = {
         let st = app.state::<AppState>();
         let title = foreground::window_title(hwnd);
         let turns = st.turns.lock().unwrap();
@@ -43,6 +43,7 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
             .unwrap_or_default();
         let retry = project.as_deref().and_then(|p| turns.ai_retry_context(p));
         let cfg = st.config.lock().unwrap();
+        let can_enhance = cfg.quick_reply.enhance.enabled && cfg.quick_reply.ai.enabled;
         (
             classify::resolve_quick_replies(&last, &cfg.quick_reply),
             ai,
@@ -50,8 +51,10 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
             cfg.text_scale,
             project,
             retry,
+            can_enhance,
         )
     };
+    let can_undo = crate::enhance::has_undo(app);
     // This turn's generation never ran or failed (e.g. the benchmark had the endpoint busy):
     // regenerate in the background so the AI section pops in via ai_ready instead of staying
     // missing until the project's next turn. Locks above are dropped; costs one spawn.
@@ -59,13 +62,14 @@ pub fn request_show(app: &AppHandle, hwnd: isize) {
         crate::presenter::spawn_suggestion_generation(
             app, p.to_string(), turn, &last_message, exchanges);
     }
-    if responses.is_empty() && ai.is_empty() {
+    if responses.is_empty() && ai.is_empty() && !can_enhance && !can_undo {
         return;
     }
     *app.state::<AppState>().palette_project.lock().unwrap() = project;
     *app.state::<AppState>().reply_hwnd.lock().unwrap() = Some(hwnd);
     PALETTE_VISIBLE.store(true, Ordering::Relaxed);
-    let payload = json!({ "responses": responses, "ai": ai, "theme": theme, "textScale": text_scale });
+    let payload = json!({ "responses": responses, "ai": ai, "theme": theme, "textScale": text_scale,
+                          "canEnhance": can_enhance, "canUndo": can_undo });
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = app2.get_webview_window("palette") {

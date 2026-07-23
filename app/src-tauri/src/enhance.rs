@@ -112,10 +112,7 @@ pub struct EnhanceSession {
     pub positioned: bool,
 }
 
-/// Whether the palette's "Undo enhance" row should show. Not yet called from this task's own
-/// code — it's the interface the palette wiring (a later task) reads to decide the row's
-/// visibility.
-#[allow(dead_code)]
+/// Whether the palette's "Undo enhance" row should show.
 pub fn has_undo(app: &AppHandle) -> bool {
     app.state::<AppState>().enhance_undo.lock().unwrap().is_some()
 }

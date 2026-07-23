@@ -40,3 +40,19 @@ describe("buildPalette AI section", () => {
     expect(el.querySelector(".qr-item")!.innerHTML).toContain("&lt;b&gt;");
   });
 });
+
+describe("enhance rows", () => {
+  it("renders enhance and undo rows only when flagged", () => {
+    const none = buildPalette(["a"], []);
+    expect(none.querySelector(".qr-enhance")).toBeNull();
+    expect(none.querySelector(".qr-undo")).toBeNull();
+    const both = buildPalette(["a"], [], { canEnhance: true, canUndo: true });
+    expect(both.querySelector(".qr-enhance")!.textContent).toContain("Enhance prompt");
+    expect(both.querySelector(".qr-undo")!.textContent).toContain("Undo enhance");
+  });
+
+  it("renders enhance-only palette with no replies", () => {
+    const el = buildPalette([], [], { canEnhance: true, canUndo: false });
+    expect(el.querySelectorAll(".qr-item").length).toBe(1);
+  });
+});

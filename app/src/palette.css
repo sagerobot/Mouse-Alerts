@@ -22,3 +22,5 @@ body { padding: 10px; box-sizing: border-box; }
 .qr-item.qr-ai {
   border-left: 2px solid var(--accent, #d97757);
 }
+.qr-enhance, .qr-undo { border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 4px;
+  color: var(--accent, #7adce8); }

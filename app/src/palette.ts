@@ -7,7 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 const root = document.getElementById("palette-root")!;
 
 // null = nothing on screen from our perspective; cleared on pick/Esc, replaced on every ma://palette.
-let shown: { responses: string[]; ai: string[] } | null = null;
+let shown: { responses: string[]; ai: string[]; canEnhance: boolean; canUndo: boolean } | null = null;
 
 // The "palette_grow" live pop-in (AI section arriving after the palette is already up) shifts
 // every button up under a possibly-hovering cursor. A click racing that reflow lands on a
@@ -19,7 +19,7 @@ let clickGuardUntil = 0;
 
 function render(measureCmd: "palette_ready" | "palette_grow") {
   if (!shown) return;
-  const palette = buildPalette(shown.responses, shown.ai);
+  const palette = buildPalette(shown.responses, shown.ai, { canEnhance: shown.canEnhance, canUndo: shown.canUndo });
   root.replaceChildren(palette);
   // Measure the PALETTE element (it is inline-flex, so it shrink-wraps tightly to the buttons).
   // Measuring #palette-root instead would report the full window width and a line-box descender
@@ -35,12 +35,20 @@ function render(measureCmd: "palette_ready" | "palette_grow") {
   });
 }
 
-listen<{ responses: string[]; ai?: string[]; theme?: string; textScale?: number }>("ma://palette", (e) => {
-  document.documentElement.dataset.theme = e.payload.theme || "default";
-  document.documentElement.style.fontSize = `${(e.payload.textScale ?? 1) * 100}%`;
-  shown = { responses: e.payload.responses, ai: e.payload.ai ?? [] };
-  render("palette_ready");
-});
+listen<{ responses: string[]; ai?: string[]; theme?: string; textScale?: number; canEnhance?: boolean; canUndo?: boolean }>(
+  "ma://palette",
+  (e) => {
+    document.documentElement.dataset.theme = e.payload.theme || "default";
+    document.documentElement.style.fontSize = `${(e.payload.textScale ?? 1) * 100}%`;
+    shown = {
+      responses: e.payload.responses,
+      ai: e.payload.ai ?? [],
+      canEnhance: (e.payload as { canEnhance?: boolean }).canEnhance ?? false,
+      canUndo: (e.payload as { canUndo?: boolean }).canUndo ?? false,
+    };
+    render("palette_ready");
+  },
+);
 
 // Late generation finished while the palette is up: append the AI section and grow in place.
 listen<{ replies: string[] }>("ma://palette-ai", (e) => {
@@ -54,6 +62,8 @@ root.addEventListener("click", (ev) => {
   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>(".qr-item");
   if (!btn) return;
   if (performance.now() < clickGuardUntil) return;
+  if (btn.classList.contains("qr-enhance")) { shown = null; invoke("enhance_start"); return; }
+  if (btn.classList.contains("qr-undo")) { shown = null; invoke("enhance_undo_apply"); return; }
   shown = null;
   invoke("pick_reply", { text: btn.textContent || "" });
 });
