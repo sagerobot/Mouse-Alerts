@@ -133,6 +133,17 @@ pub async fn judge(ep: &Endpoint, results: &[(String, Vec<String>)]) -> Result<J
     crate::parse_judge(&raw).ok_or_else(|| "unparseable judge output".into())
 }
 
+/// Prompt-clarifier entry point: draft + context in, vague points out. Ok(empty) is a
+/// legitimate "nothing vague found"; Err only for transport/model failures.
+pub async fn find_vague_points(
+    ep: &Endpoint, draft: &str, exchanges: &[RecentMessage], max: usize,
+) -> Result<Vec<crate::enhance::VaguePoint>, String> {
+    let model = resolve_model(ep).await?;
+    let raw = chat(ep, &model, crate::enhance::ENHANCE_SYSTEM_PROMPT,
+                   &crate::enhance::build_enhance_prompt(draft, exchanges)).await?;
+    Ok(crate::enhance::parse_vague_points(&raw, max))
+}
+
 #[cfg(test)]
 mod reachable_tests {
     use super::*;
