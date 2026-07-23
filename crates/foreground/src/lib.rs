@@ -550,6 +550,23 @@ pub fn send_backspaces(hwnd: isize, n: usize) {
 #[cfg(not(windows))]
 pub fn send_backspaces(_hwnd: isize, _n: usize) {}
 
+/// Best-effort: focus `hwnd` and press Esc once (closes a dialog our Esc Esc may have opened
+/// when the input turned out to be empty).
+#[cfg(windows)]
+pub fn capture_esc(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe {
+        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        tap_key(VK_ESCAPE);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn capture_esc(_hwnd: isize) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

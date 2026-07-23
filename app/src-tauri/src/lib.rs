@@ -226,6 +226,8 @@ pub fn run() {
             update_checked: std::sync::atomic::AtomicBool::new(false),
             tray: std::sync::Mutex::new(None),
             bench_abort: std::sync::Mutex::new(None),
+            enhance: std::sync::Mutex::new(None),
+            enhance_undo: std::sync::Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             presenter::submit_decision,
@@ -269,6 +271,12 @@ pub fn run() {
             benchmark::get_benchmark_results,
             benchmark::open_benchmark_file,
             benchmark::judge_results,
+            enhance::enhance_start,
+            enhance::enhance_ready,
+            enhance::enhance_finish,
+            enhance::enhance_cancel,
+            enhance::enhance_undo_apply,
+            enhance::enhance_warm_done,
         ])
         .setup(move |app| {
             // Register the daemon to launch at login.
@@ -336,6 +344,12 @@ pub fn run() {
             // asynchronous, so its event listeners may not be registered when the first emit
             // fires). palette.ts calls palette_warm_done once ready, which hides it again.
             if let Some(win) = app.get_webview_window("palette") {
+                let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
+                let _ = win.show();
+            }
+
+            // Warm up the enhance window's WebView2 (same reason as box/palette).
+            if let Some(win) = app.get_webview_window("enhance") {
                 let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
                 let _ = win.show();
             }

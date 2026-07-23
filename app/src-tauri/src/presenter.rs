@@ -103,6 +103,10 @@ impl Presenter for TauriPresenter {
         let turn = st.turns.lock().unwrap().record_turn(
             &req.project, req.last_message.clone(), req.recent_messages.clone());
 
+        // A new turn means the enhanced draft was submitted (or abandoned) — the undo no
+        // longer maps onto what's in the input box.
+        *self.app.state::<crate::settings_window::AppState>().enhance_undo.lock().unwrap() = None;
+
         // Background suggestion generation — never on the alert path's critical line.
         spawn_suggestion_generation(
             &self.app, req.project.clone(), turn, &req.last_message, req.recent_messages.clone());

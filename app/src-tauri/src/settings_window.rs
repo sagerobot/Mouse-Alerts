@@ -75,6 +75,12 @@ pub struct AppState {
     /// takes+aborts unconditionally, but a natural completion compares ids first, so it can
     /// never clobber a newer run's handle.
     pub bench_abort: Mutex<Option<(u64, tokio::task::AbortHandle)>>,
+    /// Active prompt-clarifier session (None = no Q&A in progress). Holds the captured VS Code
+    /// hwnd, the points being asked, and whether the window has been positioned yet.
+    pub enhance: Mutex<Option<crate::enhance::EnhanceSession>>,
+    /// Last applied enhancement, as (hwnd, backspace count) — the exact inverse of the typed
+    /// block. Cleared on use and on the next Stop turn.
+    pub enhance_undo: Mutex<Option<(isize, usize)>>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.

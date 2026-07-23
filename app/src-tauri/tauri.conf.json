@@ -62,6 +62,19 @@
         "center": true,
         "resizable": true,
         "visible": false
+      },
+      {
+        "label": "enhance",
+        "url": "enhance.html",
+        "width": 380,
+        "height": 200,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false
       }
     ],
     "security": {

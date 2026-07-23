@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "enhance",
+  "description": "Capability for the prompt-clarifier Q&A window",
+  "windows": ["enhance"],
+  "permissions": ["core:default"]
+}
