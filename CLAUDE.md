@@ -203,6 +203,20 @@ or **side-by-side per-scenario view**. The last run persists to `%APPDATA%\mouse
 (a data file, not config.toml). An optional `[quick_reply.judge]` frontier judge endpoint scores
 each model's suggestions.
 
+**Prompt clarifier ("Enhance prompt"):** an MB5 palette row (shown when `quick_reply.enhance.enabled`
+AND the AI endpoint is enabled) that captures the current Claude Code draft, has the local LLM list
+underspecified decisions (2-6 candidate answers each), walks the user through them in a focusable
+Q&A window (`app/src-tauri/src/enhance.rs` + `app/src/enhance.ts`), and APPENDS the answers as a
+`Clarifications:` block — the raw draft text and its `[Image #N]` chips are never rewritten.
+Capture = `Esc Esc` (Claude Code saves the draft to `~/.claude/history.jsonl`) + `Up` (restores it,
+image chips included); the daemon tails the jsonl for the new entry. Newlines are typed as `\` +
+Enter (Ctrl+J is eaten by VS Code). Undo = a palette row replaying the exact backspace count
+(`foreground::backspace_count`; `NEWLINE_BACKSPACES` is the calibration knob), cleared on use or on
+the project's next Stop turn. Explicitly user-initiated, so NOT suppressed by `game_mode`. All
+failures degrade silently (stderr only): capture timeout shows "Couldn't grab the prompt" (plus a
+best-effort Esc, since Esc Esc on an empty input opens Claude Code's rewind menu); LLM failure
+shows "Nothing vague found".
+
 ## Testing alerts manually
 
 Real alerts need a hook event. To fire one on demand, inject a framed `Request`
