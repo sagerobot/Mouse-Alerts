@@ -10,6 +10,7 @@ let points: VaguePoint[] = [];
 let answers: (string | null)[] = [];
 let current = 0;
 let infoTimer: number | undefined;
+let ended = false;
 
 function measure() {
   const card = root.firstElementChild as HTMLElement | null;
@@ -23,6 +24,8 @@ function measure() {
 
 function showCard() {
   if (current >= points.length) {
+    ended = true;
+    root.replaceChildren();
     invoke("enhance_finish", { answers });
     points = [];
     return;
@@ -34,6 +37,7 @@ function showCard() {
 }
 
 function answer(value: string | null) {
+  if (ended) return;
   answers[current] = value;
   current += 1;
   showCard();
@@ -46,6 +50,7 @@ listen<Payload>("ma://enhance", (e) => {
   document.documentElement.style.fontSize = `${(e.payload.textScale ?? 1) * 100}%`;
   window.clearTimeout(infoTimer);
   if (e.payload.phase === "cards") {
+    ended = false;
     points = e.payload.points ?? [];
     answers = points.map(() => null);
     current = 0;
@@ -68,6 +73,8 @@ root.addEventListener("click", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
+    ended = true;
+    root.replaceChildren();
     points = [];
     invoke("enhance_cancel");
     return;
