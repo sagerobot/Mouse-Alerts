@@ -33,7 +33,7 @@ classify  = { path = "../../crates/classify" }
 server    = { path = "../../crates/server" }
 foreground = { path = "../../crates/foreground" }
 suggest    = { path = "../../crates/suggest" }
-tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time", "process"] }
 open      = "5"
 tauri-plugin-updater = { version = "2", optional = true }
 
@@ -44,4 +44,3 @@ features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_System_LibraryLoader",
 ]
-

@@ -3,6 +3,19 @@ use serde_json::{json, Value};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Provider { Claude, Codex }
+
+fn provider_from_args(args: impl Iterator<Item = String>) -> Provider {
+    let mut args = args.skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--provider" && args.next().as_deref() == Some("codex") {
+            return Provider::Codex;
+        }
+    }
+    Provider::Claude
+}
+
 fn basename(path: &str) -> String {
     path.trim_end_matches(['\\', '/'])
         .rsplit(['\\', '/'])
@@ -248,8 +261,8 @@ fn has_background_tasks(v: &Value) -> bool {
     v["background_tasks"].as_array().map_or(false, |a| !a.is_empty())
 }
 
-/// Build the fire-and-forget "Claude is waiting for you" alert from a Stop payload.
-fn stop_notification(v: &Value) -> Request {
+/// Build the provider-specific fire-and-forget waiting alert from a Stop payload.
+fn stop_notification(v: &Value, provider: Provider) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let (project, project_dir) = resolve_project(&cwd);
     // Read the transcript file AT MOST ONCE; both helpers share the contents.
@@ -259,7 +272,10 @@ fn stop_notification(v: &Value) -> Request {
         project,
         project_dir,
         tool: String::new(),
-        summary: "Claude is waiting for you".to_string(),
+        summary: match provider {
+            Provider::Claude => "Claude is waiting for you",
+            Provider::Codex => "Codex is waiting for you",
+        }.to_string(),
         detail: String::new(),
         last_message: read_last_message(v, transcript.as_deref()),
         has_background_tasks: has_background_tasks(v),
@@ -270,6 +286,7 @@ fn stop_notification(v: &Value) -> Request {
 }
 
 fn main() {
+    let provider = provider_from_args(std::env::args());
     let mut raw = String::new();
     if std::io::stdin().read_to_string(&mut raw).is_err() {
         return; // can't read input → emit nothing (defer / no-op), exit 0
@@ -282,7 +299,7 @@ fn main() {
     // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
     // a Stop hook that writes decision JSON could prevent Claude from stopping.
     if v["hook_event_name"].as_str() == Some("Stop") {
-        let req = stop_notification(&v);
+        let req = stop_notification(&v, provider);
         log_invocation(&format!("event=Stop project={} -> notify", req.project));
         notify_daemon(&req);
         return;
@@ -338,10 +355,20 @@ mod tests {
             "cwd": r"C:\Users\sager\Git Repos\Mouse Alerts",
             "last_assistant_message": "All done — over to you."
         });
-        let req = stop_notification(&v);
+        let req = stop_notification(&v, Provider::Claude);
         assert_eq!(req.kind, RequestKind::Notification);
         assert_eq!(req.project, "Mouse Alerts");
         assert_eq!(req.summary, "Claude is waiting for you");
+    }
+
+    #[test]
+    fn codex_provider_changes_waiting_copy() {
+        let provider = provider_from_args(
+            ["mouse-alerts-hook.exe", "--provider", "codex"].into_iter().map(String::from),
+        );
+        assert!(provider == Provider::Codex);
+        let req = stop_notification(&json!({ "cwd": r"C:\proj" }), provider);
+        assert_eq!(req.summary, "Codex is waiting for you");
     }
 
     #[test]
@@ -444,7 +471,7 @@ mod tests {
             "cwd": r"C:\proj\Mouse Alerts",
             "last_assistant_message": "Choose: 1. Subagent-Driven development"
         });
-        let req = stop_notification(&v);
+        let req = stop_notification(&v, Provider::Claude);
         assert_eq!(req.last_message, "Choose: 1. Subagent-Driven development");
     }
 
@@ -477,9 +504,9 @@ mod tests {
     #[test]
     fn stop_notification_carries_background_tasks_flag() {
         let v = json!({"hook_event_name": "Stop", "cwd": "/p", "background_tasks": [{"id": 1}]});
-        assert!(stop_notification(&v).has_background_tasks);
+        assert!(stop_notification(&v, Provider::Claude).has_background_tasks);
         let v2 = json!({"hook_event_name": "Stop", "cwd": "/p"});
-        assert!(!stop_notification(&v2).has_background_tasks);
+        assert!(!stop_notification(&v2, Provider::Claude).has_background_tasks);
     }
 
     #[test]
@@ -590,7 +617,7 @@ mod tests {
     #[test]
     fn stop_notification_carries_recent_messages() {
         let v = json!({ "hook_event_name": "Stop", "cwd": "/p", "last_assistant_message": "pick 1 or 2" });
-        let req = stop_notification(&v);
+        let req = stop_notification(&v, Provider::Claude);
         assert_eq!(req.recent_messages.len(), 1);
         assert_eq!(req.recent_messages[0].text, "pick 1 or 2");
     }

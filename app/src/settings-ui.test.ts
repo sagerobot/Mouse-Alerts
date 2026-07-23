@@ -123,6 +123,9 @@ describe("page contents", () => {
   it("General page: hook mount, launch at login, updates mount, config editor", () => {
     const page = pageByid(buildPanel(), "general")!;
     expect(page.querySelector("[data-hook-mount]")).toBeTruthy();
+    expect(page.querySelector("[data-codex-hook-mount]")).toBeTruthy();
+    expect(page.querySelector('[data-setting="codex_cloud_enabled"]')).toBeTruthy();
+    expect(page.querySelector("[data-codex-cloud-status]")).toBeTruthy();
     expect(page.querySelector('[data-setting="launch_at_login"]')).toBeTruthy();
     expect(page.querySelector("[data-updates-mount]")).toBeTruthy();
     expect(page.querySelector('.sp-action[data-action="open_config"]')).toBeTruthy();

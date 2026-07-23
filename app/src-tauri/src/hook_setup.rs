@@ -1,6 +1,5 @@
-//! One-click Claude Code hook setup: pure functions to register/remove/inspect the
-//! Mouse Alerts hook in `~/.claude/settings.json`. No filesystem here — callers pass the
-//! parsed JSON and the hook exe path; the Tauri commands in settings_window.rs do the I/O.
+//! One-click Claude Code and Codex hook setup. No filesystem here — callers pass parsed JSON
+//! and the hook exe path; the Tauri commands in settings_window.rs do the I/O.
 
 use serde_json::{json, Value};
 
@@ -12,6 +11,9 @@ pub const HOOK_MARKER: &str = "mouse-alerts-hook";
 /// docs/INSTALL.md. `PowerShell` is required (a separate tool from `Bash` in this harness).
 pub const PERMISSION_MATCHER: &str =
     "Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion";
+
+/// Codex currently exposes shell and patch approvals through these tool names/aliases.
+pub const CODEX_PERMISSION_MATCHER: &str = "Bash|apply_patch|Edit|Write";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookStatus {
@@ -31,6 +33,13 @@ pub fn hook_status_str(s: HookStatus) -> &'static str {
 /// A single hook command object with the mandatory `args:[]` (exec-form).
 fn command_obj(hook_exe: &str) -> Value {
     json!({ "type": "command", "command": hook_exe, "args": [] })
+}
+
+/// Codex command hooks are shell-form. Quote the executable and tag the payload source so the
+/// shared hook binary can use provider-appropriate copy.
+fn codex_command_obj(hook_exe: &str) -> Value {
+    let command = format!("\"{}\" --provider codex", hook_exe.replace('"', "\\\""));
+    json!({ "type": "command", "command": command, "commandWindows": command })
 }
 
 /// Does this event-array entry belong to us? (any `hooks[].command` contains the marker)
@@ -80,6 +89,17 @@ pub fn register(settings: &mut Value, hook_exe: &str) {
         json!({ "hooks": [command_obj(hook_exe)] }));
 }
 
+/// Register (or update) the equivalent entries in `~/.codex/hooks.json`.
+pub fn register_codex(settings: &mut Value, hook_exe: &str) {
+    if !settings.is_object() { *settings = json!({}); }
+    let hooks = settings.as_object_mut().unwrap().entry("hooks").or_insert_with(|| json!({}));
+    if !hooks.is_object() { *hooks = json!({}); }
+    upsert_event(hooks, "PermissionRequest",
+        json!({ "matcher": CODEX_PERMISSION_MATCHER, "hooks": [codex_command_obj(hook_exe)] }));
+    upsert_event(hooks, "Stop",
+        json!({ "hooks": [codex_command_obj(hook_exe)] }));
+}
+
 /// Remove only our entries; prune now-empty event arrays and an empty `hooks` object.
 pub fn remove(settings: &mut Value) {
     let Some(obj) = settings.as_object_mut() else { return };
@@ -101,6 +121,16 @@ pub fn status(settings: &Value, hook_exe: &str) -> HookStatus {
     match our_command_path(&settings["hooks"]["PermissionRequest"]) {
         None => HookStatus::NotSetUp,
         Some(path) if norm(&path) == norm(hook_exe) => HookStatus::Connected,
+        Some(_) => HookStatus::StalePath,
+    }
+}
+
+/// Codex stores the command as a shell string with `--provider codex`, so status is based on
+/// whether that command still contains the normalized current executable path.
+pub fn status_codex(settings: &Value, hook_exe: &str) -> HookStatus {
+    match our_command_path(&settings["hooks"]["PermissionRequest"]) {
+        None => HookStatus::NotSetUp,
+        Some(command) if norm(&command).contains(&norm(hook_exe)) => HookStatus::Connected,
         Some(_) => HookStatus::StalePath,
     }
 }
@@ -134,6 +164,21 @@ mod tests {
         register(&mut s, EXE);
         assert_eq!(s["hooks"]["PermissionRequest"].as_array().unwrap().len(), 1);
         assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn codex_register_uses_shell_form_and_is_idempotent() {
+        let mut s = json!({});
+        register_codex(&mut s, EXE);
+        register_codex(&mut s, EXE);
+        let pr = &s["hooks"]["PermissionRequest"];
+        assert_eq!(pr.as_array().unwrap().len(), 1);
+        assert_eq!(pr[0]["matcher"], CODEX_PERMISSION_MATCHER);
+        assert!(pr[0]["hooks"][0]["command"].as_str().unwrap().contains("--provider codex"));
+        assert_eq!(pr[0]["hooks"][0]["commandWindows"], pr[0]["hooks"][0]["command"]);
+        assert!(pr[0]["hooks"][0].get("args").is_none());
+        assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
+        assert_eq!(status_codex(&s, EXE), HookStatus::Connected);
     }
 
     #[test]

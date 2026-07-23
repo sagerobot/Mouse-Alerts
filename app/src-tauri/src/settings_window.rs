@@ -30,7 +30,7 @@ fn hidden_recently() -> bool {
 /// Live, app-wide settings. `config` mirrors the persisted Config (the panel-editable subset
 /// is what matters here); `paused` is runtime-only (a global mute, reset on restart).
 /// `sessions` maps each project dir seen via a hook to when it was last active, so the panel
-/// can show how many Claude Code sessions are currently active.
+/// can show how many local agent sessions are currently active.
 pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
@@ -81,6 +81,8 @@ pub struct AppState {
     /// Last applied enhancement, as (hwnd, backspace count) — the exact inverse of the typed
     /// block. Cleared on use and on the next Stop turn.
     pub enhance_undo: Mutex<Option<(isize, usize)>>,
+    /// Human-readable state of the optional Codex Cloud polling adapter.
+    pub codex_cloud_status: Mutex<String>,
 }
 
 /// How recently a project must have fired a hook to count as an active session.
@@ -93,12 +95,12 @@ pub fn record_session(state: &AppState, project_dir: &str) {
     }
 }
 
-/// The status-line text for the given number of active Claude Code sessions.
+/// The status-line text for the given number of active local agent sessions.
 pub fn status_label(instances: usize) -> String {
     match instances {
         0 => "Listening".to_string(),
-        1 => "1 Claude Code instance".to_string(),
-        n => format!("{n} Claude Code instances"),
+        1 => "1 agent session".to_string(),
+        n => format!("{n} agent sessions"),
     }
 }
 
@@ -222,6 +224,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
+        "codex_cloud_enabled" => { if let Some(b) = value.as_bool() { cfg.codex_cloud_enabled = b; } }
         "theme_faithful" => { if let Some(b) = value.as_bool() { cfg.theme_faithful = b; } }
         "sound_volume"   => { if let Some(n) = value.as_f64()  { cfg.sound_volume = n; } }
         "sound_chime"    => { if let Some(s) = value.as_str()  { cfg.sound_chime = s.to_string(); } }
@@ -262,6 +265,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
+        "codexCloudEnabled": cfg.codex_cloud_enabled,
         "themeFaithful": cfg.theme_faithful,
         "soundVolume": cfg.sound_volume,
         "soundChime": cfg.sound_chime,
@@ -484,29 +488,54 @@ fn hook_exe_path() -> Option<std::path::PathBuf> {
     if sib.exists() { Some(sib) } else { None }
 }
 
-fn settings_json_path() -> Option<std::path::PathBuf> {
+fn claude_settings_json_path() -> Option<std::path::PathBuf> {
     Some(dirs::home_dir()?.join(".claude").join("settings.json"))
 }
 
-/// Read + parse ~/.claude/settings.json; absent/unparseable -> empty object.
-fn read_claude_settings() -> Value {
-    settings_json_path()
+#[tauri::command]
+pub fn get_codex_cloud_status(state: tauri::State<AppState>) -> String {
+    state.codex_cloud_status.lock().unwrap().clone()
+}
+
+fn codex_hooks_json_path() -> Option<std::path::PathBuf> {
+    Some(dirs::home_dir()?.join(".codex").join("hooks.json"))
+}
+
+/// Read + parse a hook JSON file; absent/unparseable -> empty object.
+fn read_hook_json(path: Option<std::path::PathBuf>) -> Value {
+    path
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| json!({}))
 }
 
-/// Read, back up to `.bak`, apply `f`, write back pretty-printed. Creates ~/.claude if needed.
-fn write_claude_settings_with(f: impl FnOnce(&mut Value)) -> Result<(), String> {
-    let path = settings_json_path().ok_or("Could not locate ~/.claude/settings.json")?;
+fn read_claude_settings() -> Value { read_hook_json(claude_settings_json_path()) }
+fn read_codex_hooks() -> Value { read_hook_json(codex_hooks_json_path()) }
+
+/// Read, back up to `.bak`, apply `f`, and write pretty-printed JSON.
+fn write_hook_json_with(
+    path: Option<std::path::PathBuf>,
+    description: &str,
+    f: impl FnOnce(&mut Value),
+) -> Result<(), String> {
+    let path = path.ok_or_else(|| format!("Could not locate {description}"))?;
     if let Some(dir) = path.parent() { let _ = std::fs::create_dir_all(dir); }
     if path.exists() {
         let _ = std::fs::copy(&path, path.with_extension("json.bak"));
     }
-    let mut settings = read_claude_settings();
+    let mut settings = read_hook_json(Some(path.clone()));
     f(&mut settings);
     let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
     std::fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+
+fn write_claude_settings_with(f: impl FnOnce(&mut Value)) -> Result<(), String> {
+    write_hook_json_with(claude_settings_json_path(), "~/.claude/settings.json", f)
+}
+
+fn write_codex_hooks_with(f: impl FnOnce(&mut Value)) -> Result<(), String> {
+    write_hook_json_with(codex_hooks_json_path(), "~/.codex/hooks.json", f)
 }
 
 #[tauri::command]
@@ -531,6 +560,30 @@ pub fn setup_hook() -> Result<String, String> {
 pub fn remove_hook() -> Result<String, String> {
     write_claude_settings_with(hook_setup::remove)?;
     Ok(get_hook_status())
+}
+
+#[tauri::command]
+pub fn get_codex_hook_status() -> String {
+    match hook_exe_path() {
+        None => "noHook".to_string(),
+        Some(exe) => hook_setup::hook_status_str(
+            hook_setup::status_codex(&read_codex_hooks(), &exe.to_string_lossy())
+        ).to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn setup_codex_hook() -> Result<String, String> {
+    let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
+    let exe = exe.to_string_lossy().to_string();
+    write_codex_hooks_with(|s| hook_setup::register_codex(s, &exe))?;
+    Ok(get_codex_hook_status())
+}
+
+#[tauri::command]
+pub fn remove_codex_hook() -> Result<String, String> {
+    write_codex_hooks_with(hook_setup::remove)?;
+    Ok(get_codex_hook_status())
 }
 
 #[cfg(test)]
@@ -596,8 +649,8 @@ mod tests {
     #[test]
     fn status_label_pluralizes() {
         assert_eq!(status_label(0), "Listening");
-        assert_eq!(status_label(1), "1 Claude Code instance");
-        assert_eq!(status_label(3), "3 Claude Code instances");
+        assert_eq!(status_label(1), "1 agent session");
+        assert_eq!(status_label(3), "3 agent sessions");
     }
 
     #[test]
@@ -638,6 +691,14 @@ mod tests {
         let mut c = classify::Config::default();
         assert!(apply_setting(&mut c, "suppress_on_background_tasks", &serde_json::json!(false)));
         assert!(!c.suppress_on_background_tasks);
+    }
+
+    #[test]
+    fn apply_setting_handles_codex_cloud() {
+        let mut c = classify::Config::default();
+        assert!(!c.codex_cloud_enabled);
+        assert!(apply_setting(&mut c, "codex_cloud_enabled", &serde_json::json!(true)));
+        assert!(c.codex_cloud_enabled);
     }
 
     #[test]

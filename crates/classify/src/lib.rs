@@ -25,7 +25,7 @@ pub fn category(tool: &str, detail: &str) -> Category {
             let c = detail.trim_start().to_lowercase();
             if c == "git" || c.starts_with("git ") { Category::Git } else { Category::Run }
         }
-        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" => Category::Edit,
+        "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "apply_patch" => Category::Edit,
         "Read" | "Glob" | "Grep" => Category::Read,
         "WebFetch" | "WebSearch" => Category::Web,
         "AskUserQuestion" => Category::Ask,
@@ -82,6 +82,9 @@ pub struct Config {
     /// when it was raised only because Claude paused on a background task it started.
     #[serde(default = "default_suppress_on_background_tasks")]
     pub suppress_on_background_tasks: bool,
+    /// Poll the experimental Codex Cloud CLI task list for attention-worthy state changes.
+    #[serde(default = "default_codex_cloud_enabled")]
+    pub codex_cloud_enabled: bool,
     #[serde(default = "default_theme_faithful")]
     pub theme_faithful: bool,
     #[serde(default = "default_sound_volume")]
@@ -303,6 +306,7 @@ fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
 fn default_answer_from_box() -> bool { true }
 fn default_suppress_on_background_tasks() -> bool { true }
+fn default_codex_cloud_enabled() -> bool { false }
 fn default_theme_faithful() -> bool { false }
 fn default_sound_volume() -> f64 { 0.6 }
 fn default_sound_chime() -> String { "chime".to_string() }
@@ -351,6 +355,7 @@ impl Default for Config {
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
+            codex_cloud_enabled: default_codex_cloud_enabled(),
             theme_faithful: default_theme_faithful(),
             sound_volume: default_sound_volume(),
             sound_chime: default_sound_chime(),
@@ -720,6 +725,13 @@ mod tests {
     #[test]
     fn config_default_suppresses_background_task_alerts() {
         assert!(Config::default().suppress_on_background_tasks);
+    }
+
+    #[test]
+    fn codex_cloud_watcher_defaults_off() {
+        assert!(!Config::default().codex_cloud_enabled);
+        let from_empty = Config::from_toml("").unwrap();
+        assert!(!from_empty.codex_cloud_enabled);
     }
 
     #[test]

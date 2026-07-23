@@ -32,4 +32,12 @@ describe("buildHookSetup", () => {
     const el = buildHookSetup("connected", true);
     expect(el.textContent).toMatch(/restart/i);
   });
+
+  it("uses Codex-specific actions and trust guidance", () => {
+    const el = buildHookSetup("notSetUp", true, "codex");
+    expect(el.textContent).toMatch(/codex/i);
+    expect(el.textContent).toMatch(/\/hooks/i);
+    expect(el.querySelector('[data-action="setup_codex_hook"]')).not.toBeNull();
+    expect(el.querySelector('[data-action="setup_hook"]')).toBeNull();
+  });
 });

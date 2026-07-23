@@ -2,8 +2,8 @@
 
 Mouse Alerts is a two-part tool:
 
-1. **Hook client** (`mouse-alerts-hook.exe`) — a small stdin/stdout binary that Claude Code calls
-   before each tool use.
+1. **Hook client** (`mouse-alerts-hook.exe`) — a small stdin/stdout binary that Claude Code or
+   Codex calls before each tool use.
 2. **Daemon** (the Tauri tray app) — receives hook payloads over a named pipe, shows a
    decision box near the cursor, and returns the user's choice to the hook.
 
@@ -116,6 +116,30 @@ own built-in prompt rather than silently auto-approving.
 The daemon now registers itself to **autostart at login**, so after your first manual launch
 it will be present whenever you start a session.
 
+### Register the hook in Codex (CLI and VS Code)
+
+Left-click the tray icon → **General** → **Set up Codex integration**. Mouse Alerts merges its
+entries into `~/.codex/hooks.json`, backing up an existing file as `hooks.json.bak`. Codex's
+CLI and VS Code extension share this configuration, so one setup covers both. Restart Codex,
+then run `/hooks` once to review and trust the new hooks.
+
+The generated handlers cover `PermissionRequest` for `Bash`, `apply_patch`, `Edit`, and
+`Write`, plus `Stop`. Codex uses shell-form hook commands, so Mouse Alerts quotes the Windows
+path and appends `--provider codex` to give the shared binary provider-appropriate wording.
+The hook format and trust workflow follow the [official Codex hooks documentation](https://learn.chatgpt.com/docs/hooks).
+
+### Watch Codex Cloud tasks (optional)
+
+Turn on **General → Watch Codex Cloud** to poll the signed-in CLI every 30 seconds. The watcher
+alerts when a recent task completes, fails, or needs input; it persists state in
+`%APPDATA%\mouse-alerts\codex-cloud-state.json` to avoid duplicate notifications. The initial
+poll establishes a baseline and does not alert for already-finished tasks.
+
+This feature uses the experimental `codex cloud list --json` command and is deliberately off
+by default. It can use either a normal `codex.exe` on `PATH` or the binary bundled with the
+Codex VS Code extension. Sign in to Codex before enabling it. ChatGPT's own desktop/web
+notifications can remain enabled as an independent fallback.
+
 ---
 
 ## 3. Config file (optional)
@@ -140,6 +164,7 @@ override a category.
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose `detail` is a file path (outside-project check) | `Write`, `Edit`, `NotebookEdit` |
 | `suppress_in_vscode` | If `true`, defer to the terminal while that project's VS Code window is focused | `false` (always show the box) |
+| `codex_cloud_enabled` | Poll the signed-in Codex Cloud task list for completion/input/failure transitions | `false` |
 
 Matching is case-insensitive substring search against the tool's detail string.
 

@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Operational reference for working on **Mouse Alerts** — a Windows 11 system-tray
-daemon (Tauri v2: Rust + WebView2 + TypeScript) that replaces Claude Code's
+daemon (Tauri v2: Rust + WebView2 + TypeScript) that replaces Claude Code and Codex
 terminal approval prompt with a box at the mouse cursor, even over fullscreen
 video. User-facing overview lives in `README.md`; this file is the build/deploy
 and behavior reference for an agent working in the repo.
@@ -23,15 +23,15 @@ terminal prompt.
   `is_spotify_app_id`), and the "matching VS Code window?" suppression logic. Pure
   predicates are always compiled & unit-tested; the Win32/WinRT glue is `#[cfg(windows)]`.
 - `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain).
-- `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code runs; reads the
+- `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code or Codex runs; reads the
   hook JSON on stdin and sends a `Request` over the pipe.
 - `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
   `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
   (the tray panel), `ai-window.ts` (the AI settings & benchmark window), tested with Vitest.
 
-Flow: Claude Code hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` →
-box at cursor → user clicks → decision back through the pipe → hook → Claude Code.
+Flow: agent hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` → box at cursor →
+user clicks → decision back through the pipe → hook → agent.
 
 ## Build / deploy — IMPORTANT
 
@@ -78,7 +78,7 @@ cd app && npx tsc --noEmit       # typecheck
 Win32 input synthesis and the real pause / exit-fullscreen behavior cannot be
 unit-tested — verify by running the app (see "Testing alerts manually").
 
-## Claude Code hook integration
+## Claude Code and Codex hook integration
 
 Configured in the **user's global** `~/.claude/settings.json` (per-machine, NOT in
 this repo), under `hooks`:
@@ -93,6 +93,17 @@ this repo), under `hooks`:
   end of every turn).
 
 Hook config changes apply to **new/resumed** Claude Code sessions only.
+
+Codex is registered separately in `~/.codex/hooks.json` by the General settings page. Its
+command is shell-form with a quoted executable plus `--provider codex`; do not add Claude's
+`args: []` field to this handler. Codex CLI and VS Code share this config. After setup/relink,
+restart Codex and review the non-managed hook through `/hooks` once.
+
+`app/src-tauri/src/cloud_watch.rs` contains the optional Codex Cloud adapter. It polls
+`codex cloud list --json --limit 20` every 30 seconds only when `codex_cloud_enabled = true`,
+seeds the first result without alerts, persists task states for deduplication, and sends
+terminal/input/failure transitions through the normal presenter. Keep all experimental CLI
+schema parsing isolated in that module.
 
 ## Alert kinds & the pause / exit-fullscreen feature
 
@@ -216,6 +227,24 @@ the project's next Stop turn. Explicitly user-initiated, so NOT suppressed by `g
 failures degrade silently (stderr only): capture timeout shows "Couldn't grab the prompt" (plus a
 best-effort Esc, since Esc Esc on an empty input opens Claude Code's rewind menu); LLM failure
 shows "Nothing vague found".
+
+## Box-show diagnostics & recovery
+
+Every alert-box show is logged to `%APPDATA%\mouse-alerts\box.log` (rotated to
+`.old` at 256 KB) by `app/src-tauri/src/boxlog.rs`: a `present: emit` line when
+the payload goes to the webview and a `show:` line from `box_ready` with the
+final position/visibility. An `emit` with no following `show:` means the
+frontend broke between `ma://show` and `box_ready` — check that log FIRST for
+any "sound played but no box appeared" report. The show path self-heals three
+failure modes seen around display-sleep cycles (DP monitors detach when
+displays sleep, so window coords can go stale): a failed cursor read centers on
+a live monitor instead of leaving the stale position, a minimized box (Win+D
+while it was up) is unminimized before show, and a post-show rect that overlaps
+no live monitor (`foreground::rect_on_any_monitor`) is re-centered. Tray →
+**Reset alert windows** destroys and recreates the box + palette windows from
+config (re-running the launch warm-up) for anything the self-heal can't reach,
+e.g. a WebView2 renderer whose composition surface died; a pending alert
+resolves as Ask.
 
 ## Testing alerts manually
 
