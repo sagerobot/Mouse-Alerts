@@ -241,7 +241,7 @@ displays sleep, so window coords can go stale): a failed cursor read centers on
 a live monitor instead of leaving the stale position, a minimized box (Win+D
 while it was up) is unminimized before show, and a post-show rect that overlaps
 no live monitor (`foreground::rect_on_any_monitor`) is re-centered. Tray →
-**Reset alert windows** destroys and recreates the box + palette windows from
+**Reset alert windows** destroys and recreates the box + palette + enhance windows from
 config (re-running the launch warm-up) for anything the self-heal can't reach,
 e.g. a WebView2 renderer whose composition surface died; a pending alert
 resolves as Ask.

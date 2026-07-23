@@ -166,18 +166,26 @@ pub(crate) fn verify_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewW
     }
 }
 
-/// Tray "Reset alert windows" handler: destroy and recreate the box + palette windows from
-/// their original config, then re-run the launch warm-up so their webviews are initialized
-/// and listening before the next alert. Recovers from any wedged window/WebView2 state (e.g.
-/// a renderer whose composition surface died across a display-sleep cycle) without restarting
-/// the daemon. Any alert pending in the old box resolves as Ask (defer to the terminal).
+/// Tray "Reset alert windows" handler: destroy and recreate the box + palette + enhance
+/// windows from their original config, then re-run the launch warm-up so their webviews are
+/// initialized and listening before the next alert. Recovers from any wedged window/WebView2
+/// state (e.g. a renderer whose composition surface died across a display-sleep cycle)
+/// without restarting the daemon. Any alert pending in the old box resolves as Ask (defer to
+/// the terminal).
 pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
-    boxlog::log("reset: rebuilding box + palette windows");
+    boxlog::log("reset: rebuilding box + palette + enhance windows");
     if let Some(tx) = app.state::<Pending>().slot.lock().unwrap().take() {
         let _ = tx.send(protocol::Decision::Ask);
     }
     palette::dismiss(app); // clears the visible flag + captured target for the old window
-    for label in ["box", "palette"] {
+    // Kill any in-flight clarifier session/undo — both point at the window being destroyed
+    // (the generation-id gate then silences that session's still-running background task).
+    {
+        let st = app.state::<AppState>();
+        *st.enhance.lock().unwrap() = None;
+        *st.enhance_undo.lock().unwrap() = None;
+    }
+    for label in ["box", "palette", "enhance"] {
         if let Some(win) = app.get_webview_window(label) {
             let _ = win.destroy();
         }
