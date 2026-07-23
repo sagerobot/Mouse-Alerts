@@ -73,6 +73,8 @@ root.addEventListener("click", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") {
+    if (ended) return;
+    window.clearTimeout(infoTimer);
     ended = true;
     root.replaceChildren();
     points = [];
