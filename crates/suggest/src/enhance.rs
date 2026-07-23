@@ -59,6 +59,7 @@ pub fn parse_vague_points(raw: &str, max: usize) -> Vec<VaguePoint> {
     let Some(values) = first_json_array(&cleaned) else { return Vec::new() };
     let mut out = Vec::new();
     for v in values {
+        if out.len() >= max { break; }
         let Some(point) = v["point"].as_str().and_then(|s| clean_line(s.trim(), MAX_POINT_CHARS)) else { continue };
         let options: Vec<String> = v["options"].as_array().map(|a| {
             a.iter()
@@ -71,7 +72,6 @@ pub fn parse_vague_points(raw: &str, max: usize) -> Vec<VaguePoint> {
         let key = v["key"].as_str().and_then(|s| clean_line(s.trim(), MAX_KEY_CHARS))
             .unwrap_or_else(|| point.chars().take(MAX_KEY_CHARS).collect());
         out.push(VaguePoint { point, key, options });
-        if out.len() == max { break; }
     }
     out
 }
@@ -156,5 +156,11 @@ mod tests {
     fn system_prompt_forbids_inventing_and_allows_empty() {
         assert!(ENHANCE_SYSTEM_PROMPT.contains("not invent"));
         assert!(ENHANCE_SYSTEM_PROMPT.contains("[]"));
+    }
+
+    #[test]
+    fn max_zero_returns_no_points() {
+        let raw = r#"[{"point":"p","key":"k","options":["a","b"]}]"#;
+        assert!(parse_vague_points(raw, 0).is_empty());
     }
 }
