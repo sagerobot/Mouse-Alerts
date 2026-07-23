@@ -313,21 +313,23 @@ pub fn start(app: &AppHandle, hwnd: isize) {
             return;
         };
 
-        // Context + endpoint from state; the project was resolved before the capture.
-        let (ep, max_q, exchanges) = {
+        let (ep, max_q) = {
             let st = app2.state::<AppState>();
-            let turns = st.turns.lock().unwrap();
-            let exchanges = project.as_deref()
-                .and_then(|p| turns.get(p).map(|e| e.recent_messages.clone()))
-                .unwrap_or_default();
             let cfg = st.config.lock().unwrap();
             (crate::settings_window::endpoint_from(&cfg.quick_reply.ai),
-             cfg.quick_reply.enhance.max_questions, exchanges)
+             cfg.quick_reply.enhance.max_questions)
         };
         if !gen_alive(&app2, id) { return; }
         let (theme, text_scale) = theme_bits(&app2);
         emit(&app2, json!({ "phase": "busy", "label": "looking for gaps…", "theme": theme, "textScale": text_scale }));
-        let points = match suggest::find_vague_points(&ep, &draft, &exchanges, max_q).await {
+        // The draft is analyzed ALONE — deliberately no TurnStore conversation context.
+        // Measured on qwen3-vl-8b (2026-07-22): the identical draft yields two good points
+        // bare, but a consistent [] once a few long recent-exchange messages are attached
+        // (even with a "context never answers the draft" system-prompt line). Small models
+        // anchor on the context and go silent; the draft's own missing parameters are the
+        // whole job. `build_enhance_prompt` still accepts exchanges if a stronger model
+        // ever earns them back.
+        let points = match suggest::find_vague_points(&ep, &draft, &[], max_q).await {
             Ok(p) => p,
             Err(e) => {
                 eprintln!("mouse-alerts: enhance analysis failed: {e}");

@@ -103,8 +103,12 @@ New Tauri window (pattern: `palette.rs`/`ai-window.ts` siblings):
 ## LLM contract
 
 - `crates/suggest` gains a prompt builder + parser (pure, unit-tested):
-  input = draft text + the project's cached `recent_messages` from `TurnStore`
-  (may be empty); output = strict JSON
+  input = the draft text ALONE — conversation context is deliberately NOT sent.
+  (Amended 2026-07-22 after live testing: on qwen3-vl-8b the identical draft
+  yields two good points bare but a consistent `[]` once a few long
+  recent-exchange messages are attached — the small model anchors on context
+  and goes silent. `build_enhance_prompt` keeps an exchanges parameter for a
+  future stronger model.) Output = strict JSON
   `[{ "point": "...", "options": ["..", ".."] }]`, 2–6 options, capped at
   `max_questions` (default 4). Any parse failure ⇒ empty list ⇒ "nothing found"
   — the live path never surfaces an error (house style; details to stderr).
