@@ -286,10 +286,14 @@ pub fn start(app: &AppHandle, hwnd: isize) {
         let (theme, text_scale) = theme_bits(&app2);
         emit(&app2, json!({ "phase": "busy", "label": "reading your prompt…", "theme": theme, "textScale": text_scale }));
 
-        // Poll ~3s for the new history entry.
+        // Poll ~10s for the new history entry. 3s proved too short in the field: Claude Code
+        // flushes history.jsonl asynchronously and a busy session can lag the write several
+        // seconds behind the Esc-Esc save event (same flush lag as the Stop-hook transcript).
+        // The success path still exits on the first 150ms tick that sees the entry; only the
+        // rare genuine-failure case (e.g. empty input) waits the full window.
         let history = dirs::home_dir().map(|h| h.join(".claude").join("history.jsonl"));
         let mut draft: Option<String> = None;
-        for _ in 0..20 {
+        for _ in 0..66 {
             tokio::time::sleep(Duration::from_millis(150)).await;
             let Some(path) = history.as_ref() else { break };
             if let Ok(s) = std::fs::read_to_string(path) {
