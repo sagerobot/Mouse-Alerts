@@ -225,6 +225,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "theme_faithful" => { if let Some(b) = value.as_bool() { cfg.theme_faithful = b; } }
         "sound_volume"   => { if let Some(n) = value.as_f64()  { cfg.sound_volume = n; } }
         "sound_chime"    => { if let Some(s) = value.as_str()  { cfg.sound_chime = s.to_string(); } }
+        "enhance_enabled" => { if let Some(b) = value.as_bool() { cfg.quick_reply.enhance.enabled = b; } }
         // "launch_at_login" is intentionally NOT handled here: it must go through
         // set_launch_at_login, which also toggles the OS autostart. Routing it through the
         // generic set_setting would persist the flag while leaving autostart out of sync.
@@ -287,6 +288,7 @@ pub fn quick_replies_json(cfg: &classify::Config) -> Value {
             "model": qr.judge.model,
             "apiKey": qr.judge.api_key,
         },
+        "enhance": { "enabled": qr.enhance.enabled },
     })
 }
 
@@ -646,6 +648,21 @@ mod tests {
         assert_eq!(v["ai"]["baseUrl"], "http://localhost:1234/v1");
         assert_eq!(v["ai"]["model"], "");
         assert_eq!(v["judge"]["baseUrl"], "");
+    }
+
+    #[test]
+    fn apply_setting_handles_enhance_enabled() {
+        let mut cfg = classify::Config::default();
+        assert!(apply_setting(&mut cfg, "enhance_enabled", &serde_json::json!(true)));
+        assert!(cfg.quick_reply.enhance.enabled);
+    }
+
+    #[test]
+    fn quick_replies_json_includes_enhance() {
+        let mut cfg = classify::Config::default();
+        cfg.quick_reply.enhance.enabled = true;
+        let v = quick_replies_json(&cfg);
+        assert_eq!(v["enhance"]["enabled"], serde_json::json!(true));
     }
 
     #[test]

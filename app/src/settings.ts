@@ -104,6 +104,8 @@ invoke<QuickReplyData>("get_quick_replies").then((d) => {
   if (t) t.setAttribute("aria-checked", String(d.enabled));
   const sel = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
   if (sel) sel.value = d.button;
+  const enhanceToggle = panel.querySelector<HTMLButtonElement>('.sp-toggle[data-setting="enhance_enabled"]');
+  if (enhanceToggle) enhanceToggle.setAttribute("aria-checked", String(!!d.enhance?.enabled));
 }).catch(() => {});
 
 // ---- AI drawer stub: enable toggle + door to the dedicated window ----

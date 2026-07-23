@@ -46,6 +46,7 @@ const TIPS = {
   chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
   hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
   aiSuggest: "Suggest quick-reply text from a local (or OpenAI-compatible) model server, based on Claude's last message, in addition to the rules above. Configure models and run benchmarks in the AI window.",
+  enhancePrompt: "Clarify vague prompts with the local AI before sending",
 };
 
 // ---- inline icons (24x24, currentColor) ----
@@ -121,7 +122,8 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
       `<option value="mb5">MB5 (front side)</option><option value="mb4">MB4 (back side)</option>` +
       `</select></div>` +
       `<div data-qr-mount></div>` +
-      `<div class="sp-row sp-row-col"><span class="sp-row-label">AI-suggested replies${info(TIPS.aiSuggest)}</span><div data-ai-mount></div></div>`,
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">AI-suggested replies${info(TIPS.aiSuggest)}</span><div data-ai-mount></div></div>` +
+      row("Enhance prompt (MB5 row)", toggle("enhance_enabled"), TIPS.enhancePrompt),
   },
   { id: "general", title: "General", icon: "gear", color: "sp-c-code", body:
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Claude Code integration${info(TIPS.hookSetup)}</span><div data-hook-mount></div></div>` +

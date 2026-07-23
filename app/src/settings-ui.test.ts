@@ -67,7 +67,7 @@ describe("buildPanel structure", () => {
       "sound_chime", "sound_only_when_away",
       "suppress_on_background_tasks", "pause_on_alert", "exit_fullscreen_on_alert",
       "keep_spotify_playing", "answer_from_box",
-      "qr_enabled", "qr_button", "launch_at_login",
+      "qr_enabled", "qr_button", "enhance_enabled", "launch_at_login",
     ];
     for (const key of keys) {
       expect(el.querySelectorAll(`[data-setting="${key}"]`).length, key).toBe(1);
@@ -117,6 +117,7 @@ describe("page contents", () => {
     expect(page.querySelector('.sp-select[data-setting="qr_button"]')).toBeTruthy();
     expect(page.querySelector("[data-qr-mount]")).toBeTruthy();
     expect(page.querySelector("[data-ai-mount]")).toBeTruthy();
+    expect(page.querySelector('.sp-toggle[data-setting="enhance_enabled"]')).toBeTruthy();
   });
 
   it("General page: hook mount, launch at login, updates mount, config editor", () => {

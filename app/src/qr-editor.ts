@@ -6,6 +6,7 @@ export type QuickReplyData = {
   button: string;
   default: string[];
   rules: QuickReplyRule[];
+  enhance?: { enabled: boolean };
 };
 
 function esc(s: string): string {
