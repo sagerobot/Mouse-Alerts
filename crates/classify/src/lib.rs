@@ -132,6 +132,24 @@ pub struct JudgeConfig {
     pub api_key: String,
 }
 
+/// Prompt-clarifier ("enhance prompt") settings. (toml table `[quick_reply.enhance]`.)
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct EnhanceConfig {
+    #[serde(default = "default_enhance_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_enhance_max_questions")]
+    pub max_questions: usize,
+}
+
+fn default_enhance_enabled() -> bool { false }
+fn default_enhance_max_questions() -> usize { 4 }
+
+impl Default for EnhanceConfig {
+    fn default() -> Self {
+        Self { enabled: default_enhance_enabled(), max_questions: default_enhance_max_questions() }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct QuickReplyRule {
     /// Case-insensitive substring to look for in Claude's last message.
@@ -159,6 +177,9 @@ pub struct QuickReplyConfig {
     /// Benchmark judge endpoint. (toml table `[quick_reply.judge]`.)
     #[serde(default)]
     pub judge: JudgeConfig,
+    /// Prompt clarifier. (toml table `[quick_reply.enhance]`.)
+    #[serde(default)]
+    pub enhance: EnhanceConfig,
 }
 
 fn default_qr_enabled() -> bool { true }
@@ -176,6 +197,7 @@ impl Default for QuickReplyConfig {
             rule: Vec::new(),
             ai: AiConfig::default(),
             judge: JudgeConfig::default(),
+            enhance: EnhanceConfig::default(),
         }
     }
 }
@@ -578,6 +600,7 @@ mod tests {
             }],
             ai: AiConfig::default(),
             judge: JudgeConfig::default(),
+            enhance: EnhanceConfig::default(),
         }
     }
 
@@ -766,5 +789,26 @@ api_key = "sk-x"
         assert!(c.quick_reply.ai.enabled);
         assert_eq!(c.quick_reply.ai.base_url, "http://localhost:11434/v1");
         assert_eq!(c.quick_reply.judge.api_key, "sk-x");
+    }
+
+    #[test]
+    fn enhance_config_defaults_and_round_trip() {
+        let c = Config::default();
+        assert_eq!(c.quick_reply.enhance.enabled, false);
+        assert_eq!(c.quick_reply.enhance.max_questions, 4);
+        // Absent from TOML -> defaults.
+        let from_empty = Config::from_toml("").unwrap();
+        assert_eq!(from_empty.quick_reply.enhance.enabled, false);
+        // Round-trip preserves values.
+        let mut c2 = Config::default();
+        c2.quick_reply.enhance.enabled = true;
+        c2.quick_reply.enhance.max_questions = 2;
+        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
+        assert!(back.quick_reply.enhance.enabled);
+        assert_eq!(back.quick_reply.enhance.max_questions, 2);
+        // Parses from the TOML table form.
+        let c3 = Config::from_toml("[quick_reply.enhance]\nenabled = true").unwrap();
+        assert!(c3.quick_reply.enhance.enabled);
+        assert_eq!(c3.quick_reply.enhance.max_questions, 4);
     }
 }
