@@ -17,7 +17,7 @@ pub struct Generation {
 /// Flatten to one terminal-safe line: control chars (incl. \r \n \t) become spaces before
 /// collapsing/truncation, so a model-emitted newline can't be typed as an Enter keypress by
 /// `foreground::type_text` and submit an extra message. None if nothing printable remains.
-fn clean_line(s: &str, max: usize) -> Option<String> {
+pub(crate) fn clean_line(s: &str, max: usize) -> Option<String> {
     let flattened: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let s: String = flattened.split_whitespace().collect::<Vec<_>>().join(" ");
     if s.is_empty() { return None; }
@@ -112,7 +112,7 @@ pub fn parse_generation(raw: &str, exclude: &[String]) -> Generation {
 }
 
 /// Remove `<think>…</think>` blocks (reasoning models). An unclosed `<think>` drops the tail.
-fn strip_think(s: &str) -> String {
+pub(crate) fn strip_think(s: &str) -> String {
     let mut out = String::new();
     let mut rest = s;
     loop {
@@ -131,7 +131,7 @@ fn strip_think(s: &str) -> String {
 
 /// The first substring that parses as a JSON array. Bracket matching is string- and
 /// escape-aware so `"arr[0]"` inside a string cannot unbalance the scan.
-fn first_json_array(s: &str) -> Option<Vec<serde_json::Value>> {
+pub(crate) fn first_json_array(s: &str) -> Option<Vec<serde_json::Value>> {
     for (i, c) in s.char_indices() {
         if c != '[' { continue; }
         if let Some(end) = matching_bracket(&s[i..]) {
