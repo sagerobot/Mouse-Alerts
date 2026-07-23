@@ -306,8 +306,9 @@ pub fn start(app: &AppHandle, hwnd: isize) {
             }
         }
         let Some(draft) = draft else {
-            // Likely an EMPTY input: Esc Esc there opens Claude Code's rewind menu — close
-            // it. A dead generation must not send even this Esc into the user's terminal.
+            // The throwaway-space in capture_draft_keys means Esc Esc always had a non-empty
+            // input, so this is a genuine save/flush failure. capture_esc stays as a
+            // belt-and-braces dialog close; a dead generation must not send even that Esc.
             if !gen_alive(&app2, id) { return; }
             let _ = tauri::async_runtime::spawn_blocking(move || foreground::capture_esc(hwnd)).await;
             eprintln!("mouse-alerts: enhance capture timed out (no history entry)");
@@ -316,6 +317,16 @@ pub fn start(app: &AppHandle, hwnd: isize) {
             }
             return;
         };
+        // The capture types a throwaway space before Esc Esc (defeats Claude Code's
+        // consecutive-duplicate history skip); the saved entry carries it — trim before use.
+        let draft = draft.trim_end().to_string();
+        if draft.is_empty() {
+            // The input really was empty: the entry is just our own space.
+            if clear_if_current(&app2, id) {
+                finish_with_info(&app2, "Nothing to enhance — the input is empty");
+            }
+            return;
+        }
 
         let (ep, max_q) = {
             let st = app2.state::<AppState>();

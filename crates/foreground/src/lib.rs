@@ -466,24 +466,37 @@ pub fn backspace_count(appended: &str) -> usize {
         .sum()
 }
 
-/// Capture the Claude Code draft: focus `hwnd`, then Esc Esc (Claude Code clears the input and
-/// saves the draft to ~/.claude/history.jsonl) and Up (restores it, image chips included —
-/// verified empirically 2026-07-22). Pacing sleeps let the TUI process each step; callers run
-/// this on a blocking thread. `SetForegroundWindow` is legal here because the palette click
-/// granted us the last-input privilege.
+/// Capture the Claude Code draft: focus `hwnd`, type one throwaway SPACE, then Esc Esc
+/// (Claude Code clears the input and saves the draft to ~/.claude/history.jsonl), Up
+/// (restores it, image chips included — verified empirically 2026-07-22), and Backspace
+/// (removes the space, restoring the draft exactly).
+///
+/// The space is load-bearing twice over: Claude Code SKIPS the history save when the draft
+/// is identical to the previous history entry (field-observed 2026-07-23 — re-enhancing an
+/// unchanged draft after an undo captured nothing), and it also guarantees the input is
+/// never empty when Esc Esc fires (an empty-input Esc Esc opens the rewind menu instead).
+/// The saved entry therefore carries one trailing space; the daemon trims it before use.
+///
+/// Pacing sleeps let the TUI process each step; callers run this on a blocking thread.
+/// `SetForegroundWindow` is legal here because the palette click granted us the
+/// last-input privilege.
 #[cfg(windows)]
 pub fn capture_draft_keys(hwnd: isize) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_UP};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_BACK, VK_ESCAPE, VK_SPACE, VK_UP};
     use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
         let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
         std::thread::sleep(std::time::Duration::from_millis(80));
+        tap_key(VK_SPACE);
+        std::thread::sleep(std::time::Duration::from_millis(50));
         tap_key(VK_ESCAPE);
         std::thread::sleep(std::time::Duration::from_millis(60));
         tap_key(VK_ESCAPE);
         std::thread::sleep(std::time::Duration::from_millis(160));
         tap_key(VK_UP);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        tap_key(VK_BACK);
     }
 }
 
