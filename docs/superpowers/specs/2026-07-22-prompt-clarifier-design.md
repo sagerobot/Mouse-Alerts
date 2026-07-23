@@ -1,6 +1,6 @@
 # Prompt Clarifier — design
 
-2026-07-22. Status: approved by user, pending phase-0 validation.
+2026-07-22. Status: approved by user; phase-0 validation PASSED (see bottom).
 
 ## Problem
 
@@ -68,8 +68,10 @@ question 2). Fallback if it doesn't: after capture, if `display` contains
 ## Merge & undo
 
 - Append via the existing `foreground::type_text` (SetForegroundWindow + Unicode
-  SendInput), extended: `\n` is sent as **Ctrl+J** (Claude Code's
-  works-everywhere newline) so nothing auto-submits. Appended shape:
+  SendInput), extended: `\n` is sent as a literal **`\` + Enter** (Claude Code's
+  "quick escape" newline, works in all terminals; `Ctrl+J` is intercepted by VS
+  Code's toggle-panel keybinding — phase 0). The trailing `\` makes Enter a
+  continuation, so nothing auto-submits. Appended shape:
 
   ```
   <blank line>
@@ -136,13 +138,17 @@ gone at type-back → abort silently (undo state cleared).
 - Win32 keystroke behavior → manual, via phase 0 + `scripts/trigger-alert.ps1`
   style helper if useful.
 
-## Phase 0 — empirical validation (BEFORE implementation)
+## Phase 0 — empirical validation (RESULTS, 2026-07-22)
 
-Two-minute user-assisted test; result decides whether the design stands:
+User-assisted test in the real VS Code + Claude Code environment:
 
-1. `Esc Esc` writes the draft to `history.jsonl` immediately (tail the file).
-   **Failure ⇒ capture mechanism is void; regroup.**
-2. `Up` after `Esc Esc` restores the draft **including a pasted image chip**.
-   Failure ⇒ ship with the image warning fallback.
-3. Synthetic `Ctrl+J` produces a newline in the Claude Code input.
-   Failure ⇒ single-line semicolon-separated append.
+1. ✅ `Esc Esc` appends the draft to `history.jsonl` immediately — the partial
+   draft appeared as its own entry (with the `[Image #N]` chip inline), 55 s
+   before the final submitted entry.
+2. ✅ `Up` after `Esc Esc` restores the draft **including a pasted image chip**,
+   and the image was actually delivered when the restored draft was later
+   submitted — the chip re-binds, not just re-renders.
+3. ❌ `Ctrl+J` never reaches the terminal — VS Code's default toggle-panel
+   keybinding intercepts it. **Resolution:** newlines are typed as literal
+   `\` + Enter (documented works-in-all-terminals quick escape); mechanically
+   identical to what `type_text` already sends for palette replies.
