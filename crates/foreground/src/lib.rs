@@ -454,6 +454,102 @@ pub fn type_text(hwnd: isize, text: &str, press_enter: bool) {
     }
 }
 
+/// Backspaces per typed newline. `type_append` types '\' + Enter (Claude Code's quick-escape),
+/// which leaves ONE newline character in the input buffer. If manual testing shows the '\'
+/// survives in the buffer too, bump this to 2 — it is the single knob the undo math turns on.
+pub const NEWLINE_BACKSPACES: usize = 1;
+
+/// How many Backspace presses erase exactly the text `type_append` typed. Pure → unit-tested.
+pub fn backspace_count(appended: &str) -> usize {
+    appended.chars()
+        .map(|c| if c == '\n' { NEWLINE_BACKSPACES } else { 1 })
+        .sum()
+}
+
+/// Capture the Claude Code draft: focus `hwnd`, then Esc Esc (Claude Code clears the input and
+/// saves the draft to ~/.claude/history.jsonl) and Up (restores it, image chips included —
+/// verified empirically 2026-07-22). Pacing sleeps let the TUI process each step; callers run
+/// this on a blocking thread. `SetForegroundWindow` is legal here because the palette click
+/// granted us the last-input privilege.
+#[cfg(windows)]
+pub fn capture_draft_keys(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_UP};
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe {
+        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        tap_key(VK_ESCAPE);
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        tap_key(VK_ESCAPE);
+        std::thread::sleep(std::time::Duration::from_millis(160));
+        tap_key(VK_UP);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn capture_draft_keys(_hwnd: isize) {}
+
+/// Focus `hwnd` and type `text` WITHOUT ever submitting: '\n' is typed as a literal '\' then
+/// Enter (Claude Code's works-in-all-terminals quick-escape newline; Ctrl+J is eaten by VS
+/// Code's toggle-panel binding). No trailing Enter — the user reviews and submits themselves.
+#[cfg(windows)]
+pub fn type_append(hwnd: isize, text: &str) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_RETURN,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe {
+        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let send_unit = |unit: u16| {
+            let inputs = [
+                INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE, ..Default::default() } } },
+                INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0), wScan: unit,
+                    dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, ..Default::default() } } },
+            ];
+            SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
+        };
+        for c in text.chars() {
+            if c == '\n' {
+                send_unit('\\' as u16);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                tap_key(VK_RETURN);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            } else {
+                let mut buf = [0u16; 2];
+                for unit in c.encode_utf16(&mut buf) { send_unit(*unit); }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn type_append(_hwnd: isize, _text: &str) {}
+
+/// Focus `hwnd` and press Backspace `n` times — the exact inverse of a `type_append` (count
+/// from `backspace_count`). Backspace on an already-empty input is a harmless no-op.
+#[cfg(windows)]
+pub fn send_backspaces(hwnd: isize, n: usize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_BACK;
+    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
+    unsafe {
+        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        for _ in 0..n {
+            tap_key(VK_BACK);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn send_backspaces(_hwnd: isize, _n: usize) {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -611,5 +707,15 @@ mod tests {
     fn match_project_by_title_ignores_empty_project_names() {
         let projects = vec![String::new(), "real".to_string()];
         assert_eq!(match_project_by_title("real - VS Code", &projects), Some("real".to_string()));
+    }
+
+    #[test]
+    fn backspace_count_counts_chars_with_newline_cost() {
+        assert_eq!(backspace_count(""), 0);
+        assert_eq!(backspace_count("abc"), 3);
+        // '\n' costs NEWLINE_BACKSPACES (the '\'+Enter quick escape leaves one newline char).
+        assert_eq!(backspace_count("a\nb"), 2 + NEWLINE_BACKSPACES);
+        // Chars, not bytes: multi-byte chars are one backspace each.
+        assert_eq!(backspace_count("é—"), 2);
     }
 }
