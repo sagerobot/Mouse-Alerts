@@ -12,6 +12,13 @@ let current = 0;
 let infoTimer: number | undefined;
 let ended = false;
 
+// answer() → showCard() swaps the NEXT card's buttons in at the same cursor position; the
+// second click of a double-click would land on a freshly rendered option and answer a
+// question the user never read — into the terminal, via type_append. Guard option/Skip
+// clicks for a short window after every card render (same class of race palette.ts guards
+// after palette_grow). Free-text Enter needs no guard — typing into the input implies intent.
+let clickGuardUntil = 0;
+
 function measure() {
   const card = root.firstElementChild as HTMLElement | null;
   if (!card) return;
@@ -32,6 +39,7 @@ function showCard() {
   }
   const card = buildCard(points[current], current, points.length);
   root.replaceChildren(card);
+  clickGuardUntil = performance.now() + 250;
   card.querySelector<HTMLInputElement>(".eh-custom")!.focus();
   measure();
 }
@@ -67,8 +75,10 @@ listen<Payload>("ma://enhance", (e) => {
 root.addEventListener("click", (ev) => {
   const t = ev.target as HTMLElement;
   const opt = t.closest<HTMLButtonElement>(".eh-option");
+  const skip = t.closest(".eh-skip");
+  if ((opt || skip) && performance.now() < clickGuardUntil) return;
   if (opt) return answer(opt.textContent || "");
-  if (t.closest(".eh-skip")) return answer(null);
+  if (skip) return answer(null);
 });
 
 document.addEventListener("keydown", (ev) => {

@@ -1,17 +1,36 @@
 //! Prompt clarifier: capture the Claude Code draft, Q&A the vague points, append the answers.
 //! Pure parsing/formatting here is unit-tested; Win32 keystrokes live in `foreground`.
 
-/// Longest clarifications block we will type (keystroke-burst / undo sanity cap).
-pub const MAX_BLOCK_CHARS: usize = 400;
+/// Longest clarifications block we will type (keystroke-burst / undo sanity cap). Must fit
+/// the worst LEGITIMATE case so real answers are never refused: 4 questions x (40-char key
+/// + " = " + 80-char clamped answer) = 492, plus 3 x "; " separators (6), the
+/// "\n\nClarifications: " prefix (18) and the trailing "." = 517 < 600.
+pub const MAX_BLOCK_CHARS: usize = 600;
+
+/// Per-field cap in `clarifications_block`'s sanitizer. The parser already caps keys (40) and
+/// option answers (60), but free-text answers are user-typed and unbounded — clamp them so a
+/// legitimate block can never trip MAX_BLOCK_CHARS. Chars, not bytes.
+const MAX_FIELD_CHARS: usize = 80;
 
 /// The `display` text of the newest history.jsonl entry at/after `since_epoch_ms`.
 /// `jsonl_tail` is the tail of the file (one JSON object per line); unparseable lines skip.
-pub fn latest_draft_since(jsonl_tail: &str, since_epoch_ms: u64) -> Option<String> {
+/// With a `project` hint (the resolved project NAME), a line only qualifies when its
+/// `project` path's final component matches the hint case-insensitively — another session's
+/// concurrent submit must not be mistaken for our draft. A line with no parseable `project`
+/// field stays eligible (older Claude Code omits it).
+pub fn latest_draft_since(jsonl_tail: &str, since_epoch_ms: u64, project: Option<&str>) -> Option<String> {
     jsonl_tail.lines().rev().find_map(|line| {
         let v: serde_json::Value = serde_json::from_str(line).ok()?;
-        (v["timestamp"].as_u64()? >= since_epoch_ms)
-            .then(|| v["display"].as_str().map(String::from))
-            .flatten()
+        if v["timestamp"].as_u64()? < since_epoch_ms {
+            return None;
+        }
+        if let (Some(hint), Some(path)) = (project, v["project"].as_str()) {
+            let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
+            if !base.eq_ignore_ascii_case(hint) {
+                return None;
+            }
+        }
+        v["display"].as_str().map(String::from)
     })
 }
 
@@ -27,6 +46,9 @@ pub fn clarifications_block(answers: &[(String, String)]) -> String {
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
+            .chars()
+            .take(MAX_FIELD_CHARS)
+            .collect()
     };
     let parts: Vec<String> = answers
         .iter()
@@ -53,15 +75,15 @@ mod tests {
 
     #[test]
     fn picks_newest_entry_at_or_after_cutoff() {
-        assert_eq!(latest_draft_since(LINES, 1500).as_deref(), Some("the draft [Image #1]"));
-        assert_eq!(latest_draft_since(LINES, 2000).as_deref(), Some("the draft [Image #1]"));
+        assert_eq!(latest_draft_since(LINES, 1500, None).as_deref(), Some("the draft [Image #1]"));
+        assert_eq!(latest_draft_since(LINES, 2000, None).as_deref(), Some("the draft [Image #1]"));
     }
 
     #[test]
     fn none_when_nothing_new_or_input_empty() {
-        assert!(latest_draft_since(LINES, 3000).is_none());
-        assert!(latest_draft_since("", 0).is_none());
-        assert!(latest_draft_since("garbage\nmore garbage", 0).is_none());
+        assert!(latest_draft_since(LINES, 3000, None).is_none());
+        assert!(latest_draft_since("", 0, None).is_none());
+        assert!(latest_draft_since("garbage\nmore garbage", 0, None).is_none());
     }
 
     #[test]
@@ -73,7 +95,33 @@ mod tests {
                 + "\n",
             r#"{"display":"second","pastedContents":{},"timestamp":600,"project":"p","sessionId":"s"}"#
         );
-        assert_eq!(latest_draft_since(&two, 400).as_deref(), Some("second"));
+        assert_eq!(latest_draft_since(&two, 400, None).as_deref(), Some("second"));
+    }
+
+    #[test]
+    fn project_hint_matches_path_basename_case_insensitively() {
+        let win = r#"{"display":"win","timestamp":100,"project":"C:\\repos\\Mouse Alerts","sessionId":"s"}"#;
+        assert_eq!(latest_draft_since(win, 0, Some("mouse alerts")).as_deref(), Some("win"));
+        let nix = r#"{"display":"nix","timestamp":100,"project":"/home/u/mouse alerts","sessionId":"s"}"#;
+        assert_eq!(latest_draft_since(nix, 0, Some("Mouse Alerts")).as_deref(), Some("nix"));
+    }
+
+    #[test]
+    fn project_hint_skips_newer_non_matching_line() {
+        let two = concat!(
+            r#"{"display":"ours","timestamp":100,"project":"C:\\p\\alpha","sessionId":"s"}"#, "\n",
+            r#"{"display":"other","timestamp":200,"project":"C:\\p\\beta","sessionId":"s"}"#, "\n",
+        );
+        assert_eq!(latest_draft_since(two, 0, Some("alpha")).as_deref(), Some("ours"));
+    }
+
+    #[test]
+    fn project_hint_with_no_match_is_none_but_missing_field_qualifies() {
+        let other = r#"{"display":"other","timestamp":100,"project":"C:\\p\\beta","sessionId":"s"}"#;
+        assert!(latest_draft_since(other, 0, Some("alpha")).is_none());
+        // Older history lines may omit `project` entirely — they must stay eligible.
+        let bare = r#"{"display":"bare","timestamp":100}"#;
+        assert_eq!(latest_draft_since(bare, 0, Some("alpha")).as_deref(), Some("bare"));
     }
 
     #[test]
@@ -97,19 +145,75 @@ mod tests {
         let b = clarifications_block(&[("mood 😀".into(), "ok 🚀!".into())]);
         assert_eq!(b, "\n\nClarifications: mood = ok !.");
     }
+
+    #[test]
+    fn block_clamps_overlong_answers() {
+        let b = clarifications_block(&[("k".into(), "a".repeat(100))]);
+        assert_eq!(b, format!("\n\nClarifications: k = {}.", "a".repeat(80)));
+    }
+
+    #[test]
+    fn worst_case_block_at_caps_fits_under_max() {
+        // 4 questions at the parser/clamp caps (40-char keys, 80-char answers) must never
+        // trip the refusal path — recompute the worst case rather than trusting the comment.
+        let answers: Vec<(String, String)> =
+            (0..4).map(|_| ("k".repeat(40), "a".repeat(80))).collect();
+        let b = clarifications_block(&answers);
+        assert!(!b.is_empty());
+        assert!(
+            b.chars().count() <= MAX_BLOCK_CHARS,
+            "worst legitimate block is {} chars, cap is {MAX_BLOCK_CHARS}",
+            b.chars().count()
+        );
+    }
 }
 
 use crate::settings_window::AppState;
 use serde_json::json;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
 
+/// Monotonic session generation. The spawned task captures its session's id and re-verifies
+/// it before every emit and state write: a slow LLM call (up to 15 s) can outlive an
+/// Esc-cancel AND a re-run, and a stale task must neither write the old draft's points into
+/// the new session nor emit into the shared window.
+static ENHANCE_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// One-shot pass letting `enhance_ready` show the window when there is no live session:
+/// terminal info states clear the session BEFORE emitting, so without this flag their render
+/// could never surface — and without the session check, any stale render would re-show the
+/// hidden window (stuck spinner). Set only on behalf of the current generation.
+static INFO_PENDING: AtomicBool = AtomicBool::new(false);
+
 pub struct EnhanceSession {
+    /// Generation id (see ENHANCE_GEN) — the identity every async step must re-verify.
+    pub id: u64,
     pub hwnd: isize,
     pub points: Vec<suggest::VaguePoint>,
     /// Position the window at the cursor only on the FIRST enhance_ready of a session; later
     /// re-measures (per-card) only resize in place, so the window can't chase the cursor.
     pub positioned: bool,
+}
+
+/// Is the current session still generation `id`? False = cancelled or superseded — the
+/// caller must go silent (no emits, no keystrokes, no state writes).
+fn gen_alive(app: &AppHandle, id: u64) -> bool {
+    app.state::<AppState>().enhance.lock().unwrap().as_ref().is_some_and(|s| s.id == id)
+}
+
+/// Clear the session only if it is still generation `id`. False = someone else owns the
+/// slot now, so the caller must not emit its terminal state either.
+fn clear_if_current(app: &AppHandle, id: u64) -> bool {
+    let st = app.state::<AppState>();
+    let mut session = st.enhance.lock().unwrap();
+    match session.as_ref() {
+        Some(s) if s.id == id => {
+            *session = None;
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Whether the palette's "Undo enhance" row should show.
@@ -142,8 +246,11 @@ fn theme_bits(app: &AppHandle) -> (String, f64) {
 }
 
 /// Show an informational terminal state (auto-dismissed by the frontend after a beat).
+/// Callers must have cleared the session first (via `clear_if_current` or a `take`) so the
+/// INFO_PENDING pass is the ONLY way this render gets shown.
 fn finish_with_info(app: &AppHandle, label: &str) {
     let (theme, text_scale) = theme_bits(app);
+    INFO_PENDING.store(true, Ordering::Relaxed);
     emit(app, json!({ "phase": "info", "label": label, "theme": theme, "textScale": text_scale }));
 }
 
@@ -151,19 +258,33 @@ fn finish_with_info(app: &AppHandle, label: &str) {
 /// background; every failure path clears the session and degrades to an info state.
 pub fn start(app: &AppHandle, hwnd: isize) {
     let st = app.state::<AppState>();
-    {
+    let id = {
         let mut session = st.enhance.lock().unwrap();
         if session.is_some() { return; } // one at a time
-        *session = Some(EnhanceSession { hwnd, points: Vec::new(), positioned: false });
-    }
-    let (theme, text_scale) = theme_bits(app);
-    emit(app, json!({ "phase": "busy", "label": "reading your prompt…", "theme": theme, "textScale": text_scale }));
+        let id = ENHANCE_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+        *session = Some(EnhanceSession { id, hwnd, points: Vec::new(), positioned: false });
+        id
+    };
+    // Resolve the project name once, up front: it filters which history line may match the
+    // draft AND selects the exchange context later. The title read must happen before the
+    // capture steals/reshuffles focus.
+    let project = {
+        let title = foreground::window_title(hwnd);
+        st.turns.lock().unwrap().resolve_project(title.as_deref())
+    };
 
     let app2 = app.clone();
     tauri::async_runtime::spawn(async move {
         let since_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         // Esc Esc (save draft to history) + Up (restore). Blocking sleeps → blocking pool.
+        // NOTHING may be emitted before this returns: an emit makes the frontend render +
+        // call enhance_ready, whose show/set_focus would steal focus mid-sequence — Esc then
+        // lands in our own window (self-cancel) or the split sequence clears the draft.
         let _ = tauri::async_runtime::spawn_blocking(move || foreground::capture_draft_keys(hwnd)).await;
+        if !gen_alive(&app2, id) { return; } // cancelled mid-capture: stay fully silent
+
+        let (theme, text_scale) = theme_bits(&app2);
+        emit(&app2, json!({ "phase": "busy", "label": "reading your prompt…", "theme": theme, "textScale": text_scale }));
 
         // Poll ~3s for the new history entry.
         let history = dirs::home_dir().map(|h| h.join(".claude").join("history.jsonl"));
@@ -174,33 +295,36 @@ pub fn start(app: &AppHandle, hwnd: isize) {
             if let Ok(s) = std::fs::read_to_string(path) {
                 let tail: String = s.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev()
                     .collect::<Vec<_>>().join("\n");
-                if let Some(d) = latest_draft_since(&tail, since_ms) {
+                if let Some(d) = latest_draft_since(&tail, since_ms, project.as_deref()) {
                     draft = Some(d);
                     break;
                 }
             }
         }
         let Some(draft) = draft else {
-            // Likely an EMPTY input: Esc Esc there opens Claude Code's rewind menu — close it.
+            // Likely an EMPTY input: Esc Esc there opens Claude Code's rewind menu — close
+            // it. A dead generation must not send even this Esc into the user's terminal.
+            if !gen_alive(&app2, id) { return; }
             let _ = tauri::async_runtime::spawn_blocking(move || foreground::capture_esc(hwnd)).await;
             eprintln!("mouse-alerts: enhance capture timed out (no history entry)");
-            *app2.state::<AppState>().enhance.lock().unwrap() = None;
-            finish_with_info(&app2, "Couldn't grab the prompt");
+            if clear_if_current(&app2, id) {
+                finish_with_info(&app2, "Couldn't grab the prompt");
+            }
             return;
         };
 
-        // Context + endpoint from state; LLM analysis.
+        // Context + endpoint from state; the project was resolved before the capture.
         let (ep, max_q, exchanges) = {
             let st = app2.state::<AppState>();
-            let title = foreground::window_title(hwnd);
             let turns = st.turns.lock().unwrap();
-            let exchanges = turns.resolve_project(title.as_deref())
-                .and_then(|p| turns.get(&p).map(|e| e.recent_messages.clone()))
+            let exchanges = project.as_deref()
+                .and_then(|p| turns.get(p).map(|e| e.recent_messages.clone()))
                 .unwrap_or_default();
             let cfg = st.config.lock().unwrap();
             (crate::settings_window::endpoint_from(&cfg.quick_reply.ai),
              cfg.quick_reply.enhance.max_questions, exchanges)
         };
+        if !gen_alive(&app2, id) { return; }
         let (theme, text_scale) = theme_bits(&app2);
         emit(&app2, json!({ "phase": "busy", "label": "looking for gaps…", "theme": theme, "textScale": text_scale }));
         let points = match suggest::find_vague_points(&ep, &draft, &exchanges, max_q).await {
@@ -211,18 +335,21 @@ pub fn start(app: &AppHandle, hwnd: isize) {
             }
         };
         if points.is_empty() {
-            *app2.state::<AppState>().enhance.lock().unwrap() = None;
-            finish_with_info(&app2, "Nothing vague found ✓");
+            if clear_if_current(&app2, id) {
+                finish_with_info(&app2, "Nothing vague found ✓");
+            }
             return;
         }
         {
             let st = app2.state::<AppState>();
             let mut session = st.enhance.lock().unwrap();
             match session.as_mut() {
-                Some(s) => s.points = points.clone(),
-                None => return, // cancelled meanwhile
+                Some(s) if s.id == id => s.points = points.clone(),
+                _ => return, // cancelled or superseded meanwhile
             }
         }
+        // The session was ours at the points write just above; if a cancel lands between it
+        // and this emit, enhance_ready refuses to re-show the hidden window.
         let (theme, text_scale) = theme_bits(&app2);
         emit(&app2, json!({ "phase": "cards", "points": points, "theme": theme, "textScale": text_scale }));
     });
@@ -240,7 +367,9 @@ pub fn enhance_start(app: AppHandle) {
 }
 
 /// Frontend measured a state render: size to content; position at the cursor only once per
-/// session (see EnhanceSession.positioned), then show + focus.
+/// session (see EnhanceSession.positioned), then show + focus. Only a LIVE session or a
+/// just-emitted terminal info state (INFO_PENDING) may surface the window — a stale render
+/// (cancelled task's late emit) must not resize, show, or focus anything.
 #[tauri::command]
 pub fn enhance_ready(app: AppHandle, width: f64, height: f64) {
     let first = {
@@ -249,7 +378,12 @@ pub fn enhance_ready(app: AppHandle, width: f64, height: f64) {
         match session.as_mut() {
             Some(s) if !s.positioned => { s.positioned = true; true }
             Some(_) => false,
-            None => true, // info-only states (no session) still need placing
+            // No session: only a pending info state gets shown (one-shot), and it places
+            // itself at the cursor like a session's first render.
+            None => {
+                if !INFO_PENDING.swap(false, Ordering::Relaxed) { return; }
+                true
+            }
         }
     };
     if let Some(win) = app.get_webview_window("enhance") {
@@ -276,7 +410,11 @@ pub fn enhance_finish(app: AppHandle, answers: Vec<Option<String>>) {
     let block = clarifications_block(&pairs);
     if block.is_empty() || block.chars().count() > MAX_BLOCK_CHARS {
         if !block.is_empty() {
+            // Only reachable pathologically (field clamps keep every legitimate block under
+            // the cap) — but say WHY nothing appeared instead of vanishing. Session was
+            // take()n above, so the info render rides the INFO_PENDING pass.
             eprintln!("mouse-alerts: enhance block over {MAX_BLOCK_CHARS} chars, refusing to type");
+            finish_with_info(&app, "Couldn't add clarifications");
         }
         return;
     }
