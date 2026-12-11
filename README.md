@@ -4,6 +4,8 @@
 
 When you vibe-code with an agent on a second monitor and watch something on your main screen, it's easy to miss that it is waiting for you to approve a tool. Mouse Alerts replaces the agent's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
 
+![A normal approval and a dangerous one, over a video](docs/images/approvals.webp)
+
 > Windows 11 only. Built with Tauri v2 (Rust + WebView2 + TypeScript).
 
 ---
@@ -93,6 +95,8 @@ Once installed, just use Claude Code normally. When it needs approval:
 - **Question nudge** — when Claude asks you a multiple-choice question, a small *"Claude has a question for you"* box appears; click **OK** and answer in the terminal.
 
 The box appears wherever your mouse is, clamped to stay fully on one monitor.
+
+![The question nudge, and the "waiting for you" box with its pause-media button](docs/images/question-and-waiting.webp)
 
 ---
 
