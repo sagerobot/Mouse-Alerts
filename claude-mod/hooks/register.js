@@ -33,14 +33,16 @@ async function carryReply($) {
   }
 }
 
-/** Whatever this session has in the box is dealt with. */
-async function closeBox($) {
+async function tell($, what, ...more) {
   try {
-    await $.process.run([HOOK, "--prompted", await $.session.id()], { timeoutMs: 2000 });
+    await $.process.run([HOOK, what, await $.session.id(), ...more], { timeoutMs: 2000 });
   } catch {
-    // Mouse Alerts isn't running: nothing to close
+    // Mouse Alerts isn't running
   }
 }
+
+/** Whatever this session has in the box is dealt with. */
+const closeBox = $ => tell($, "--prompted");
 
 export function register(on) {
   // Tells the Stop hook, which inherits it, that this session can take a reply (2: with pictures).
@@ -55,6 +57,12 @@ export function register(on) {
     await closeBox($);
     return next(e);
   }).catch(($, e, next) => next(e)); // whatever goes wrong here, your prompt still goes through
+
+  // Claude Code's own guess at your next message, so the box can offer it too.
+  on("prompt.suggest", async ($, e, next) => {
+    if (e.origin.kind === "suggestion") void tell($, "--guessed", e.text);
+    return next(e);
+  });
 
   // You attached these yourself, so don't make Claude ask you whether it may look.
   on("tool.check", { tool: "Read" }, async ($, e, next) => {

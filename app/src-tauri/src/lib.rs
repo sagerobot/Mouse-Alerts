@@ -329,6 +329,7 @@ pub fn run() {
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
+            ai_answers: std::sync::atomic::AtomicBool::new(false),
             sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
             engage_hwnd: std::sync::Mutex::new(None),
             auto_paused: std::sync::atomic::AtomicBool::new(false),

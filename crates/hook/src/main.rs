@@ -348,6 +348,9 @@ fn stop_notification(v: &Value, provider: Provider) -> Request {
 fn main() {
     let mut args = std::env::args().skip(1);
     match (args.next().as_deref(), args.next()) {
+        (Some("--guessed"), Some(session_id)) => {
+            return notify_daemon(&ModMessage::Guessed { session_id, text: args.next().unwrap_or_default() });
+        }
         (Some("--await-reply"), Some(session)) => return await_reply(session),
         (Some("--prompted"), Some(session_id)) => {
             return notify_daemon(&ModMessage::Prompted { session_id });

@@ -94,6 +94,8 @@ body { padding: 40px; box-sizing: border-box; }
   font-size: calc(24px * var(--ma-text-scale)); line-height: 1.15; font-weight: 700;
   margin: 11px 14px 8px;
 }
+/* The gist of a message, rather than a fixed few words. */
+.ma-headline { font-size: calc(19px * var(--ma-text-scale)); line-height: 1.3; }
 
 /* AI summary slot (Notification): fixed two-line reservation so the OK button — anchored
    under the cursor — never moves when the summary pops in (or fails to). */
@@ -239,6 +241,9 @@ body { padding: 40px; box-sizing: border-box; }
   padding: 6px 10px; font: inherit; font-size: calc(13px * var(--ma-text-scale)); cursor: pointer;
   max-width: 100%; text-align: left; overflow-wrap: anywhere;
 }
+.ma-replies:empty { display: none; }
+.ma-guess { border-style: dashed; border-color: color-mix(in srgb, var(--cat) 75%, transparent); }
+.ma-guess::before { content: "✦ "; color: var(--cat); }
 .ma-quick:hover { background: color-mix(in srgb, var(--cat) 22%, transparent); }
 .ma-reply-note { font-size: calc(12px * var(--ma-text-scale)); opacity: .7; margin: 6px 14px 0; }
 .ma-reply-note.ma-reply-failed { color: var(--ma-danger); opacity: 1; font-weight: 700; }

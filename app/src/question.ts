@@ -17,6 +17,7 @@ export type QuestionHandlers = {
 };
 
 export const SEND_HINT = "Enter sends, Shift+Enter for a new line";
+export const GUESS_HINT = "Tab puts the suggestion in the field, Enter sends";
 
 /** Run `deliver`, telling the user in `note` how it goes. False when it didn't arrive. */
 export async function sendWith(note: HTMLElement, deliver: () => Promise<void>): Promise<boolean> {

@@ -163,6 +163,13 @@ an image to a prompt, so Claude is told the path, and a `tool.check` hook allows
 those files. OMP gets them as image content. For a session whose add-on is older (`can_attach` unset)
 the paths go in the text instead. The box window has `dragDropEnabled: false`, or Tauri swallows drops before the page.
 
+**Headline and answers:** `gist.ts` reads both from the message (no AI): the first sentence, and the
+choices, quoted replies or question at its end. The user's own quick-reply phrases win over ours.
+The agent's guess at the next message arrives a moment later as `ModMessage::Guessed`: Claude Code's
+`prompt.suggest` hook, and for OMP a read of `composer_prediction_offers` in its `history.db`
+(undocumented; it fails quietly). It goes above the other answers so they don't move.
+`ai_answers` keeps the AI-summary dots away while the local AI isn't running.
+
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
 `innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
 on this PC's drives only. Web ones are links, since fetching one would let agent text phone home.

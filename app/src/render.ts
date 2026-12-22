@@ -1,6 +1,7 @@
 import { showMarkdown, type MessageHandlers } from "./markdown";
+import { answersFor, gist } from "./gist";
 import type { Picture } from "./picture";
-import { questionForm, sendWith, SEND_HINT, type Question } from "./question";
+import { questionForm, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
 
 export type Payload = {
   /** Which alert this is; every click reports it back. 0 = the "Test box" preview. */
@@ -35,7 +36,11 @@ export type Payload = {
   canReply?: boolean;
   /** The end of what the agent said; only sent along with `canReply`. */
   message?: string | null;
-  quickReplies?: string[];
+  quickReplies?: string[] | null;
+  /** None of the user's phrases is in the message, so `quickReplies` are the general ones. */
+  quickDefault?: boolean;
+  /** What the agent expects the user to say, if it has said so yet. */
+  guess?: string | null;
 };
 
 export type ReplyHandlers = MessageHandlers & {
@@ -63,7 +68,7 @@ export function hostname(u: string): string {
 }
 
 export function glanceLine(p: Payload): string {
-  if (p.kind === "notification") return "Waiting for you";
+  if (p.kind === "notification") return (p.message && gist(p.message).headline) || "Waiting for you";
   if (p.kind === "question") {
     const all = p.questions ?? [];
     if (all.length > 1) return `${all.length} questions for you`;
@@ -160,6 +165,7 @@ export function renderBox(
   const glance = document.createElement("div");
   glance.className = "ma-glance";
   glance.textContent = glanceLine(p);
+  glance.classList.toggle("ma-headline", p.kind === "notification" && !!p.message);
   box.appendChild(glance);
 
   // There is something to read, not just a command to approve.
@@ -209,7 +215,7 @@ export function renderBox(
     const answer = p.kind === "question" && p.questions?.length
       ? questionForm(box, p.questions, p.answerable && onAnswer
         ? { send: onAnswer, started: () => reply?.draft?.({ text: "", pictures: [] }, true) } : undefined)
-      : p.canReply && reply ? replyForm(box, p.quickReplies ?? [], reply) : null;
+      : p.canReply && reply ? replyForm(box, p, reply) : null;
     const ok = button("ask", p.kind !== "question" ? "OK" : answer ? "In terminal" : "Answer in terminal");
     ok.addEventListener("click", async () => {
       // Engage (pause / exit-fullscreen) is best-effort: if it rejects, swallow it so the
@@ -253,8 +259,19 @@ export function renderBox(
   return box;
 }
 
+/** The one-click answers of a box that is up, which can still change. */
+type LiveReplies = { answers: (list: string[]) => void; guess: (text: string, isLate: boolean) => void };
+const liveReplies = new WeakMap<HTMLElement, LiveReplies>();
+/** Long enough to stop a click that was on its way to whatever was there before. */
+const LATE_GUARD_MS = 600;
+
+/** The agent's guess at the user's next message has come in. */
+export function offerGuess(box: HTMLElement, text: string): void {
+  liveReplies.get(box)?.guess(text, true);
+}
+
 /** Add the reply field and one-click replies to `box`; returns the Send button. */
-function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTMLButtonElement {
+function replyForm(box: HTMLElement, p: Payload, reply: ReplyHandlers): HTMLButtonElement {
   const field = document.createElement("textarea");
   field.className = "ma-reply";
   field.rows = 2;
@@ -395,15 +412,45 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
     void submit(field.value);
   });
   send.addEventListener("click", () => submit(field.value));
-  for (const text of quick) {
+  const chipFor = (text: string) => {
     const chip = document.createElement("button");
     chip.className = "ma-quick";
     chip.textContent = text;
     chip.title = `Send: ${text}`;
     chip.addEventListener("click", () => submit(text));
-    chips.appendChild(chip);
-  }
-  box.append(compose, thumbs, ...(quick.length ? [chips] : []), note);
+    return chip;
+  };
+  // The agent's guess at what you will say. It can arrive while you are about to click, so it goes
+  // above the other answers, which then stay where they are, and ignores clicks at first.
+  const guessed = document.createElement("div");
+  guessed.className = "ma-replies";
+  let guess = "";
+  const live: LiveReplies = {
+    answers: (list) => chips.replaceChildren(...list.map(chipFor)),
+    guess: (text, isLate) => {
+      guess = text;
+      const chip = chipFor(text);
+      chip.classList.add("ma-guess");
+      if (isLate) {
+        chip.disabled = true;
+        window.setTimeout(() => { chip.disabled = false; }, LATE_GUARD_MS);
+      }
+      guessed.replaceChildren(...(text ? [chip] : []));
+      if (!note.classList.contains("ma-reply-failed")) note.textContent = text ? GUESS_HINT : SEND_HINT;
+      reply.resized?.();
+    },
+  };
+  liveReplies.set(box, live);
+  field.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || e.shiftKey || !guess || field.value) return;
+    e.preventDefault();
+    field.value = guess;
+    update();
+    drafted();
+  });
+  box.append(compose, thumbs, guessed, chips, note);
+  if (p.quickReplies) live.answers(answersFor(p.message ?? "", p.quickReplies, !!p.quickDefault));
+  if (p.guess) live.guess(p.guess, false);
   thumbs.hidden = true;
   if (pictures.length) showPictures();
   update();
@@ -437,7 +484,9 @@ export function fadeSummary(box: HTMLElement): void {
   slot.classList.add("ma-summary-faded");
 }
 
-export type RetargetEvent = { source: string; turn: number; message?: string | null };
+export type RetargetEvent = {
+  source: string; turn: number; message?: string | null; quickReplies?: string[] | null; quickDefault?: boolean;
+};
 
 /** The visible notification's session finished another turn: show what it says now, and wait for
  *  that turn's summary. Returns false when the box isn't about that session. */
@@ -448,6 +497,11 @@ export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent, handler
   if (said && e.message) {
     said.style.minHeight = `${said.offsetHeight}px`; // a shorter message must not move the buttons
     showMarkdown(said, e.message, handlers);
+    p.message = e.message;
+    box.querySelector(".ma-glance")!.textContent = glanceLine(p);
+    const live = liveReplies.get(box);
+    live?.guess("", true);
+    live?.answers(e.quickReplies ? answersFor(e.message, e.quickReplies, !!e.quickDefault) : []);
   }
   const slot = box.querySelector<HTMLElement>(".ma-summary");
   if (slot) {

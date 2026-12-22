@@ -35,6 +35,8 @@ fn hidden_recently() -> bool {
 pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
+    /// The local AI answered last time it was asked for suggestions.
+    pub ai_answers: AtomicBool,
     pub sessions: Mutex<std::collections::HashMap<String, Instant>>,
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.

@@ -1,5 +1,10 @@
 import { lexer, type Token, type Tokens } from "marked";
 
+/** An agent's message as Markdown tokens. */
+export function parse(source: string): Token[] {
+  return lexer(plainBlocks(source), { gfm: true, breaks: true });
+}
+
 export type MessageHandlers = {
   /** Open a web page. */
   openLink?: (url: string) => void;
@@ -18,7 +23,7 @@ export type MessageHandlers = {
 export function showMarkdown(target: HTMLElement, source: string, handlers: MessageHandlers = {}): void {
   loading.delete(target);
   pending = [];
-  const tokens = lexer(plainBlocks(source), { gfm: true, breaks: true });
+  const tokens = parse(source);
   target.replaceChildren(...tokens.flatMap((t) => block(t, handlers)));
   if (pending.length) loading.set(target, Promise.all(pending));
 }

@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, dragByBand, retarget, summaryEventMatches, type Draft, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
+import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, dragByBand, offerGuess, retarget, summaryEventMatches, type Draft, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -48,6 +48,10 @@ listen<RetargetEvent>("ma://retarget", (e) => {
   growToFit(box);
   clearTimeout(summaryTimer);
   summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
+});
+
+listen<{ id: number; text: string }>("ma://guess", (e) => {
+  if (current?.payload.id === e.payload.id) offerGuess(current.box, e.payload.text);
 });
 
 /** The window size `box` needs. Unlike a bounding rect, offset sizes ignore the entrance scaling. */

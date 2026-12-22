@@ -4,6 +4,7 @@
 import { connect } from "node:net";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const PIPE = "\\\\.\\pipe\\mouse-alerts";
 /** Two agents can knock in the instant before the app has its next pipe instance up. */
@@ -270,6 +271,51 @@ export function answerText(questions, answers) {
 	return answers.map((answer, i) => `${questions[i].question.split("\n")[0]}: ${answer}`).join("\n");
 }
 
+/** Where OMP keeps its guesses at your next message, next to the folder this is installed in. */
+const HISTORY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "history.db");
+/** Not written into the import: our tests don't run in Bun. */
+const SQLITE = "bun:sqlite";
+const GUESS_EVERY_MS = 300;
+/** OMP gives up on a guess after 15 s, unless told otherwise. */
+const GUESS_FOR_MS = 16_000;
+
+/**
+ * Pass on OMP's next guess in this session. It has already made it, for the ghost text in its own
+ * composer, so this costs nothing. OMP has no event for it: this reads its database, and quietly
+ * does without if that ever changes. Returns how to stop looking.
+ */
+function watchForGuess(session_id, found) {
+	let db, timer;
+	let stopped = false;
+	const stop = () => {
+		stopped = true;
+		clearInterval(timer);
+		timer = undefined;
+		db?.close();
+		db = undefined;
+	};
+	const start = async () => {
+		const { Database } = await import(/* @vite-ignore */ SQLITE);
+		if (stopped) return;
+		db = new Database(HISTORY, { readonly: true });
+		const { last } = db.query("SELECT max(id) AS last FROM composer_prediction_offers").get();
+		const next = db.query("SELECT text FROM composer_prediction_offers WHERE session_id = ? AND id > ? ORDER BY id LIMIT 1");
+		const until = Date.now() + GUESS_FOR_MS;
+		timer = setInterval(() => {
+			try {
+				const guess = next.get(session_id, last ?? 0);
+				if (guess) found(guess.text);
+				if (guess || Date.now() > until) stop();
+			} catch {
+				stop();
+			}
+		}, GUESS_EVERY_MS);
+		timer.unref?.();
+	};
+	start().catch(stop);
+	return stop;
+}
+
 const PICTURE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
 /** A message with the pictures at `paths` in it. */
@@ -290,6 +336,7 @@ export default function mouseAlerts(pi) {
 
 	/** The session that has an alert open, and how to stop waiting for its answer. */
 	let waiting;
+	let stopGuessing = () => {};
 	/** Open questions and approvals, by tool call or approval id. */
 	const open = new Map();
 
@@ -347,7 +394,9 @@ export default function mouseAlerts(pi) {
 	};
 
 	pi.on("agent_start", (_event, ctx) => {
-		if (ctx.agent.kind === "main") withdraw();
+		if (ctx.agent.kind !== "main") return;
+		stopGuessing();
+		withdraw();
 	});
 
 	// Without `willContinue`, the run is over: no retry, background job or sub-agent will wake it.
@@ -366,6 +415,8 @@ export default function mouseAlerts(pi) {
 			can_attach: true,
 		});
 		awaitReply(ctx);
+		const session_id = ctx.sessionManager.getSessionId();
+		stopGuessing = watchForGuess(session_id, text => send({ mod: "guessed", session_id, text }));
 	});
 
 	pi.on("tool_call", (event, ctx) => {

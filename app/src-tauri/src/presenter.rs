@@ -325,7 +325,9 @@ pub fn spawn_suggestion_generation(
     let app2 = app.clone();
     let project2 = project.clone();
     let task = tauri::async_runtime::handle().inner().spawn(async move {
-        match suggest::generate(&ep, &exchanges, &rule_replies).await {
+        let result = suggest::generate(&ep, &exchanges, &rule_replies).await;
+        app2.state::<crate::settings_window::AppState>().ai_answers.store(result.is_ok(), Ordering::Relaxed);
+        match result {
             Ok(gen) => {
                 let summary = gen.summary.clone();
                 // ai_ready stores the result (false = superseded by a newer turn) — only a
@@ -379,6 +381,24 @@ impl Presenter for TauriPresenter {
         Box::pin(async move { replies.wait(&session).await })
     }
 
+    fn guessed(&self, session: &str, text: String) {
+        let st = self.app.state::<crate::settings_window::AppState>();
+        if !st.config.lock().unwrap().quick_reply.enabled {
+            return;
+        }
+        let pending = self.app.state::<Pending>();
+        let text = text.trim();
+        if text.is_empty() || !pending.replies.guess(session, text.to_string()) {
+            return;
+        }
+        let showing = pending.active.lock().unwrap().as_ref()
+            .filter(|a| a.waiting.as_ref().is_some_and(|w| w.session == session))
+            .map(|a| a.id);
+        if let Some(id) = showing {
+            emit_to_box(&self.app, "ma://guess", json!({ "id": id, "text": text }));
+        }
+    }
+
     fn prompted(&self, session: &str) {
         let pending = self.app.state::<Pending>();
         pending.queue.resumed(session);
@@ -426,8 +446,11 @@ impl Presenter for TauriPresenter {
                     let turn = app.state::<crate::settings_window::AppState>()
                         .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
                     if let Some(turn) = turn.filter(|_| req.kind == RequestKind::Notification) {
+                        replies.forget_guess(source);
+                        let (quick, is_default) = quick_replies(&app, &req);
                         emit_to_box(&app, "ma://retarget", json!({
                             "source": source, "turn": turn, "message": reply_message(&req),
+                            "quickReplies": quick, "quickDefault": is_default,
                         }));
                     }
                     return Decision::Ask.into();
@@ -452,6 +475,19 @@ impl Presenter for TauriPresenter {
 /// own box and a reply can't go to the wrong one. The project when the session is unknown.
 fn alert_source(req: &Request) -> &str {
     if req.session_id.is_empty() { &req.project } else { &req.session_id }
+}
+
+/// The user's quick replies for what the agent said, and whether they are the general ones rather than
+/// for a phrase in it. `None` when there is nothing to reply to, or they turned quick replies off.
+fn quick_replies(app: &AppHandle, req: &Request) -> (Option<Vec<String>>, bool) {
+    let st = app.state::<crate::settings_window::AppState>();
+    let cfg = st.config.lock().unwrap();
+    if !req.can_reply || req.kind != RequestKind::Notification || !cfg.quick_reply.enabled {
+        return (None, false);
+    }
+    let replies = classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply);
+    let is_default = replies == cfg.quick_reply.default;
+    (Some(replies), is_default)
 }
 
 /// What to show above the reply field: the end of what the agent said, which is where it asks.
@@ -564,8 +600,11 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
             .map(|e| (e.turn, e.ai_summary.clone(), !e.recent_messages.is_empty()))
             .unwrap_or((0, None, false))
     };
+    // An AI that isn't running would leave dots on the box that never turn into anything.
+    let ai_answers = app.state::<crate::settings_window::AppState>().ai_answers.load(Ordering::Relaxed);
     let summary_expected = server::summary_expected(
-        req.kind, cfg.quick_reply.ai.enabled, cfg.game_mode, has_context);
+        req.kind, cfg.quick_reply.ai.enabled && ai_answers, cfg.game_mode, has_context);
+    let (quick, quick_default) = quick_replies(app, req);
 
     let payload = json!({
         "id":           id,
@@ -594,11 +633,9 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "alert":          alert,
         "canReply":       req.can_reply,
         "message":        reply_message(req),
-        "quickReplies":   if req.can_reply && matches!(req.kind, RequestKind::Notification) && cfg.quick_reply.enabled {
-            classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply)
-        } else {
-            Vec::new()
-        },
+        "quickReplies":   quick,
+        "quickDefault":   quick_default,
+        "guess":          quick.is_some().then(|| app.state::<Pending>().replies.guessed(&req.session_id)).flatten(),
     });
 
     // The page resizes the hidden window to fit, then invokes box_ready, which positions and

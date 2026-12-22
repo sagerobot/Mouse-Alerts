@@ -66,6 +66,8 @@ pub enum ModMessage {
     /// The session was given a prompt or an answer, so an alert saying it is waiting, or its
     /// question, is out of date.
     Prompted { session_id: String },
+    /// What the agent expects the user to say next.
+    Guessed { session_id: String, text: String },
 }
 
 /// The answer to [`ModMessage::AwaitReply`].

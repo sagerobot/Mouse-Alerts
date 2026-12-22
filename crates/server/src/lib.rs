@@ -19,6 +19,8 @@ pub trait Presenter: Send + Sync + 'static {
     }
     /// `session` was given a prompt or an answer, so it is no longer waiting for the user.
     fn prompted(&self, _session: &str) {}
+    /// The agent expects the user to answer `session`'s alert with `text`.
+    fn guessed(&self, _session: &str, _text: String) {}
 }
 
 /// Whether to stay out of a sub-agent's business: its request is left to the terminal.
@@ -121,6 +123,10 @@ where
                 Ok(Incoming::Alert(req)) => req,
                 Ok(Incoming::Mod(ModMessage::Prompted { session_id })) => {
                     presenter.prompted(&session_id);
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Guessed { session_id, text })) => {
+                    presenter.guessed(&session_id, text);
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::AwaitReply { session_id })) => {
