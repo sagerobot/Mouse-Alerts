@@ -111,6 +111,13 @@ describe("replying", () => {
     }
   });
 
+  it("is wide only when there is something to read", () => {
+    const wide = (p: Payload) => renderBox(p, () => {}).classList.contains("ma-wide");
+    expect(wide(waiting)).toBe(true);
+    expect(wide({ ...base, kind: "question", summary: "Which database?" })).toBe(true);
+    expect(wide(base)).toBe(false);
+  });
+
   it("offers no reply field when the session can't take one", () => {
     const el = renderBox({ ...waiting, canReply: false, message: null }, () => {}, undefined, undefined, undefined, { send: async () => {} });
     expect(el.querySelector("textarea")).toBeNull();

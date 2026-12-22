@@ -42,9 +42,21 @@ listen<RetargetEvent>("ma://retarget", (e) => {
   if (!current || !retarget(current.box, current.payload, e.payload)) return;
   const { box } = current;
   showEndOfMessage(box);
+  growToFit(box);
   clearTimeout(summaryTimer);
   summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
 });
+
+/** The window size `box` needs. Unlike a bounding rect, offset sizes ignore the entrance scaling. */
+function measure(box: HTMLElement) {
+  return windowSizeForBox({ width: box.offsetWidth, height: box.offsetHeight });
+}
+
+/** Content outgrew the window: make it taller, upward, so the buttons stay under the cursor. */
+function growToFit(box: HTMLElement) {
+  const { height } = measure(box);
+  if (height > window.innerHeight + 1) invoke("box_grow", { height });
+}
 
 /** A long message opens at its end: that is where the agent asks for something. */
 function showEndOfMessage(box: HTMLElement) {
@@ -79,22 +91,22 @@ listen<Payload>("ma://show", async (e) => {
   }
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
+  document.documentElement.style.setProperty("--ma-screen", `${screen.availHeight}px`);
   root.replaceChildren(box);
+  // The pulsing glow repaints the box every frame, which makes scrolling stutter. Once you are
+  // reading, it has done its job.
+  box.addEventListener("wheel", () => box.classList.add("ma-calm"), { once: true, passive: true });
   showEndOfMessage(box);
   // Size the window to the content, then show it. We measure synchronously:
-  // getBoundingClientRect forces a layout reflow, which works even when the window has
+  // reading offsetHeight forces a layout reflow, which works even when the window has
   // never been painted. (requestAnimationFrame does NOT fire on a cold/hidden WebView2
-  // window, so depending on it left the very first box hidden forever — the window is
-  // created at width 372 (box content 340 after the 16px stage padding) with system fonts,
-  // so the reflow height is already accurate.)
-  //
-  // Suppress the entrance animation during measurement so the scale(.85) start frame doesn't
-  // skew the geometry; restore it immediately after so the pop still plays.
-  box.style.animation = "none";
-  const { width, height } = windowSizeForBox(box.getBoundingClientRect().height);
+  // window, so depending on it left the very first box hidden forever. The box has a fixed
+  // width in theme.css, so its height doesn't depend on the window's current size.)
+  const { width, height } = measure(box);
   // Anchor point handed to the backend: the center of the primary button (Approve, or the
   // OK/ask button on question/notification boxes), in CSS px from the window's top-left, so
   // the backend can drop it right under the cursor. Fall back to the box center.
+  box.style.animation = "none"; // or the entrance scaling would skew the button's position
   const primary = primaryButton(box);
   let anchorX = width / 2;
   let anchorY = height / 2;
@@ -121,18 +133,9 @@ listen<Payload>("ma://show", async (e) => {
 
   // The synchronous measure above can under-report height on a COLD WebView2 layout, which
   // intermittently clips tall boxes (e.g. the wrapped "Claude is waiting for you" notification).
-  // Now that the window is shown (warm), re-measure next frame with the entrance animation
-  // suppressed; if the content is actually taller, grow the window to fit. Only ever grows, so a
-  // correctly-measured box never moves.
-  requestAnimationFrame(() => {
-    const prev = box.style.animation;
-    box.style.animation = "none";
-    const again = windowSizeForBox(box.getBoundingClientRect().height);
-    box.style.animation = prev;
-    if (again.height > height + 1) {
-      getCurrentWindow().setSize(new LogicalSize(again.width, again.height));
-    }
-  });
+  // Now that the window is shown (warm), re-measure next frame; if the content is actually
+  // taller, grow the window to fit. Only ever grows, so a correctly-measured box never moves.
+  requestAnimationFrame(() => growToFit(box));
 }).then(() => {
   // Our listener is now registered, so the backend can hide the off-screen warm-up window.
   // The box window is shown off-screen at launch to initialize WebView2 — a window that

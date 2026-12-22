@@ -703,6 +703,19 @@ pub fn box_ready(app: AppHandle, id: u64, anchor_x: f64, anchor_y: f64) {
     }
 }
 
+/// The box's content outgrew the window: make it `height` CSS px tall. The bottom edge stays put,
+/// and with it the button under the cursor, unless that would push the top off the monitor.
+#[tauri::command]
+pub fn box_grow(app: AppHandle, height: f64) {
+    let Some(win) = app.get_webview_window("box") else { return };
+    let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { return };
+    let height = (height * win.scale_factor().unwrap_or(1.0)).ceil() as u32;
+    let top = win.current_monitor().ok().flatten().map_or(i32::MIN, |m| m.position().y);
+    let y = (pos.y + size.height as i32 - height as i32).max(top);
+    let _ = win.set_size(tauri::PhysicalSize::new(size.width, height));
+    let _ = win.set_position(tauri::PhysicalPosition::new(pos.x, y));
+}
+
 /// Called by the frontend when the user clicks OK on a qualifying (waiting/question) alert —
 /// the affirmative "I'm dealing with it now" action. Pauses media and/or exits fullscreen per
 /// the live settings. A no-op when `game_mode` is on. Ignoring the box (× / auto-dismiss) does

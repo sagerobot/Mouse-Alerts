@@ -16,7 +16,7 @@
 html, body { margin: 0; background: transparent; overflow: hidden; font-family: var(--ma-font); }
 /* Stage margin: transparent room around the box so the pulse glow (up to ~32px) and drop
    shadow fade out instead of being clipped by the window edge (which showed as a thin line).
-   Keep 40px in sync with STAGE in layout.ts and the box width in tauri.conf.json (340 + 2*40). */
+   Keep 40px in sync with STAGE in layout.ts. */
 body { padding: 40px; box-sizing: border-box; }
 
 /* ---- category palette (themeable: future themes re-declare these blocks) ---- */
@@ -34,12 +34,15 @@ body { padding: 40px; box-sizing: border-box; }
 
 .ma-box {
   --ambient: var(--cat);   /* peacock when set (inline), else the category color */
+  box-sizing: border-box; width: 340px;
   position: relative; background: var(--ma-bg); color: var(--ma-fg);
   border: var(--ma-border-w) solid var(--ambient); border-radius: var(--ma-radius);
   box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
   transform-origin: center;
   animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s ease-in-out infinite;
 }
+.ma-box.ma-wide { width: 560px; }
+.ma-box.ma-calm:not(.ma-danger) { animation: none; }
 /* Theme-faithful: collapse the per-type category color to the theme's single accent.
    Peacock (inline --ambient) is unaffected — project identity stays on. */
 [data-faithful="1"] .ma-box { --cat: var(--accent); }
@@ -125,9 +128,12 @@ body { padding: 40px; box-sizing: border-box; }
   margin: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 200px; overflow-y: auto;
 }
+.ma-detail, .ma-options, .ma-message {
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 35%, transparent) transparent;
+}
 
 /* ---- question option cards ---- */
-.ma-options { display: flex; flex-direction: column; gap: 6px; margin: 0 14px; max-height: 340px; overflow-y: auto; }
+.ma-options { display: flex; flex-direction: column; gap: 6px; margin: 0 14px; max-height: min(340px, var(--ma-screen, 900px) * .3); overflow-y: auto; }
 .ma-option { flex: none; }
 .ma-message + .ma-options, .ma-options + .ma-reply, .ma-detail + .ma-reply { margin-top: 9px; }
 .ma-option {
@@ -146,10 +152,12 @@ body { padding: 40px; box-sizing: border-box; }
 }
 
 .ma-message {
-  font-size: calc(13px * var(--ma-text-scale)); line-height: 1.4;
-  margin: 0 14px 9px; max-height: 150px; overflow-y: auto;
+  font-size: calc(14px * var(--ma-text-scale)); line-height: 1.5;
+  /* --ma-screen is the screen's height: a small one must still fit the buttons. */
+  box-sizing: border-box; margin: 0 14px 9px; max-height: min(440px, var(--ma-screen, 900px) * .38); overflow-y: auto;
   white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; opacity: .9;
 }
+.ma-message:has(+ .ma-options) { max-height: calc(var(--ma-screen, 900px) * .2); }
 
 /* ---- reply (a notification whose session can take one) ---- */
 .ma-reply {
@@ -349,11 +357,7 @@ body { padding: 40px; box-sizing: border-box; }
   background: var(--cat); color: #11111b;
 }
 [data-theme="panel"] .ma-bigicon svg { width: 30px; height: 30px; }
-[data-theme="panel"] .ma-band,
-[data-theme="panel"] .ma-reasons,
-[data-theme="panel"] .ma-glance,
-[data-theme="panel"] .ma-detail,
-[data-theme="panel"] .ma-actions { grid-column: 2; }
+[data-theme="panel"] .ma-box > :not(.ma-bigicon) { grid-column: 2; }
 [data-theme="panel"] .ma-band { background: transparent; border-radius: 0; border-bottom: 1px solid color-mix(in srgb, var(--ambient) 30%, transparent); }
 
 /* ===================== THEME: VS Code (Claude Code in terminal) ===================== */

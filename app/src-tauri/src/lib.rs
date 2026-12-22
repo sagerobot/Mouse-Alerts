@@ -366,6 +366,7 @@ pub fn run() {
             presenter::submit_reply,
             presenter::set_drafting,
             presenter::box_ready,
+            presenter::box_grow,
             presenter::warm_done,
             presenter::engage_alert,
             presenter::answer_question,

@@ -147,6 +147,9 @@ export function renderBox(
   glance.textContent = glanceLine(p);
   box.appendChild(glance);
 
+  // There is something to read, not just a command to approve.
+  box.classList.toggle("ma-wide", p.kind === "question" || !!p.message);
+
   // AI summary slot (Notification only). Reserved at creation with a fixed two-line height —
   // the window anchors the OK button under the cursor at show time, so content arriving later
   // must never move it. The shimmer swaps to text via applySummary (ma://alert-summary) or
@@ -364,7 +367,10 @@ export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent): boolea
   if (p.kind !== "notification" || p.source !== e.source) return false;
   p.turn = e.turn;
   const said = box.querySelector<HTMLElement>(".ma-message");
-  if (said && e.message) said.textContent = e.message;
+  if (said && e.message) {
+    said.style.minHeight = `${said.offsetHeight}px`; // a shorter message must not move the buttons
+    said.textContent = e.message;
+  }
   const slot = box.querySelector<HTMLElement>(".ma-summary");
   if (slot) {
     slot.className = "ma-summary ma-summary-pending";
