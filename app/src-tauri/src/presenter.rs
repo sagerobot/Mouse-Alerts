@@ -529,12 +529,20 @@ fn alert_source(req: &Request) -> &str {
 /// The user's quick replies for what the agent said, and whether they are the general ones rather than
 /// for a phrase in it. `None` when there is nothing to reply to, or they turned quick replies off.
 fn quick_replies(app: &AppHandle, req: &Request) -> (Option<Vec<String>>, bool) {
-    let st = app.state::<crate::settings_window::AppState>();
-    let cfg = st.config.lock().unwrap();
-    if !req.can_reply || req.kind != RequestKind::Notification || !cfg.quick_reply.enabled {
+    if !req.can_reply || req.kind != RequestKind::Notification {
         return (None, false);
     }
-    let replies = classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply);
+    quick_replies_to(app, &req.last_message)
+}
+
+/// The same for a `message` that can be replied to.
+pub fn quick_replies_to(app: &AppHandle, message: &str) -> (Option<Vec<String>>, bool) {
+    let st = app.state::<crate::settings_window::AppState>();
+    let cfg = st.config.lock().unwrap();
+    if !cfg.quick_reply.enabled {
+        return (None, false);
+    }
+    let replies = classify::resolve_quick_replies(message, &cfg.quick_reply);
     let is_default = replies == cfg.quick_reply.default;
     (Some(replies), is_default)
 }

@@ -15,13 +15,13 @@ use protocol::{AgentStatus, Request, RequestKind};
 use serde_json::{json, Value};
 use server::reply::OpenAlert;
 use server::roster::{Agent, Change, Doing, Roster};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tokio::sync::{oneshot, Notify};
 
 use crate::presenter::Pending;
 use crate::settings_window::AppState;
 
-const LABEL: &str = "dock";
+pub const LABEL: &str = "dock";
 /// How often to look for a full-screen window and for agents that are gone.
 const TICK: Duration = Duration::from_secs(1);
 /// The dock only needs the gist of what an agent said.
@@ -62,6 +62,8 @@ pub struct Dock {
     lines: Mutex<HashMap<String, OpenAlert>>,
     window: Mutex<Window>,
     creating: AtomicBool,
+    /// The chat window is out, with the bubbles in it, so the dock isn't.
+    popped: AtomicBool,
     changed: Notify,
 }
 
@@ -329,17 +331,33 @@ fn place(app: &AppHandle) {
         }
         (window.size, window.room)
     };
-    let (Some(win), Some((monitor, right, y))) = (app.get_webview_window(LABEL), home(app)) else { return };
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    put(app, &win, |_| (width, height), room);
+}
+
+/// Put `win` where the dock belongs. `size` gets the height of the monitor; all in CSS px.
+pub fn put(app: &AppHandle, win: &WebviewWindow, size: impl Fn(f64) -> (f64, f64), room: f64) {
+    let Some((monitor, right, y)) = home(app) else { return };
     let scale = monitor.scale_factor();
-    let size = PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32);
     let area = monitor.work_area();
+    let (width, height) = size(area.size.height as f64 / scale);
+    let size = PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32);
     let _ = win.set_position(beside((area.position, area.size), right, y, size, (room * scale) as u32)); // first: a new monitor can resize it
     let _ = win.set_size(size);
 }
 
+/// The chat window takes the place of the dock, or gives it back.
+pub fn set_popped(app: &AppHandle, popped: bool) {
+    app.state::<Dock>().popped.store(popped, Ordering::Relaxed);
+    refresh_visibility(app);
+    if popped {
+        let _ = app.emit_to(LABEL, "ma://tuck", ()); // out of sight, for when it comes back
+    }
+}
+
 fn refresh_visibility(app: &AppHandle) {
     let dock = app.state::<Dock>();
-    let wanted = is_on(app) && !dock.roster.lock().unwrap().agents.is_empty();
+    let wanted = is_on(app) && !dock.popped.load(Ordering::Relaxed) && !dock.roster.lock().unwrap().agents.is_empty();
     let Some(win) = app.get_webview_window(LABEL) else {
         if wanted && !dock.creating.swap(true, Ordering::Relaxed) {
             create(app);

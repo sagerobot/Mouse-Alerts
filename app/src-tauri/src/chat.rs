@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 use server::reply::Reply;
 use server::transcript::{Homes, Transcript};
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::presenter::Pending;
 
@@ -23,6 +23,8 @@ pub struct Chats {
     known: Mutex<HashMap<String, Arc<Mutex<Transcript>>>>,
     /// The one in the window.
     shown: Mutex<String>,
+    /// The window the user was in when it popped out.
+    before: Mutex<Option<isize>>,
 }
 
 fn homes() -> Option<Homes> {
@@ -68,7 +70,7 @@ pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
     Ok(json!(glimpse))
 }
 
-// ---- the window ----
+// ---- the window: the dock, popped out ----
 
 /// Show the conversation of `session`. False if there is none on this PC.
 pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
@@ -76,23 +78,74 @@ pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
         return Ok(false);
     }
     *app.state::<Chats>().shown.lock().unwrap() = session.to_string();
-    let win = match app.get_webview_window(LABEL) {
-        Some(win) => {
-            let _ = app.emit_to(LABEL, "ma://chat", ());
-            win
+    if app.get_webview_window(LABEL).is_some() {
+        let _ = app.emit_to(LABEL, "ma://chat", ());
+        return Ok(true);
+    }
+    let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
+        .title("Agents' chat")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false) // until its page asks: `chat_pop`
+        .build()
+        .map_err(|e| e.to_string())?;
+    let app = app.clone();
+    win.on_window_event(move |event| match event {
+        WindowEvent::Focused(false) => {
+            let _ = app.emit_to(LABEL, "ma://chat-away", ());
         }
-        None => WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
-            .title("Agents")
-            .inner_size(780.0, 860.0)
-            .min_inner_size(420.0, 360.0)
-            .center()
-            .build()
-            .map_err(|e| e.to_string())?,
-    };
-    let _ = win.unminimize();
-    let _ = win.show();
-    let _ = win.set_focus();
+        WindowEvent::ScaleFactorChanged { .. } => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { place(&app) }); // see `dock::create`
+        }
+        _ => {}
+    });
     Ok(true)
+}
+
+fn place(app: &AppHandle) {
+    /// With room for its shadow.
+    const WIDTH: f64 = 740.0;
+    const TALLEST: f64 = 960.0;
+    if let Some(win) = app.get_webview_window(LABEL) {
+        crate::dock::put(app, &win, |monitor| (WIDTH, TALLEST.min(monitor * 0.9)), 0.0);
+    }
+}
+
+/// The page is ready to come out of the edge, over the dock. Returns how far below its middle the dock
+/// is, in CSS px: near the end of the screen it can't sit level with it.
+#[tauri::command]
+pub fn chat_pop(app: AppHandle) -> f64 {
+    let Some(win) = app.get_webview_window(LABEL) else { return 0.0 };
+    if !win.is_visible().unwrap_or(false) {
+        *app.state::<Chats>().before.lock().unwrap() = foreground::foreground_window_handle();
+        place(&app);
+    }
+    let middle = |win: &WebviewWindow| Some(win.outer_position().ok()?.y as f64 + win.outer_size().ok()?.height as f64 / 2.0);
+    let below = app.get_webview_window(crate::dock::LABEL)
+        .and_then(|dock| Some((middle(&dock)? - middle(&win)?) / win.scale_factor().ok()?));
+    let _ = win.show();
+    let _ = win.set_always_on_top(true);
+    let _ = win.set_focus();
+    crate::dock::set_popped(&app, true);
+    below.unwrap_or(0.0)
+}
+
+/// It has slid back into the edge. `refocus`: the user goes back to the window they came from.
+#[tauri::command]
+pub fn chat_tuck(app: AppHandle, refocus: bool) {
+    if let Some(win) = app.get_webview_window(LABEL) {
+        let _ = win.hide();
+    }
+    crate::dock::set_popped(&app, false);
+    let before = app.state::<Chats>().before.lock().unwrap().take();
+    if let Some(window) = before.filter(|_| refocus) {
+        foreground::focus_window(window);
+    }
 }
 
 /// The session the window should show.
@@ -105,12 +158,21 @@ pub fn chat_session(app: AppHandle) -> String {
 #[tauri::command]
 pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Value, String> {
     let started = crate::dock::started(&app, &session);
-    let writable = app.state::<Pending>().replies.can_reach(&session);
+    let (writable, guess) = {
+        let replies = &app.state::<Pending>().replies;
+        (replies.can_reach(&session), replies.guessed(&session))
+    };
     *app.state::<Chats>().shown.lock().unwrap() = session.clone();
+    let to = app.clone();
     read(&app, session, move |t, _| {
         let work = t.glimpse(started);
+        let (quick, quick_default) = work.said.as_deref()
+            .map_or((None, false), |said| crate::presenter::quick_replies_to(&to, said));
         let (all, items) = t.conversation(since);
-        json!({ "version": t.version(), "all": all, "items": items, "work": work, "writable": writable })
+        json!({
+            "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
+            "quickReplies": quick, "quickDefault": quick_default, "guess": guess,
+        })
     }).await
 }
 

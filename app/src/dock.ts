@@ -122,6 +122,11 @@ dock.addEventListener("mouseover", (e) => {
   if (bubble) lookAt(bubble.dataset.session);
 });
 
+function away(): void {
+  document.body.classList.remove("out");
+  lookAt(undefined);
+}
+
 dock.addEventListener("mouseenter", async () => {
   window.clearTimeout(leaving);
   if (!roomy) {
@@ -133,8 +138,7 @@ dock.addEventListener("mouseenter", async () => {
 dock.addEventListener("mouseleave", () => {
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
-    document.body.classList.remove("out");
-    lookAt(undefined);
+    away();
     leaving = window.setTimeout(() => {
       roomy = false;
       fit();
@@ -144,4 +148,11 @@ dock.addEventListener("mouseleave", () => {
 dragOrClick(dock, (x, y) => { invoke("dock_drag", { x, y }); }, () => { invoke("dock_drop"); });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
+// The chat took its place.
+listen("ma://tuck", () => {
+  window.clearTimeout(leaving);
+  away();
+  roomy = false;
+  fit();
+});
 listen("ma://dock", refresh).then(refresh);

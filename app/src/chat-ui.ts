@@ -1,4 +1,5 @@
-import type { Glimpse } from "./dock-ui";
+import type { Agent, Glimpse } from "./dock-ui";
+import { answersFor } from "./gist";
 import { showMarkdown, type MessageHandlers } from "./markdown";
 
 /** One thing in a conversation: `Item` in `transcript`. */
@@ -20,6 +21,12 @@ export type News = {
   work: Glimpse;
   /** The agent takes messages. */
   writable: boolean;
+  /** The user's own quick replies to what it said last; null when they turned those off. */
+  quickReplies: string[] | null;
+  /** They are the general ones: no phrase of the user's is in it. */
+  quickDefault: boolean;
+  /** What the agent expects the user to say. */
+  guess?: string | null;
 };
 
 export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
@@ -43,6 +50,16 @@ export function groups(items: Item[]): Item[][] {
     else out.push([item]);
   }
   return out;
+}
+
+/** One-click replies, as in the box, while it is the user's turn. */
+export function replies(agent: Agent | undefined, items: Item[], news: Omit<News, "items">): { answers: string[]; guess: string } {
+  const last = items.at(-1);
+  if (!agent || agent.doing === "working" || agent.doing === "asking" || !news.writable || !news.quickReplies || last?.who !== "agent") {
+    return { answers: [], guess: "" };
+  }
+  const answers = answersFor(last.text, news.quickReplies, news.quickDefault);
+  return { answers, guess: news.guess && !answers.includes(news.guess) ? news.guess : "" };
 }
 
 /** Messages the user sent from here that the agent has not read yet: drop those now in `items`. */

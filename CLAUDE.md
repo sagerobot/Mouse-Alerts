@@ -205,6 +205,9 @@ free. Finished turns still pop a box; the user wants to be told.
   `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The
   page asks once a second; only what was added is read and sent. OMP's file is a tree (going back starts a
   new branch): show the branch its last line is on. Its pictures are in `~/.omp/agent/blobs`.
+- **The chat is the dock popped out**, not a window of its own: no title bar or taskbar button. Its page draws
+  the same bubbles in the same place (`chat_pop` returns the offset), so the swap doesn't show, and the panel
+  grows out of the strip behind them. It goes back after sending, on Esc and on losing focus, unless pinned.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
   no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
   the line of its alert, once it is done.

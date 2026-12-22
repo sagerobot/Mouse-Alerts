@@ -2,17 +2,22 @@ import "./theme.css";
 import "./chat.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { groups, merge, show, unread, type ChatHandlers, type Item, type News } from "./chat-ui";
-import { doingNow, name, renderAgents, renderWork, type Agent } from "./dock-ui";
+import { groups, merge, replies, show, unread, type ChatHandlers, type Item, type News } from "./chat-ui";
+import { describe, doingNow, name, renderAgents, renderWork, type Agent } from "./dock-ui";
 import { readPicture, type Picture } from "./picture";
 
-type State = { agents: Agent[]; theme: string; textScale: number };
+type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
 type Draft = { text: string; pictures: Picture[] };
 
 const LOOK_MS = 1000;
+const SLIDE_MS = 230;
+/** A long conversation may come in after the window is out, rather than hold it up. */
+const WAIT_MS = 300;
 /** How many groups to show at first, and to add each time. */
 const PAGE = 60;
 const NEAR_END_PX = 80;
+/** Long enough to stop a click that was on its way to whatever was there before. */
+const GUARD_MS = 600;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const [talk, work, note, thumbs, big] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs"), $("big")];
@@ -46,17 +51,20 @@ async function refresh(): Promise<void> {
   const root = document.documentElement;
   root.dataset.theme = state.theme || "default";
   root.style.setProperty("--ma-text-scale", String(state.textScale));
-  const bubbles = renderAgents(agents, Date.now(), pick);
+  root.toggleAttribute("data-still", state.reduceMotion);
+  document.body.classList.toggle("right", state.right);
+  const bubbles = renderAgents(agents, Date.now(), (which) => (which === session ? tuck(true) : pick(which)));
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
     b.classList.toggle("picked", b.dataset.session === session);
   }
   $("agents").replaceChildren(...bubbles);
+  document.body.style.setProperty("--count", String(bubbles.length));
 }
 
-/** Show another conversation. */
-function pick(which: string): void {
-  if (which === session) return;
+/** Show the conversation of `which`; resolves once it is there. */
+async function pick(which: string): Promise<void> {
+  if (which === session) return look();
   drafts.set(session, draft);
   session = which;
   [version, items, shown, writable, sent] = [0, [], PAGE, undefined, []];
@@ -67,7 +75,7 @@ function pick(which: string): void {
   work.hidden = true;
   showDraft();
   refresh();
-  look();
+  await look();
 }
 
 // ---- the conversation ----
@@ -106,7 +114,7 @@ new ResizeObserver(() => { if (followed) talk.scrollTop = talk.scrollHeight; }).
 
 let looking = false;
 async function look(): Promise<void> {
-  if (!session || looking) return;
+  if (!session || looking || !isOut) return;
   looking = true;
   const from = session;
   const news = await invoke<News>("chat_read", { session, since: version }).catch(() => undefined);
@@ -130,7 +138,6 @@ function about(news: News): void {
   $("doing").textContent = agent ? doingNow(agent, news.work, Date.now()) : "";
   $("doing").dataset.doing = agent?.doing ?? "";
   $("terminal").hidden = !agent;
-  document.title = agent ? name(agent) : "Agents";
   const parts = agent ? renderWork(news.work, Date.now(), Infinity) : [];
   work.hidden = !parts.length;
   work.querySelector("summary")!.textContent = parts.map((p) => p.querySelector("h3")!.textContent).join("   ");
@@ -144,6 +151,29 @@ function about(news: News): void {
     field.placeholder = writable ? "Write to this agent, or paste a picture…"
       : agent ? "To write to this agent from here, restart its session once" : "";
   }
+  $("asking").hidden = agent?.doing !== "asking";
+  if (agent?.doing === "asking") $("asking").querySelector("span")!.textContent = describe(agent, Date.now());
+  offer(sent.length ? { answers: [], guess: "" } : replies(agent, items, news));
+}
+
+let offered = "";
+let guess = "";
+function offer(now: { answers: string[]; guess: string }): void {
+  const key = JSON.stringify(now);
+  if (key === offered) return;
+  offered = key;
+  guess = now.guess;
+  const follow = isAtEnd();
+  const all = [...now.answers, ...(guess ? [guess] : [])];
+  $("answers").replaceChildren(...all.map((text) => {
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "ma-quick", textContent: text });
+    button.classList.toggle("ma-guess", text === guess);
+    button.addEventListener("click", () => send(text));
+    button.disabled = true;
+    window.setTimeout(() => { button.disabled = false; }, GUARD_MS);
+    return button;
+  }));
+  if (follow) talk.scrollTop = talk.scrollHeight;
 }
 
 // ---- writing ----
@@ -183,22 +213,26 @@ async function attach(files: File[]): Promise<void> {
 }
 
 let sending = false;
-async function send(): Promise<void> {
-  const [text, pictures, to] = [field.value.trim(), draft.pictures, session];
+/** Send what is in the field, or `quick` instead, with the pictures. */
+async function send(quick?: string): Promise<void> {
+  const [text, pictures, to] = [quick ?? field.value.trim(), draft.pictures, session];
   if (sending || !writable || (!text && !pictures.length)) return;
   sending = true;
   tell("Sending…");
   try {
     await invoke("chat_write", { session: to, text, pictures: pictures.map((p) => p.path) });
+    const kept = quick === undefined ? "" : field.value; // half-written text stays
     drafts.delete(to);
     if (to === session) {
-      draft = { text: "", pictures: [] };
-      field.value = "";
+      draft = { text: kept, pictures: [] };
+      field.value = kept;
+      offer({ answers: [], guess: "" });
       if (text) sent.push({ text, after: items.length });
       tell("");
       showDraft();
       draw();
       talk.scrollTop = talk.scrollHeight;
+      if (!isPinned) tuck(true);
     }
   } catch (error) {
     tell(`Not sent. ${error}`, true);
@@ -212,6 +246,11 @@ field.addEventListener("input", () => {
   showDraft();
 });
 field.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey && guess && !field.value) {
+    e.preventDefault();
+    field.value = draft.text = guess;
+    return showDraft();
+  }
   if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
   e.preventDefault();
   send();
@@ -235,7 +274,13 @@ big.addEventListener("click", () => {
   field.focus();
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") big.hidden = true;
+  if (e.key !== "Escape") return;
+  if (big.hidden) tuck(true);
+  else big.hidden = true;
+});
+// The box knows how to ask it: with its options, or what is dangerous about it.
+$("asking").querySelector("button")!.addEventListener("click", () => {
+  invoke("dock_open", { session }).then(() => tuck(false), (error) => tell(String(error), true));
 });
 $("terminal").addEventListener("click", () => {
   invoke("dock_terminal", { session }).catch(() => tell("Its terminal tab is in the background. Open it there.", true));
@@ -244,7 +289,39 @@ document.addEventListener("contextmenu", (e) => {
   if (!getSelection()?.toString() && e.target !== field) e.preventDefault();
 });
 
-const follow = async () => pick(await invoke<string>("chat_session"));
-listen("ma://dock", refresh).then(refresh).then(follow);
-listen("ma://chat", follow);
+// ---- out of the dock and back ----
+
+let isOut = false;
+let isPinned = false;
+let tucking: number | undefined;
+
+/** The bubbles stay where the dock had them; the chat slides out from behind them. */
+async function pop(): Promise<void> {
+  window.clearTimeout(tucking);
+  isOut = true;
+  document.body.classList.add("out", "instant");
+  await Promise.race([pick(await invoke<string>("chat_session")), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
+  document.body.style.setProperty("--below", `${await invoke<number>("chat_pop")}px`);
+  field.focus();
+  // A hidden window has drawn nothing yet: start from a frame that is on the screen.
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.toggle("popped", isOut)));
+}
+
+/** Back into the edge. What was being written stays. */
+function tuck(refocus: boolean): void {
+  if (!isOut) return;
+  isOut = false;
+  big.hidden = true;
+  document.body.classList.remove("popped", "out", "instant");
+  tucking = window.setTimeout(() => { invoke("chat_tuck", { refocus }); }, SLIDE_MS);
+}
+
+$("tuck").addEventListener("click", () => tuck(true));
+$("pin").addEventListener("click", () => {
+  isPinned = !isPinned;
+  $("pin").setAttribute("aria-pressed", String(isPinned));
+});
+listen("ma://chat-away", () => { if (!isPinned) tuck(false); });
+listen("ma://chat", pop);
+listen("ma://dock", refresh).then(refresh).then(pop);
 window.setInterval(look, LOOK_MS);

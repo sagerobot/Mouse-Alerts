@@ -367,6 +367,8 @@ pub fn run() {
             dock::dock_terminal,
             chat::glimpse,
             chat::chat_session,
+            chat::chat_pop,
+            chat::chat_tuck,
             chat::chat_read,
             chat::chat_picture,
             chat::chat_write,

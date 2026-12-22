@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { groups, merge, renderGroup, show, unread, type Item } from "./chat-ui";
+import { groups, merge, renderGroup, replies, show, unread, type Item } from "./chat-ui";
+import type { Agent } from "./dock-ui";
 
 const item = (who: Item["who"], text: string, more: Partial<Item> = {}): Item =>
   ({ who, text, at: "2026-01-01T10:00:00Z", pictures: [], failed: false, ...more });
@@ -45,6 +46,27 @@ describe("a message sent from here", () => {
     const sent = [{ text: "ok", after: 1 }, { text: "ok", after: 1 }, { text: "more", after: 1 }];
     expect(unread(sent, items).map((s) => s.text)).toEqual(["ok", "more"]);
     expect(unread(sent, items.slice(0, 2))).toEqual(sent);
+  });
+});
+
+describe("one-click replies", () => {
+  const agent = (doing: Agent["doing"]): Agent => ({ session: "s", project: "p", title: "", doing, since: 0, seen: true });
+  const news = { version: 1, all: false, writable: true, work: { todos: [], agents: [], agents_done: 0 }, quickReplies: ["ok"], quickDefault: true, guess: "publish it" };
+  const asked = [item("user", "go"), item("agent", "Built. What next?\n\n1. Publish it now\n2. Wait a day")];
+
+  it("offers what the box offers, also after it was closed", () => {
+    expect(replies(agent("done"), asked, news)).toEqual({ answers: ["1. Publish it now", "2. Wait a day"], guess: "publish it" });
+    expect(replies(agent("done"), asked, { ...news, guess: "2. Wait a day" }).guess).toBe("");
+  });
+
+  it("offers nothing when it isn't the user's turn, or can't be sent", () => {
+    const none = { answers: [], guess: "" };
+    expect(replies(agent("working"), asked, news)).toEqual(none);
+    expect(replies(agent("asking"), asked, news)).toEqual(none);
+    expect(replies(undefined, asked, news)).toEqual(none);
+    expect(replies(agent("done"), [...asked, item("user", "wait")], news)).toEqual(none);
+    expect(replies(agent("done"), asked, { ...news, writable: false })).toEqual(none);
+    expect(replies(agent("done"), asked, { ...news, quickReplies: null })).toEqual(none);
   });
 });
 
