@@ -4,6 +4,8 @@
 //!   and take the box over from one that is already up.
 //! - A source (an agent session, or a project when the session is unknown) has at most one
 //!   notification waiting or showing: ten finished turns are one piece of news, not ten boxes.
+//! - The one the user picks in the dock ([`AlertQueue::prefer`]) goes before everything, and keeps the
+//!   box until it is dealt with.
 //! - Dropping a [`Permit`], or a waiting [`AlertQueue::admit`] future, always frees its place, so
 //!   an agent that gives up can never block the alerts behind it.
 
@@ -26,6 +28,8 @@ struct Ticket {
 struct Active {
     ticket: Ticket,
     preempt: Arc<Notify>,
+    /// The user picked it, so nothing takes the box from it.
+    picked: bool,
 }
 
 #[derive(Default)]
@@ -34,6 +38,8 @@ struct State {
     waiting: Vec<Ticket>,
     active: Option<Active>,
     acknowledged: HashMap<String, Instant>,
+    /// The source whose alert the user wants to see now.
+    preferred: Option<String>,
 }
 
 #[derive(Default)]
@@ -47,13 +53,21 @@ fn is_notification(kind: RequestKind) -> bool {
 }
 
 impl State {
-    /// Oldest blocking request, else oldest notification.
+    /// The one the user picked, else the oldest blocking request, else the oldest notification.
     fn next_id(&self) -> Option<u64> {
         self.waiting
             .iter()
-            .find(|t| !is_notification(t.kind))
+            .find(|t| self.preferred.as_ref() == Some(&t.source))
+            .or_else(|| self.waiting.iter().find(|t| !is_notification(t.kind)))
             .or_else(|| self.waiting.first())
             .map(|t| t.id)
+    }
+
+    /// Ask whatever is in the box to go back in line, unless that is `source`'s own.
+    fn make_way(&self, source: &str) {
+        if let Some(active) = self.active.as_ref().filter(|a| a.ticket.source != source) {
+            active.preempt.notify_one();
+        }
     }
 }
 
@@ -74,7 +88,8 @@ impl AlertQueue {
                 if st.active.is_none() && st.next_id() == Some(id) {
                     let ticket = st.waiting.remove(at);
                     let preempt = Arc::new(Notify::new());
-                    st.active = Some(Active { ticket, preempt: preempt.clone() });
+                    let picked = st.preferred.take_if(|s| *s == ticket.source).is_some();
+                    st.active = Some(Active { ticket, preempt: preempt.clone(), picked });
                     return Some(Permit { queue: self.clone(), id, preempt });
                 }
             }
@@ -85,16 +100,20 @@ impl AlertQueue {
     fn enqueue(&self, kind: RequestKind, source: &str) -> Option<u64> {
         let mut st = self.state.lock().unwrap();
         st.acknowledged.retain(|_, at| at.elapsed() < ACKNOWLEDGED_FOR);
+        let picked = st.preferred.as_deref() == Some(source);
+        if picked {
+            st.make_way(source);
+        }
         if is_notification(kind) {
             let showing = st.active.as_ref().is_some_and(|a| {
                 is_notification(a.ticket.kind) && a.ticket.source == source
             });
-            if showing || st.acknowledged.contains_key(source) {
+            if showing || (!picked && st.acknowledged.contains_key(source)) {
                 return None;
             }
             st.waiting.retain(|t| !(is_notification(t.kind) && t.source == source));
         } else if let Some(active) = &st.active {
-            if is_notification(active.ticket.kind) {
+            if is_notification(active.ticket.kind) && !active.picked {
                 active.preempt.notify_one();
             }
         }
@@ -104,6 +123,21 @@ impl AlertQueue {
         drop(st);
         self.changed.notify_waiters();
         Some(id)
+    }
+
+    /// The user wants to see `source`'s alert: it is next, now or as soon as it gets in line.
+    pub fn prefer(&self, source: &str) {
+        let mut st = self.state.lock().unwrap();
+        st.preferred = Some(source.to_string());
+        if st.waiting.iter().any(|t| t.source == source) {
+            st.make_way(source);
+        }
+        drop(st);
+        self.changed.notify_waiters();
+    }
+
+    pub fn is_waiting(&self, source: &str) -> bool {
+        self.state.lock().unwrap().waiting.iter().any(|t| t.source == source)
     }
 
     /// The user dismissed `source`'s notification.
@@ -118,6 +152,14 @@ impl AlertQueue {
         st.waiting.retain(|t| t.kind == RequestKind::Approval || t.source != source);
         st.acknowledged.remove(source);
         drop(st);
+        self.changed.notify_waiters();
+    }
+}
+
+impl AlertQueue {
+    /// What `source` asked was answered somewhere else: drop it, if it is still in line.
+    pub fn answered(&self, source: &str) {
+        self.state.lock().unwrap().waiting.retain(|t| is_notification(t.kind) || t.source != source);
         self.changed.notify_waiters();
     }
 }
@@ -242,6 +284,38 @@ mod tests {
         assert!(!waiting_note.is_finished()); // still behind the approval
         drop(approval);
         assert!(timeout(SOON, waiting_note).await.unwrap().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn the_alert_the_user_picks_comes_first_and_stays() {
+        let q = queue();
+        let approval = q.admit(Approval, "a").await.unwrap();
+        q.acknowledge("done"); // closed a moment ago, and now wanted back
+        q.prefer("done");
+        let done = wait_in_line(&q, Notification, "done").await;
+        timeout(SOON, approval.preempted()).await.expect("the pick takes the box, even from an approval");
+        drop(approval);
+        let done = timeout(SOON, done).await.unwrap().unwrap().unwrap();
+        let _back = wait_in_line(&q, Approval, "a").await;
+        assert!(timeout(Duration::from_millis(50), done.preempted()).await.is_err());
+
+        let _b = wait_in_line(&q, Approval, "b").await;
+        let c = wait_in_line(&q, Approval, "c").await;
+        q.prefer("c");
+        timeout(SOON, done.preempted()).await.expect("another pick does take it");
+        drop(done);
+        assert!(timeout(SOON, c).await.unwrap().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn an_approval_answered_in_the_terminal_leaves_the_line() {
+        let q = queue();
+        let _busy = q.admit(Approval, "x").await.unwrap();
+        let answered = wait_in_line(&q, Approval, "a").await;
+        let other = wait_in_line(&q, Approval, "b").await;
+        q.answered("a");
+        assert!(timeout(SOON, answered).await.unwrap().unwrap().is_none());
+        assert!(!other.is_finished());
     }
 
     #[tokio::test]

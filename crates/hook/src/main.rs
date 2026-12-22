@@ -1,5 +1,5 @@
 use protocol::{
-    read_frame, write_frame, Decision, ModMessage, ReplyAnswer, QuestionOption, QuestionSpec, Request, RequestKind,
+    read_frame, write_frame, AgentStatus, Decision, ModMessage, ReplyAnswer, QuestionOption, QuestionSpec, Request, RequestKind,
     Response, PIPE_NAME,
 };
 use serde_json::{json, Value};
@@ -151,6 +151,18 @@ fn notify_daemon(req: &impl serde::Serialize) {
     if let Ok(mut pipe) = open_pipe() {
         let _ = write_frame(&mut pipe, req);
     }
+}
+
+/// Tell the dock what our Claude Code mod says the session is doing: a state and the working folder.
+fn report_status(session_id: String, mut rest: impl Iterator<Item = String>) {
+    let Some(Ok(state)) = rest.next().map(|s| serde_json::from_value(json!(s))) else { return };
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    notify_daemon(&ModMessage::Status(AgentStatus {
+        session_id, state, at,
+        project: resolve_project(&rest.next().unwrap_or_default()).0,
+        title: String::new(),
+        pid: foreground::parent_process().unwrap_or(0), // Claude Code runs us itself
+    }));
 }
 
 /// Hold on until the user answers `session_id`'s alert, then print the answer for our Claude Code
@@ -351,6 +363,7 @@ fn main() {
         (Some("--guessed"), Some(session_id)) => {
             return notify_daemon(&ModMessage::Guessed { session_id, text: args.next().unwrap_or_default() });
         }
+        (Some("--status"), Some(session_id)) => return report_status(session_id, args),
         (Some("--await-reply"), Some(session)) => return await_reply(session),
         (Some("--prompted"), Some(session_id)) => {
             return notify_daemon(&ModMessage::Prompted { session_id });

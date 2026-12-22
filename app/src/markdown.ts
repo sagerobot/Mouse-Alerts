@@ -46,13 +46,10 @@ function picture(source: string, words: string, on: MessageHandlers): Node {
     img.alt = words;
     img.src = url;
     await img.decode().finally(() => URL.revokeObjectURL(url));
-    const said = place.closest(".ma-message");
-    const atEnd = !!said && said.scrollHeight - said.scrollTop - said.clientHeight < 4;
     const button = make("button", [img], "ma-md-picture");
     button.title = "See it bigger";
     button.addEventListener("click", () => on.viewPicture?.(source, img));
     place.replaceWith(button);
-    if (atEnd) said.scrollTop = said.scrollHeight;
     on.resized?.();
   }).catch(() => {})); // its description stays
   return place;

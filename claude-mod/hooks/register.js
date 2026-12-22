@@ -46,7 +46,22 @@ async function tell($, what, ...more) {
 /** Whatever this session has in the box is dealt with. */
 const closeBox = $ => tell($, "--prompted");
 
+/** What Claude is doing, for the dock. A plain `claude -p` run isn't something you can go back to. */
+async function report($, state) {
+  if ((await $.session.surfaces()).length) await tell($, "--status", state, await $.session.cwd());
+}
+
 export function register(on) {
+  on("session.state", async ($, e, next) => {
+    // A dialog is one you opened yourself.
+    if (e.waitingFor !== "dialog open") await report($, { busy: "working", waiting: "waiting", idle: "idle" }[e.status]);
+    return next(e);
+  });
+  on("session.end", async ($, e, next) => {
+    await report($, "gone");
+    return next(e);
+  });
+
   // Tells the Stop hook, which inherits it, that this session can take a reply (2: with pictures).
   on("session.start", async ($, e, next) => {
     await $.env.set("MOUSE_ALERTS_REPLY", "2");

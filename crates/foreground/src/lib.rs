@@ -136,21 +136,23 @@ pub fn cursor_position() -> Option<(i32, i32)> {
 
 #[cfg(windows)]
 pub fn current_foreground() -> Option<ForegroundInfo> {
+    window_info(foreground_window_handle()?)
+}
+
+/// The title of window `hwnd`, and the program it belongs to.
+#[cfg(windows)]
+fn window_info(hwnd: isize) -> Option<ForegroundInfo> {
     use windows::Win32::Foundation::{CloseHandle, HWND, MAX_PATH};
     use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+        GetWindowTextW, GetWindowThreadProcessId,
     };
 
     unsafe {
-        let hwnd: HWND = GetForegroundWindow();
-        if hwnd.0.is_null() {
-            return None;
-        }
-
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
         let mut title_buf = [0u16; 512];
         let n = GetWindowTextW(hwnd, &mut title_buf);
         let title = String::from_utf16_lossy(&title_buf[..n as usize]);
@@ -170,6 +172,85 @@ pub fn current_foreground() -> Option<ForegroundInfo> {
 
         Some(ForegroundInfo { process_name, title })
     }
+}
+
+/// When process `pid` started (in 100 ns units), or `None` if it isn't running.
+#[cfg(windows)]
+pub fn process_started(pid: u32) -> Option<u64> {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let [mut started, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+        let mut code = 0;
+        let read = GetProcessTimes(handle, &mut started, &mut exited, &mut kernel, &mut user)
+            .and_then(|()| GetExitCodeProcess(handle, &mut code));
+        let _ = CloseHandle(handle);
+        (read.is_ok() && code == STILL_ACTIVE.0 as u32)
+            .then(|| (started.dwHighDateTime as u64) << 32 | started.dwLowDateTime as u64)
+    }
+}
+
+/// The process that started this one.
+#[cfg(windows)]
+pub fn parent_process() -> Option<u32> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W { dwSize: core::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut next = Process32FirstW(all, &mut entry);
+        while next.is_ok() && entry.th32ProcessID != std::process::id() {
+            next = Process32NextW(all, &mut entry);
+        }
+        let _ = CloseHandle(all);
+        next.is_ok().then_some(entry.th32ParentProcessID)
+    }
+}
+
+/// The window an agent runs in, by the same signs as [`is_watching`]: a terminal only has the title of
+/// its active tab, so one in a background tab can't be found.
+#[cfg(windows)]
+pub fn find_terminal(project: &str, title: &str) -> Option<isize> {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible};
+    struct Search<'a> { project: &'a str, title: &'a str, found: Option<isize> }
+    unsafe extern "system" fn check(hwnd: HWND, search: LPARAM) -> BOOL {
+        let search = &mut *(search.0 as *mut Search);
+        let window = hwnd.0 as isize;
+        if IsWindowVisible(hwnd).as_bool() && is_watching(window_info(window).as_ref(), search.project, search.title) {
+            search.found = Some(window);
+        }
+        BOOL(search.found.is_none() as i32)
+    }
+    let mut search = Search { project, title, found: None };
+    // Stopping early counts as an error.
+    let _ = unsafe { EnumWindows(Some(check), LPARAM(&mut search as *mut Search as isize)) };
+    search.found
+}
+
+/// Whether the user is in a full-screen window (a game or video, not the desktop) that covers the
+/// point (`x`, `y`).
+#[cfg(windows)]
+pub fn fullscreen_at(x: i32, y: i32) -> bool {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowRect};
+    let Some(window) = foreground_window_handle().filter(|h| is_fullscreen(*h)) else { return false };
+    let hwnd = HWND(window as *mut core::ffi::c_void);
+    let mut rect = RECT::default();
+    let mut class = [0u16; 64];
+    let length = unsafe {
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return false;
+        }
+        GetClassNameW(hwnd, &mut class) as usize
+    };
+    let desktop = ["Progman", "WorkerW"].contains(&String::from_utf16_lossy(&class[..length]).as_str());
+    !desktop && (rect.left..rect.right).contains(&x) && (rect.top..rect.bottom).contains(&y)
 }
 
 /// Raw HWND of the current foreground window as an `isize` (so it can be stashed across

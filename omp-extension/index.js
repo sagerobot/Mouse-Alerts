@@ -350,6 +350,11 @@ export default function mouseAlerts(pi) {
 	let stopGuessing = () => {};
 	/** Open questions and approvals, by tool call or approval id. */
 	const open = new Map();
+	/** Those of the main agent, which holds up the session itself. */
+	const asking = new Set();
+	/** The session in the app's dock, and when we last said something about it. */
+	let listed;
+	let reportedAt = 0;
 
 	const from = ctx => {
 		const dir = projectOf(ctx.cwd);
@@ -372,6 +377,31 @@ export default function mouseAlerts(pi) {
 		} catch {
 			ctx.ui.notify(`Mouse Alerts couldn't send your answer: ${text}`, "error");
 		}
+	};
+
+	/** Tell the dock what the session is doing. Messages can overtake each other, so each has its own time. */
+	const status = (session_id, state, about = {}) => {
+		reportedAt = Math.max(Date.now(), reportedAt + 1);
+		send({ mod: "status", session_id, state, at: reportedAt, pid: process.pid, project: "", ...about });
+	};
+	const goodbye = () => {
+		if (listed) status(listed, "gone");
+		listed = undefined;
+	};
+	const report = (ctx, state) => {
+		if (ctx.agent.kind !== "main" || !ctx.hasUI) return;
+		const { session_id, project, window_title: title } = from(ctx);
+		if (listed !== session_id) goodbye();
+		listed = session_id;
+		status(session_id, state, { project, title });
+	};
+	const asks = (ctx, id) => {
+		if (ctx.agent.kind !== "main") return;
+		asking.add(id);
+		report(ctx, "waiting");
+	};
+	const answered = (ctx, id) => {
+		if (asking.delete(id) && !asking.size) report(ctx, "working");
 	};
 
 	const awaitReply = ctx => {
@@ -415,11 +445,14 @@ export default function mouseAlerts(pi) {
 		if (ctx.agent.kind !== "main") return;
 		stopGuessing();
 		withdraw();
+		asking.clear();
+		report(ctx, "working");
 	});
 
 	// Without `willContinue`, the run is over: no retry, background job or sub-agent will wake it.
 	pi.on("agent_end", (event, ctx) => {
 		if (event.willContinue || ctx.agent.kind !== "main" || !ctx.hasUI) return;
+		report(ctx, "idle");
 		const last = event.messages.findLast(message => message.role === "assistant");
 		if (last?.stopReason === "aborted") return; // you stopped it yourself
 		send({
@@ -441,6 +474,7 @@ export default function mouseAlerts(pi) {
 		if (event.toolName !== "ask" || ctx.agent.kind !== "main" || !ctx.hasUI) return;
 		// An error here would block the tool, so nothing in it may throw.
 		try {
+			asks(ctx, event.toolCallId);
 			const form = readForm(String(event.input?.html ?? ""));
 			open.set(event.toolCallId, send({
 				...from(ctx),
@@ -458,7 +492,10 @@ export default function mouseAlerts(pi) {
 			pi.logger.warn("Mouse Alerts could not show a question", { error: String(error) });
 		}
 	});
-	pi.on("tool_result", event => hangUp(event.toolCallId));
+	pi.on("tool_result", (event, ctx) => {
+		hangUp(event.toolCallId);
+		answered(ctx, event.toolCallId);
+	});
 
 	pi.on("tool_approval_requested", (event, ctx) => {
 		const { shellCommand, full } = event.prompt;
@@ -469,6 +506,7 @@ export default function mouseAlerts(pi) {
 			detail: shellCommand ?? full,
 		};
 		if (!ctx.hasUI) return;
+		asks(ctx, event.approvalId);
 		// Some approvals OMP only takes in its own window: say so, without buttons that can't work.
 		if (!event.answerable) return void send({ ...request, kind: "notification" });
 		open.set(event.approvalId, send({ ...request, kind: "approval" }, answer => {
@@ -477,11 +515,16 @@ export default function mouseAlerts(pi) {
 			else if (answer?.decision === "deny") ctx.resolveToolApproval(event.approvalId, "deny");
 		}));
 	});
-	pi.on("tool_approval_resolved", event => hangUp(event.approvalId));
+	pi.on("tool_approval_resolved", (event, ctx) => {
+		hangUp(event.approvalId);
+		answered(ctx, event.approvalId);
+	});
 
 	const leave = () => {
 		withdraw();
 		for (const id of [...open.keys()]) hangUp(id);
+		asking.clear();
+		goodbye();
 	};
 	pi.on("session_switch", leave);
 	pi.on("session_shutdown", leave);

@@ -222,6 +222,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
+        "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
         "agent_choices"           => { if let Some(b) = value.as_bool() { cfg.agent_choices = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         "subagent_alerts" => { if let Some(b) = value.as_bool() { cfg.subagent_alerts = b; } }
@@ -265,6 +266,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "gameMode": cfg.game_mode,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
+        "dock": cfg.dock,
         "agentChoices": cfg.agent_choices,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "subagentAlerts": cfg.subagent_alerts,
@@ -441,6 +443,9 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "theme": theme, "textScale": text_scale, "reduceMotion": reduce_motion,
             "themeFaithful": theme_faithful,
         }));
+    }
+    if matches!(key.as_str(), "dock" | "theme" | "text_scale" | "reduce_motion") {
+        crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" {
         refresh_addons(&state);

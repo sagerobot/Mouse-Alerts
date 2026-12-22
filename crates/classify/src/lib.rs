@@ -78,6 +78,12 @@ pub struct Config {
     /// synthesizing a keystroke to the live terminal picker (single-select single-question only).
     #[serde(default = "default_answer_from_box")]
     pub answer_from_box: bool,
+    /// Show the agents that are running at the edge of the screen.
+    #[serde(default = "default_dock")]
+    pub dock: bool,
+    /// Where the user put that dock.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dock_place: Option<DockPlace>,
     /// Our add-ons ask agents to end a question with replies the box can offer as buttons.
     #[serde(default = "default_agent_choices")]
     pub agent_choices: bool,
@@ -100,6 +106,14 @@ pub struct Config {
     pub sound_chime: String,
     #[serde(default)]
     pub quick_reply: QuickReplyConfig,
+}
+
+/// An edge of a monitor, and how far down it the middle of the dock is (0 to 1).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct DockPlace {
+    pub monitor: String,
+    pub right: bool,
+    pub y: f64,
 }
 
 /// The AI-suggestions endpoint (any OpenAI-compatible server; LM Studio by default).
@@ -247,6 +261,7 @@ fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
 fn default_answer_from_box() -> bool { true }
+fn default_dock() -> bool { true }
 fn default_agent_choices() -> bool { true }
 fn default_suppress_on_background_tasks() -> bool { true }
 fn default_codex_cloud_enabled() -> bool { false }
@@ -315,6 +330,8 @@ impl Default for Config {
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
+            dock: default_dock(),
+            dock_place: None,
             agent_choices: default_agent_choices(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
             subagent_alerts: false,
@@ -743,6 +760,15 @@ mod tests {
         c.answer_from_box = false;
         let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
         assert_eq!(back.answer_from_box, false);
+    }
+
+    #[test]
+    fn dock_place_round_trips_and_old_files_get_the_dock() {
+        let old: Config = toml::from_str("").unwrap();
+        assert!(old.dock && old.dock_place.is_none());
+        let place = DockPlace { monitor: r"\\.\DISPLAY1".into(), right: true, y: 0.25 };
+        let c = Config { dock_place: Some(place.clone()), ..Default::default() };
+        assert_eq!(Config::from_toml(&c.to_toml().unwrap()).unwrap().dock_place, Some(place));
     }
 
     fn qr() -> QuickReplyConfig {

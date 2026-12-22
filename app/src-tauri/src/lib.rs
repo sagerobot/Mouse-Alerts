@@ -7,6 +7,7 @@ mod addon;
 mod benchmark;
 mod boxlog;
 mod cloud_watch;
+mod dock;
 mod enhance;
 mod hook_setup;
 mod local_ai;
@@ -60,7 +61,7 @@ pub fn position_box_at_cursor(
 }
 
 /// The monitor containing `point`, else the primary one.
-fn monitor_at(app: &tauri::AppHandle, point: Option<PhysicalPosition<f64>>) -> Option<tauri::Monitor> {
+pub(crate) fn monitor_at(app: &tauri::AppHandle, point: Option<PhysicalPosition<f64>>) -> Option<tauri::Monitor> {
     let contains = |m: &tauri::Monitor, c: PhysicalPosition<f64>| {
         let (p, s) = (m.position(), m.size());
         c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64
@@ -326,6 +327,7 @@ pub fn run() {
     builder
         .manage(Pending::default())
         .manage(viewer::Viewer::default())
+        .manage(dock::Dock::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -355,6 +357,11 @@ pub fn run() {
             presenter::drag_box,
             presenter::load_picture,
             pictures::save_picture,
+            dock::dock_state,
+            dock::dock_fit,
+            dock::dock_drag,
+            dock::dock_drop,
+            dock::dock_open,
             viewer::view_picture,
             viewer::viewer_opening,
             viewer::viewer_picture,
@@ -516,6 +523,8 @@ pub fn run() {
                     }
                 });
             }
+
+            tauri::async_runtime::spawn(dock::run(app.handle().clone()));
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();

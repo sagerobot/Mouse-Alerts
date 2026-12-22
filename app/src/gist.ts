@@ -29,7 +29,7 @@ export function gist(message: string): Gist {
   const choices = listed(blocks);
   const either = !choices.length && asked ? eitherOr(asked) : [];
   return {
-    headline: headline(blocks, message),
+    headline: message.trim().length < SHORT ? undefined : headline(blocks),
     answers: [...new Set([...choices, ...either, ...quoted(blocks.slice(-3))])].slice(0, MAX_ANSWERS),
     asks: !choices.length && !either.length && asked ? asks(asked) : undefined,
   };
@@ -45,8 +45,12 @@ function words(token: Token): string {
 
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 
-function headline(blocks: Token[], message: string): string | undefined {
-  if (message.trim().length < SHORT) return undefined;
+/** The outcome of `message` in a few words, however short it is. */
+export function outcome(message: string): string | undefined {
+  return headline(parse(message));
+}
+
+function headline(blocks: Token[]): string | undefined {
   const first = blocks.find((t) => t.type === "paragraph" && tidy(words(t)));
   if (!first) return undefined;
   const text = tidy(words(first));

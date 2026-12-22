@@ -1,0 +1,477 @@
+//! The dock: a strip at the edge of the screen with a mark for each agent that is running, and what it
+//! is doing (`dock.ts`). Clicking one brings back its alert, even after the box was closed.
+//!
+//! For that, an approval or question that leaves the box unanswered is parked here instead of being
+//! given up (both agents keep their own prompt open in the terminal meanwhile), and a finished
+//! session's reply line stays open until the session moves on.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use protocol::{AgentStatus, Request, RequestKind};
+use serde_json::{json, Value};
+use server::reply::OpenAlert;
+use server::roster::{Agent, Change, Doing, Roster};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tokio::sync::{oneshot, Notify};
+
+use crate::presenter::Pending;
+use crate::settings_window::AppState;
+
+const LABEL: &str = "dock";
+/// How often to look for a full-screen window and for agents that are gone.
+const TICK: Duration = Duration::from_secs(1);
+/// The dock only needs the gist of what an agent said.
+const MESSAGE_CHARS: usize = 1500;
+
+/// An approval or question that is still open.
+struct Ask {
+    alert: u64,
+    session: String,
+    kind: RequestKind,
+    about: String,
+    parked: Option<oneshot::Sender<Unpark>>,
+}
+
+/// Why a parked alert is no longer parked.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unpark {
+    Reopen,
+    /// It was answered in the terminal.
+    Withdraw,
+}
+
+/// The dock's size, in CSS px, and what is moving it.
+#[derive(Default)]
+struct Window {
+    size: (f64, f64),
+    /// Where the user is holding it, while dragging.
+    grabbed: Option<(f64, f64)>,
+}
+
+#[derive(Default)]
+pub struct Dock {
+    roster: Mutex<Roster>,
+    asks: Mutex<Vec<Ask>>,
+    /// Keeps the reply line of finished sessions open while their box is closed.
+    lines: Mutex<HashMap<String, OpenAlert>>,
+    window: Mutex<Window>,
+    creating: AtomicBool,
+    changed: Notify,
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+fn is_on(app: &AppHandle) -> bool {
+    app.state::<AppState>().config.lock().unwrap().dock
+}
+
+// ---- what the agents are doing ----
+
+/// A session says what it is doing. True if whatever it asked was answered in its terminal.
+pub fn status(app: &AppHandle, status: AgentStatus) -> bool {
+    let dock = app.state::<Dock>();
+    let session = status.session_id.clone();
+    let change = dock.roster.lock().unwrap()
+        .status(status, now(), |pid| foreground::process_started(pid).unwrap_or(0));
+    if change == Change::None {
+        return false;
+    }
+    if !dock.roster.lock().unwrap().get(&session).is_some_and(|a| a.doing == Doing::Done) {
+        dock.lines.lock().unwrap().remove(&session);
+    }
+    if change == Change::Answered {
+        dock.withdraw(&session, |_| true);
+    }
+    changed(app);
+    change == Change::Answered
+}
+
+/// A session finished its turn with notification `req`.
+pub fn finished(app: &AppHandle, req: &Request) {
+    let dock = app.state::<Dock>();
+    if !dock.roster.lock().unwrap().finished(req, now()) {
+        return;
+    }
+    if is_on(app) {
+        let line = app.state::<Pending>().replies.alert(&req.session_id);
+        dock.lines.lock().unwrap().insert(req.session_id.clone(), line);
+    }
+    changed(app);
+}
+
+/// The user closed what a session said last.
+pub fn seen(app: &AppHandle, session: &str) {
+    if app.state::<Dock>().roster.lock().unwrap().seen(session) {
+        changed(app);
+    }
+}
+
+/// The user prompted a session, or answered its question, somewhere else.
+pub fn prompted(app: &AppHandle, session: &str) {
+    let dock = app.state::<Dock>();
+    dock.lines.lock().unwrap().remove(session);
+    dock.withdraw(session, |kind| kind == RequestKind::Question);
+}
+
+/// Lists an approval or question for as long as it exists.
+pub struct Asking {
+    app: AppHandle,
+    alert: u64,
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.app.state::<Dock>().asks.lock().unwrap().retain(|a| a.alert != self.alert);
+        changed(&self.app);
+    }
+}
+
+pub fn ask(app: &AppHandle, alert: u64, req: &Request) -> Asking {
+    let about = match req.kind {
+        RequestKind::Question => req.questions.first().map_or(req.summary.as_str(), |q| &q.question),
+        _ if req.detail.is_empty() => &req.summary,
+        _ => &req.detail,
+    };
+    app.state::<Dock>().asks.lock().unwrap().push(Ask {
+        alert, session: req.session_id.clone(), kind: req.kind, about: about.chars().take(200).collect(), parked: None,
+    });
+    changed(app);
+    Asking { app: app.clone(), alert }
+}
+
+/// Alert `alert` left the box without an answer: wait until the user wants it back. `None` when the
+/// dock can't offer that.
+pub async fn park(app: &AppHandle, alert: u64) -> Option<Unpark> {
+    if !is_on(app) {
+        return None;
+    }
+    let back = {
+        let dock = app.state::<Dock>();
+        let mut asks = dock.asks.lock().unwrap();
+        let ask = asks.iter_mut().find(|a| a.alert == alert)?;
+        dock.roster.lock().unwrap().get(&ask.session)?;
+        let (tx, rx) = oneshot::channel();
+        ask.parked = Some(tx);
+        rx
+    };
+    back.await.ok()
+}
+
+impl Dock {
+    fn withdraw(&self, session: &str, which: impl Fn(RequestKind) -> bool) {
+        for ask in self.asks.lock().unwrap().iter_mut().filter(|a| a.session == session && which(a.kind)) {
+            if let Some(tx) = ask.parked.take() {
+                let _ = tx.send(Unpark::Withdraw);
+            }
+        }
+    }
+
+    /// The oldest parked alert of `session`.
+    fn unpark(&self, session: &str) -> bool {
+        self.asks.lock().unwrap().iter_mut()
+            .filter(|a| a.session == session)
+            .find_map(|a| a.parked.take())
+            .is_some_and(|tx| tx.send(Unpark::Reopen).is_ok())
+    }
+}
+
+// ---- the window ----
+
+/// Something the dock shows is different.
+pub fn changed(app: &AppHandle) {
+    save(app);
+    app.state::<Dock>().changed.notify_one();
+    let _ = app.emit_to(LABEL, "ma://dock", ());
+}
+
+/// The dock was switched on or off, or looks different.
+pub fn settings_changed(app: &AppHandle) {
+    if !is_on(app) {
+        let dock = app.state::<Dock>();
+        dock.lines.lock().unwrap().clear();
+        dock.withdraw_all();
+    }
+    changed(app);
+}
+
+impl Dock {
+    fn withdraw_all(&self) {
+        for ask in self.asks.lock().unwrap().iter_mut() {
+            ask.parked = None; // dropping the sender leaves it to the terminal
+        }
+    }
+}
+
+#[tauri::command]
+pub fn dock_state(app: AppHandle) -> Value {
+    let dock = app.state::<Dock>();
+    let asks = dock.asks.lock().unwrap();
+    let agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().map(|a| {
+        let ask = asks.iter().find(|ask| ask.session == a.session);
+        let said = a.turn.as_ref().map(|t| t.last_message.chars().take(MESSAGE_CHARS).collect::<String>());
+        json!({
+            "session": a.session,
+            "project": a.project,
+            "title": a.title,
+            "doing": if ask.is_some() { Doing::Asking } else { a.doing },
+            "since": a.since,
+            "seen": a.seen,
+            "message": said,
+            "about": ask.map(|a| &a.about),
+        })
+    }).collect();
+    let st = app.state::<AppState>();
+    let cfg = st.config.lock().unwrap();
+    json!({
+        "agents": agents,
+        "right": cfg.dock_place.as_ref().is_some_and(|p| p.right),
+        "theme": cfg.theme,
+        "textScale": cfg.text_scale,
+        "reduceMotion": cfg.reduce_motion,
+    })
+}
+
+/// The page is `width` by `height` CSS px now.
+#[tauri::command]
+pub fn dock_fit(app: AppHandle, width: f64, height: f64) {
+    app.state::<Dock>().window.lock().unwrap().size = (width, height);
+    place(&app);
+    refresh_visibility(&app);
+}
+
+/// The user is dragging the dock; they hold it at (`x`, `y`), in CSS px.
+#[tauri::command]
+pub fn dock_drag(app: AppHandle, x: f64, y: f64) {
+    app.state::<Dock>().window.lock().unwrap().grabbed = Some((x, y));
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    if let (Ok(cursor), Ok(scale)) = (app.cursor_position(), win.scale_factor()) {
+        let _ = win.set_position(PhysicalPosition::new((cursor.x - x * scale) as i32, (cursor.y - y * scale) as i32));
+    }
+}
+
+/// They let go: stick to the nearest side of the monitor the mouse is on, and remember it.
+#[tauri::command]
+pub fn dock_drop(app: AppHandle) {
+    let grabbed = app.state::<Dock>().window.lock().unwrap().grabbed.take();
+    let (Some(_), Some(win), Ok(cursor)) = (grabbed, app.get_webview_window(LABEL), app.cursor_position()) else { return };
+    let Some(monitor) = crate::monitor_at(&app, Some(cursor)) else { return };
+    let middle = match (win.outer_position(), win.outer_size()) {
+        (Ok(p), Ok(s)) => p.y as f64 + s.height as f64 / 2.0,
+        _ => cursor.y,
+    };
+    let area = monitor.work_area();
+    {
+        let st = app.state::<AppState>();
+        let mut cfg = st.config.lock().unwrap();
+        cfg.dock_place = Some(classify::DockPlace {
+            monitor: monitor.name().cloned().unwrap_or_default(),
+            right: cursor.x > area.position.x as f64 + area.size.width as f64 / 2.0,
+            y: ((middle - area.position.y as f64) / area.size.height as f64).clamp(0.0, 1.0),
+        });
+        crate::settings_window::persist(&cfg);
+    }
+    place(&app);
+    let _ = app.emit_to(LABEL, "ma://dock", ());
+}
+
+/// Where the dock goes: the monitor and side the user chose, else the left of the main one.
+fn home(app: &AppHandle) -> Option<(tauri::Monitor, bool, f64)> {
+    let place = app.state::<AppState>().config.lock().unwrap().dock_place.clone();
+    let chosen = place.as_ref().and_then(|place| {
+        app.available_monitors().ok()?.into_iter().find(|m| m.name() == Some(&place.monitor))
+    });
+    match (chosen, place) {
+        (Some(monitor), Some(place)) => Some((monitor, place.right, place.y)),
+        _ => Some((app.primary_monitor().ok()??, false, 0.5)),
+    }
+}
+
+/// The top left corner of a `size` window on the side of `area`, `y` (0 to 1) of the way down.
+fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), right: bool, y: f64, size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
+    let (at, room) = area;
+    let spare = (room.height as i32 - size.height as i32).max(0);
+    let top = (room.height as f64 * y) as i32 - size.height as i32 / 2;
+    let left = if right { room.width as i32 - size.width as i32 } else { 0 };
+    PhysicalPosition::new(at.x + left, at.y + top.clamp(0, spare))
+}
+
+fn place(app: &AppHandle) {
+    let (width, height) = {
+        let dock = app.state::<Dock>();
+        let window = dock.window.lock().unwrap();
+        if window.grabbed.is_some() {
+            return;
+        }
+        window.size
+    };
+    let (Some(win), Some((monitor, right, y))) = (app.get_webview_window(LABEL), home(app)) else { return };
+    let scale = monitor.scale_factor();
+    let size = PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32);
+    let area = monitor.work_area();
+    let _ = win.set_position(beside((area.position, area.size), right, y, size)); // first: a new monitor can resize it
+    let _ = win.set_size(size);
+}
+
+fn refresh_visibility(app: &AppHandle) {
+    let dock = app.state::<Dock>();
+    let wanted = is_on(app) && !dock.roster.lock().unwrap().agents.is_empty();
+    let Some(win) = app.get_webview_window(LABEL) else {
+        if wanted && !dock.creating.swap(true, Ordering::Relaxed) {
+            create(app);
+            dock.creating.store(false, Ordering::Relaxed);
+        }
+        return;
+    };
+    let sized = dock.window.lock().unwrap().size.1 > 0.0; // the page has drawn it
+    let covered = || home(app).is_some_and(|(m, ..)| {
+        let (p, s) = (m.position(), m.size());
+        foreground::fullscreen_at(p.x + s.width as i32 / 2, p.y + s.height as i32 / 2)
+    });
+    let show = wanted && sized && !covered();
+    if show == win.is_visible().unwrap_or(false) {
+        return;
+    }
+    if show {
+        place(app);
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+    } else {
+        let _ = win.hide();
+    }
+}
+
+fn create(app: &AppHandle) {
+    let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("dock.html".into()))
+        .title("Agents")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .focusable(false) // clicking it must not take you out of what you are doing
+        .visible(false)
+        .build();
+    let win = match built {
+        Ok(win) => win,
+        Err(e) => return crate::boxlog::log(&format!("dock: no window: {e}")),
+    };
+    // Moved to a monitor with another scale, Windows resizes it after we did. Size it again once that's done.
+    let app = app.clone();
+    win.on_window_event(move |event| {
+        if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move { place(&app) });
+        }
+    });
+}
+
+/// Keep the dock up to date for as long as the app runs. Sleeps while there are no agents.
+pub async fn run(app: AppHandle) {
+    load(&app);
+    // A window made while the app is still starting up deadlocks with it.
+    app.state::<Pending>().wait_for_page().await;
+    loop {
+        let dock = app.state::<Dock>();
+        let listed: Vec<(String, u32, u64)> = dock.roster.lock().unwrap().agents.iter()
+            .map(|a| (a.session.clone(), a.pid, a.started)).collect();
+        // A crash or a closed terminal says no goodbye.
+        let gone: Vec<&String> = listed.iter()
+            .filter(|(_, pid, started)| *started != 0 && foreground::process_started(*pid) != Some(*started))
+            .map(|(session, ..)| session).collect();
+        if !gone.is_empty() {
+            dock.roster.lock().unwrap().agents.retain(|a| !gone.contains(&&a.session));
+            dock.lines.lock().unwrap().retain(|session, _| !gone.contains(&session));
+            changed(&app);
+        }
+        refresh_visibility(&app);
+        if listed.len() > gone.len() {
+            let _ = tokio::time::timeout(TICK, dock.changed.notified()).await;
+        } else {
+            dock.changed.notified().await;
+        }
+    }
+}
+
+// ---- across a restart of this app ----
+
+fn file() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("mouse-alerts").join("agents.json"))
+}
+
+fn save(app: &AppHandle) {
+    if let Some((file, json)) = file().zip(serde_json::to_vec(&app.state::<Dock>().roster.lock().unwrap().agents).ok()) {
+        let _ = std::fs::write(file, json);
+    }
+}
+
+fn load(app: &AppHandle) {
+    let saved: Vec<Agent> = file().and_then(|f| std::fs::read(f).ok())
+        .and_then(|json| serde_json::from_slice(&json).ok()).unwrap_or_default();
+    let dock = app.state::<Dock>();
+    let mut roster = dock.roster.lock().unwrap();
+    for agent in saved {
+        // Only while we can tell that it is still the same process.
+        if agent.started != 0 && roster.get(&agent.session).is_none() {
+            roster.agents.push(agent);
+        }
+    }
+}
+
+// ---- clicking an agent ----
+
+/// Show what `session` wants from the user, or else its terminal.
+#[tauri::command]
+pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
+    let pending = app.state::<Pending>();
+    if pending.is_about(&session) {
+        return Ok(()); // it is on the screen
+    }
+    let dock = app.state::<Dock>();
+    let is_parked = dock.asks.lock().unwrap().iter().any(|a| a.session == session && a.parked.is_some());
+    if is_parked || pending.queue.is_waiting(&session) {
+        pending.queue.prefer(&session);
+        dock.unpark(&session);
+        return Ok(());
+    }
+    let (turn, project, title) = {
+        let roster = dock.roster.lock().unwrap();
+        let agent = roster.get(&session).ok_or("That session is gone.")?;
+        (agent.turn.clone(), agent.project.clone(), agent.title.clone())
+    };
+    if let Some(req) = turn {
+        pending.queue.prefer(&session);
+        tauri::async_runtime::spawn(crate::presenter::reopen(app.clone(), req));
+        return Ok(());
+    }
+    match foreground::find_terminal(&project, &title) {
+        Some(window) => {
+            foreground::focus_window(window);
+            Ok(())
+        }
+        None => Err("Open its terminal tab".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dock_sticks_to_its_side_and_stays_on_the_monitor() {
+        let area = (PhysicalPosition::new(3440, -200), PhysicalSize::new(2160, 3840));
+        let size = PhysicalSize::new(60, 400);
+        assert_eq!(beside(area, false, 0.5, size), PhysicalPosition::new(3440, 1520));
+        assert_eq!(beside(area, true, 0.5, size), PhysicalPosition::new(5540, 1520));
+        assert_eq!(beside(area, false, 0.0, size).y, -200);
+        assert_eq!(beside(area, false, 1.0, size).y, 3240);
+        assert_eq!(beside(area, false, 0.5, PhysicalSize::new(60, 9000)).y, -200);
+    }
+}

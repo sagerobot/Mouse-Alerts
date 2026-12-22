@@ -23,6 +23,8 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Formatted messages and picture attachments in the box** (2026-12).
 - **Reply to Claude from the box** (2026-12): the "waiting for you" box shows what Claude said and
   takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
+- **Dock** (2026-12): every running Claude Code and OMP session at the screen edge, and what it is doing.
+  Click one to bring back its box, even after closing it.
 - **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
@@ -32,18 +34,10 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 
 ## Planned (not yet built)
 
-### 1. Bubble dock — the big one
-- **Minimize to a bubble** instead of closing: the box slides to the **middle-left edge** (or bottom)
-  of the main monitor and parks there.
-- **Parked but still answerable**: a bubble stays live — click it to re-expand and Approve/Deny. This
-  needs the real concurrency change (today the daemon shows **one box at a time**).
-- **Multiple alerts at once**: bubbles stack so alerts pile up while you're heads-down (e.g. gaming),
-  and you clear them when you get a second.
-- **In-the-moment choice**: a sleek way to decide, as a box leaves, whether to *dock* it (keep it) or
-  *flick it aside* (drop to the terminal).
-- **Tiny reduced indicator**: a small "you have to answer" dot/bubble near the cursor for the
-  lightweight case (e.g. while you're in VS Code).
-- Color-coded bubbles (see Peacock).
+### 1. More from the dock
+- **Quiet finishes**: a "finished, nothing needed" becomes a mark in the dock instead of a box.
+- **Sub-agents that are stuck** on an approval, shown on their agent's mark.
+- The same list on a phone.
 
 ### 2. Peacock color-coding
 - Tint each box/bubble by the project's **Peacock** color (read `peacock.color` from the project's

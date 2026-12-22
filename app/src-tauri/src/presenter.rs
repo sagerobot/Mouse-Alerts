@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{Decision, ReplyAnswer, Request, RequestKind, Response};
+use protocol::{AgentStatus, Decision, ReplyAnswer, Request, RequestKind, Response};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
@@ -41,6 +41,7 @@ struct Waiting {
 struct ActiveBox {
     id: u64,
     kind: RequestKind,
+    session: String,
     /// The session to send a reply to, and whose next prompt makes this alert out of date.
     /// `None` for approvals.
     waiting: Option<Waiting>,
@@ -62,14 +63,14 @@ enum Verdict {
     Answered(Vec<String>),
     /// The user's reply was handed to the session.
     Replied,
-    /// The session was given a prompt somewhere else.
+    /// The session was given a prompt, or its answer, somewhere else.
     Withdrawn,
 }
 
 /// The queue for the single alert box, and the state of whatever is in it.
 pub struct Pending {
     pub queue: Arc<AlertQueue>,
-    replies: Arc<ReplyDesk>,
+    pub replies: Arc<ReplyDesk>,
     active: Mutex<Option<ActiveBox>>,
     /// Whether the box page has loaded and is listening for `ma://show`.
     page_ready: AtomicBool,
@@ -91,11 +92,11 @@ impl Default for Pending {
 }
 
 impl Pending {
-    fn open(&self, id: u64, kind: RequestKind, waiting: Option<Waiting>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
+    fn open(&self, id: u64, kind: RequestKind, session: &str, waiting: Option<Waiting>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
         let (decide, decided) = oneshot::channel();
         let (shown_tx, shown) = oneshot::channel();
         *self.active.lock().unwrap() =
-            Some(ActiveBox { id, kind, waiting, drafting: false, viewing: false, moved: false, decide: Some(decide), shown: Some(shown_tx) });
+            Some(ActiveBox { id, kind, session: session.to_string(), waiting, drafting: false, viewing: false, moved: false, decide: Some(decide), shown: Some(shown_tx) });
         (decided, shown)
     }
 
@@ -105,6 +106,11 @@ impl Pending {
 
     pub fn is_busy(&self) -> bool {
         self.active.lock().unwrap().is_some()
+    }
+
+    /// Whether the box shows an alert of `session`.
+    pub fn is_about(&self, session: &str) -> bool {
+        self.active.lock().unwrap().as_ref().is_some_and(|a| a.session == session)
     }
 
     fn is_active(&self, id: u64) -> bool {
@@ -175,7 +181,7 @@ impl Pending {
     }
 
     /// Wait until the box page is listening. False if it doesn't get there in time.
-    async fn wait_for_page(&self) -> bool {
+    pub async fn wait_for_page(&self) -> bool {
         let ready = async {
             loop {
                 let changed = self.page_ready_changed.notified();
@@ -359,6 +365,9 @@ fn alert_summary_ready(app: &AppHandle, project: &str, turn: u64, summary: Strin
 
 impl Presenter for TauriPresenter {
     fn observe(&self, req: &Request) {
+        if req.can_reply && req.kind == RequestKind::Notification && !req.has_background_tasks {
+            crate::dock::finished(&self.app, req);
+        }
         // Only Stop notifications carry conversation context.
         if req.last_message.is_empty() && req.recent_messages.is_empty() {
             return;
@@ -399,7 +408,24 @@ impl Presenter for TauriPresenter {
         }
     }
 
+    fn status(&self, status: AgentStatus) {
+        let session = status.session_id.clone();
+        if !crate::dock::status(&self.app, status) {
+            return;
+        }
+        // Answered in its terminal, so take the approval or question off the screen.
+        let pending = self.app.state::<Pending>();
+        pending.queue.answered(&session);
+        let showing = pending.active.lock().unwrap().as_ref()
+            .filter(|a| a.session == session && a.kind != RequestKind::Notification)
+            .map(|a| a.id);
+        if let Some(id) = showing {
+            pending.decide(id, Verdict::Withdrawn);
+        }
+    }
+
     fn prompted(&self, session: &str) {
+        crate::dock::prompted(&self.app, session);
         let pending = self.app.state::<Pending>();
         pending.queue.resumed(session);
         let showing = pending.active.lock().unwrap().as_ref()
@@ -429,45 +455,72 @@ impl Presenter for TauriPresenter {
                     return Decision::Ask.into(); // global mute: defer without showing
                 }
             }
-            let (queue, replies) = {
-                let pending = app.state::<Pending>();
-                (pending.queue.clone(), pending.replies.clone())
-            };
-            let source = alert_source(&req);
-            // While this exists, the session's mod holds on for a reply.
-            let _open = req.can_reply.then(|| replies.alert(&req.session_id));
-            // Survives being bumped off the box by an approval, so a half-written reply does too.
-            static ALERTS: AtomicU64 = AtomicU64::new(0);
-            let alert = ALERTS.fetch_add(1, Ordering::Relaxed);
-            loop {
-                let Some(permit) = queue.admit(req.kind, source).await else {
-                    // This session's notification is already up: point it at the newer turn, so
-                    // it shows that turn's summary instead of a stale one.
-                    let turn = app.state::<crate::settings_window::AppState>()
-                        .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
-                    if let Some(turn) = turn.filter(|_| req.kind == RequestKind::Notification) {
-                        replies.forget_guess(source);
-                        let (quick, is_default) = quick_replies(&app, &req);
-                        emit_to_box(&app, "ma://retarget", json!({
-                            "source": source, "turn": turn, "message": reply_message(&req),
-                            "quickReplies": quick, "quickDefault": is_default,
-                        }));
-                    }
-                    return Decision::Ask.into();
-                };
-                match show(&app, &req, &class, &permit, alert).await {
-                    Outcome::Decided(d) => {
-                        if matches!(req.kind, RequestKind::Notification) {
-                            queue.acknowledge(source);
-                        }
-                        return d.into();
-                    }
-                    Outcome::Answered(answers) => return Response { decision: Decision::Allow, answers },
-                    Outcome::Deferred | Outcome::Replied => return Decision::Ask.into(),
-                    Outcome::Preempted => {} // back in line, behind the approval
+            alert(app, req, class, false).await
+        })
+    }
+}
+
+/// Show a finished session's notification again: the user picked it in the dock.
+pub async fn reopen(app: AppHandle, req: Request) {
+    let class = {
+        let st = app.state::<crate::settings_window::AppState>();
+        let cfg = st.config.lock().unwrap();
+        classify::classify(&req.tool, &req.detail, &req.project_dir, &cfg)
+    };
+    alert(app, req, class, true).await;
+}
+
+/// Take an alert through the queue and the box to its answer. `asked_for`: the user wants to see it.
+async fn alert(app: AppHandle, req: Request, class: Classification, mut asked_for: bool) -> Response {
+    let (queue, replies) = {
+        let pending = app.state::<Pending>();
+        (pending.queue.clone(), pending.replies.clone())
+    };
+    let source = alert_source(&req);
+    let started = tokio::time::Instant::now();
+    // While this exists, the session's mod holds on for a reply.
+    let _open = req.can_reply.then(|| replies.alert(&req.session_id));
+    // Survives being bumped off the box by an approval, so a half-written reply does too.
+    static ALERTS: AtomicU64 = AtomicU64::new(0);
+    let alert = ALERTS.fetch_add(1, Ordering::Relaxed);
+    let _asking = (req.kind != RequestKind::Notification).then(|| crate::dock::ask(&app, alert, &req));
+    loop {
+        let Some(permit) = queue.admit(req.kind, source).await else {
+            // This session's notification is already up: point it at the newer turn, so
+            // it shows that turn's summary instead of a stale one.
+            let turn = app.state::<crate::settings_window::AppState>()
+                .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
+            if let Some(turn) = turn.filter(|_| req.kind == RequestKind::Notification) {
+                replies.forget_guess(source);
+                let (quick, is_default) = quick_replies(&app, &req);
+                emit_to_box(&app, "ma://retarget", json!({
+                    "source": source, "turn": turn, "message": reply_message(&req),
+                    "quickReplies": quick, "quickDefault": is_default,
+                }));
+            }
+            return Decision::Ask.into();
+        };
+        let outcome = show(&app, &req, &class, &permit, alert, asked_for).await;
+        drop(permit);
+        match outcome {
+            Outcome::Decided(_) if req.kind == RequestKind::Notification => {
+                queue.acknowledge(source);
+                crate::dock::seen(&app, source);
+                return Decision::Ask.into();
+            }
+            Outcome::Decided(Decision::Ask) | Outcome::Deferred if req.kind != RequestKind::Notification => {
+                // Not answered here, so far. It may be in the terminal; until then the dock
+                // can bring it back.
+                match tokio::time::timeout_at(started + BACKSTOP, crate::dock::park(&app, alert)).await {
+                    Ok(Some(crate::dock::Unpark::Reopen)) => asked_for = true,
+                    _ => return Decision::Ask.into(),
                 }
             }
-        })
+            Outcome::Decided(d) => return d.into(),
+            Outcome::Answered(answers) => return Response { decision: Decision::Allow, answers },
+            Outcome::Deferred | Outcome::Withdrawn | Outcome::Replied => return Decision::Ask.into(),
+            Outcome::Preempted => {} // back in line, behind the approval
+        }
     }
 }
 
@@ -527,6 +580,11 @@ async fn until_not_typing(app: &AppHandle, id: u64) {
     }
 }
 
+/// Whether `hwnd` is one of our own windows, which is not a place to send the user back to.
+fn is_ours(app: &AppHandle, hwnd: isize) -> bool {
+    app.webview_windows().values().any(|w| w.hwnd().is_ok_and(|h| h.0 as isize == hwnd))
+}
+
 /// How one showing of a box ended.
 enum Outcome {
     /// The user replied to the agent from the box.
@@ -535,6 +593,8 @@ enum Outcome {
     Answered(Vec<String>),
     /// The user clicked something.
     Decided(Decision),
+    /// It was answered somewhere else.
+    Withdrawn,
     /// Nobody answered here (moved on, timed out, or the box can't be shown): ask in the terminal.
     Deferred,
     /// An approval or question needs the box more than this notification does.
@@ -542,7 +602,7 @@ enum Outcome {
 }
 
 /// Show one alert in the box and wait for it to be resolved.
-async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &Permit, alert: u64) -> Outcome {
+async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &Permit, alert: u64, asked_for: bool) -> Outcome {
     let id = permit.id();
     let project = req.project.clone();
     // Read after queueing, so a setting changed meanwhile applies.
@@ -555,13 +615,13 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         let st = app.state::<crate::settings_window::AppState>();
         let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
         *st.engage_hwnd.lock().unwrap() =
-            if qualifying { foreground::foreground_window_handle() } else { None };
+            if qualifying { foreground::foreground_window_handle().filter(|h| !is_ours(app, *h)) } else { None };
         // "Heading to the terminal": set below only if this box ends in OK or VS Code focus.
         st.stay_paused_on_hide.store(false, Ordering::Relaxed);
     }
 
     let (decided, shown) = app.state::<Pending>().open(
-        id, req.kind, (req.kind != RequestKind::Approval).then(|| Waiting {
+        id, req.kind, &req.session_id, (req.kind != RequestKind::Approval).then(|| Waiting {
             session: req.session_id.clone(),
             can_attach: req.can_attach,
             project_dir: req.project_dir.clone(),
@@ -578,7 +638,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
 
     let at_terminal = foreground::is_watching(
         foreground::current_foreground().as_ref(), &project, &req.window_title);
-    let play_sound = crate::settings_window::should_play_sound(
+    let play_sound = !asked_for && crate::settings_window::should_play_sound(
         cfg.sound_enabled, cfg.sound_only_when_away, at_terminal);
 
     let kind = match req.kind {
@@ -651,7 +711,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
             Ok(Verdict::Decision(d)) => Outcome::Decided(d),
             Ok(Verdict::Replied) => Outcome::Replied,
             Ok(Verdict::Answered(answers)) => Outcome::Answered(answers),
-            Ok(Verdict::Withdrawn) | Err(_) => Outcome::Deferred,
+            Ok(Verdict::Withdrawn) | Err(_) => Outcome::Withdrawn,
         },
         _ = async { permit.preempted().await; until_not_typing(app, id).await } => Outcome::Preempted,
         reason = watch_for_dismiss(app, id, req, cfg.suppress_in_vscode) => {
@@ -979,12 +1039,12 @@ mod tests {
     #[test]
     fn a_click_only_answers_the_alert_it_was_made_on() {
         let p = Pending::default();
-        let (mut first, _) = p.open(1, RequestKind::Approval, None);
+        let (mut first, _) = p.open(1, RequestKind::Approval, "", None);
         assert!(p.decide(1, Verdict::Decision(Decision::Allow)));
         assert_eq!(first.try_recv(), Ok(Verdict::Decision(Decision::Allow)));
 
         // The second click of a double-click lands after the next alert took the box.
-        let (mut second, _) = p.open(2, RequestKind::Approval, None);
+        let (mut second, _) = p.open(2, RequestKind::Approval, "", None);
         assert!(!p.decide(1, Verdict::Decision(Decision::Allow)));
         assert!(!p.decide(TEST_BOX_ID, Verdict::Decision(Decision::Allow)));
         assert!(second.try_recv().is_err());
@@ -995,8 +1055,8 @@ mod tests {
     #[test]
     fn closing_an_old_alert_leaves_the_current_one() {
         let p = Pending::default();
-        let _first = p.open(1, RequestKind::Approval, None);
-        let _second = p.open(2, RequestKind::Approval, None);
+        let _first = p.open(1, RequestKind::Approval, "", None);
+        let _second = p.open(2, RequestKind::Approval, "", None);
         p.close(1);
         assert!(p.is_active(2));
         p.close(2);

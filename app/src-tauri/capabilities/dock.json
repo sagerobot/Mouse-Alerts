@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dock",
+  "description": "Capability for the dock of running agents",
+  "windows": ["dock"],
+  "permissions": ["core:default"]
+}

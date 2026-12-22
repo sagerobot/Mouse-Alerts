@@ -44,7 +44,8 @@ listen<SummaryEvent>("ma://alert-summary", (e) => {
 listen<RetargetEvent>("ma://retarget", (e) => {
   if (!current || !retarget(current.box, current.payload, e.payload, messageHandlers(current.payload.id))) return;
   const { box } = current;
-  showEndOfMessage(box);
+  const said = box.querySelector(".ma-message");
+  if (said) said.scrollTop = 0; // a newer message starts at its top, like the first one
   growToFit(box);
   clearTimeout(summaryTimer);
   summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
@@ -63,12 +64,6 @@ function measure(box: HTMLElement) {
 function growToFit(box: HTMLElement) {
   const { height } = measure(box);
   if (height > window.innerHeight + 1) invoke("box_grow", { height });
-}
-
-/** A long message opens at its end: that is where the agent asks for something. */
-function showEndOfMessage(box: HTMLElement) {
-  const said = box.querySelector<HTMLElement>(".ma-message");
-  if (said) said.scrollTop = said.scrollHeight;
 }
 
 // The unsent reply, and which alert it belongs to: an approval can take the box over for a moment.
@@ -147,7 +142,6 @@ listen<Payload>("ma://show", async (e) => {
     await Promise.race([pictures, new Promise((done) => window.setTimeout(done, 300))]);
     if (current?.box !== box) return;
   }
-  showEndOfMessage(box);
   // Size the window to the content, then show it. We measure synchronously:
   // reading offsetHeight forces a layout reflow, which works even when the window has
   // never been painted. (requestAnimationFrame does NOT fire on a cold/hidden WebView2

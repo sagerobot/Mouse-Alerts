@@ -19,6 +19,7 @@ export default defineConfig(async () => ({
         ai: "ai.html",
         enhance: "enhance.html",
         viewer: "viewer.html",
+        dock: "dock.html",
       },
     },
   },

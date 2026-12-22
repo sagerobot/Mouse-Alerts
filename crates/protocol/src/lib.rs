@@ -68,6 +68,34 @@ pub enum ModMessage {
     Prompted { session_id: String },
     /// What the agent expects the user to say next.
     Guessed { session_id: String, text: String },
+    /// What the session is doing, for the dock.
+    Status(AgentStatus),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentStatus {
+    pub session_id: String,
+    pub state: AgentState,
+    /// When it was sent, in ms since 1970. A later one can arrive first.
+    pub at: u64,
+    pub project: String,
+    /// What the session is called; may be empty.
+    #[serde(default)]
+    pub title: String,
+    /// The agent's process, to notice when it is gone; 0 if unknown.
+    #[serde(default)]
+    pub pid: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentState {
+    Working,
+    /// It can't go on without the user: an approval or a question.
+    Waiting,
+    Idle,
+    /// The session ended.
+    Gone,
 }
 
 /// The answer to [`ModMessage::AwaitReply`].
@@ -289,6 +317,9 @@ mod tests {
         let wait = ModMessage::AwaitReply { session_id: "s".into() };
         let parsed: Incoming = serde_json::from_slice(&serde_json::to_vec(&wait).unwrap()).unwrap();
         assert_eq!(parsed, Incoming::Mod(wait));
+        let status = br#"{"mod":"status","session_id":"s","state":"working","at":5,"project":"p","pid":7}"#;
+        let Incoming::Mod(ModMessage::Status(s)) = serde_json::from_slice(status).unwrap() else { panic!("not a status") };
+        assert_eq!((s.state, s.at, s.pid), (AgentState::Working, 5, 7));
         let old_hook = br#"{"kind":"notification","project":"p","project_dir":"d","tool":"","summary":"s","detail":""}"#;
         let Incoming::Alert(req) = serde_json::from_slice(old_hook).unwrap() else { panic!("not an alert") };
         assert!(!req.can_reply && req.agent_id.is_empty());

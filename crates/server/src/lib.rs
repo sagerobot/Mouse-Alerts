@@ -1,12 +1,13 @@
 use classify::{classify, Classification, Config};
 use foreground::{is_watching, ForegroundInfo};
-use protocol::{write_frame, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response};
+use protocol::{write_frame, AgentStatus, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub mod queue;
 pub mod reply;
+pub mod roster;
 
 pub trait Presenter: Send + Sync + 'static {
     /// Called for every request before any suppression decision, so side-effects like caching
@@ -21,6 +22,8 @@ pub trait Presenter: Send + Sync + 'static {
     fn prompted(&self, _session: &str) {}
     /// The agent expects the user to answer `session`'s alert with `text`.
     fn guessed(&self, _session: &str, _text: String) {}
+    /// A session says what it is doing.
+    fn status(&self, _status: AgentStatus) {}
 }
 
 /// Whether to stay out of a sub-agent's business: its request is left to the terminal.
@@ -127,6 +130,10 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::Guessed { session_id, text })) => {
                     presenter.guessed(&session_id, text);
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Status(status))) => {
+                    presenter.status(status);
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::AwaitReply { session_id })) => {

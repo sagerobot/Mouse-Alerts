@@ -24,7 +24,8 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
   (SetForegroundWindow + Esc), SMTC media pause (`pause_active_media` +
   `is_spotify_app_id`), and the "matching VS Code window?" suppression logic. Pure
   predicates are always compiled & unit-tested; the Win32/WinRT glue is `#[cfg(windows)]`.
-- `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain).
+- `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain), the alert queue, and
+  `roster.rs` (which agents are running and what each is doing).
 - `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code or Codex runs; reads the
   hook JSON on stdin and sends a `Request` over the pipe.
 - `claude-mod/` — the Claude Code mod that carries replies back (see "Replying from the box");
@@ -120,7 +121,7 @@ and `submit_answers` returns one string per question in `Response.answers`. For 
 turns those into an `allow` with `updatedInput.answers`, so the terminal never asks. Claude Code shows
 its own prompt at the same time and doesn't stop the hook when you answer there, so the mod's
 `tool.call` hook runs `--prompted` once the question is over. Approvals answered in the terminal have
-the same problem and no fix yet: their box stays until it is closed.
+the same problem; there the session's next status closes the box (see "The dock").
 
 **Background-task suppression:** a **Notification** is silently dropped when Claude only
 paused to wait on a background task — the hook reads the `Stop` payload's `background_tasks`
@@ -179,6 +180,24 @@ on this PC's drives only. Web ones are links, since fetching one would let agent
 `viewer.rs` + `viewer.ts` pop a picture out of the box: a clear window over the monitor's work area,
 created on first use and then hidden, on which the picture animates from where it was clicked. While
 it is open nothing takes the box away (`viewing`); it closes when it loses focus.
+
+## The dock
+
+`dock.rs` + `dock.ts`: a strip at the screen edge with a mark for each agent (working, needs you, finished,
+stopped). It is a window that never takes focus, made when the first agent shows up and hidden when there
+are none or a full-screen window covers its monitor. Nothing in it moves on its own, to keep it free.
+
+- **What agents do** comes from `ModMessage::Status`: Claude Code's `session.state` / `session.end` hooks
+  (`mouse-alerts-hook.exe --status`), and the OMP extension's `report`. `at` orders them, since each has its
+  own connection. "Finished" comes from the notification itself. Codex tells us nothing, so it isn't listed.
+- **Gone:** a session is dropped when it says so or when its process (`pid` + start time) is. The list
+  survives a restart of the daemon in `agents.json`, without what agents said.
+- **Clicking** (`dock_open`): an approval or question that left the box unanswered is parked in
+  `presenter::alert` rather than answered with Ask (the agents show their own prompt meanwhile), and a
+  finished session's `OpenAlert` is kept, so its reply still arrives. `AlertQueue::prefer` puts the picked
+  one in the box at once. With nothing to show, its terminal comes to the front if its tab is active.
+- **Answered in the terminal:** a session that goes from waiting to working takes its approval or question
+  off the screen.
 
 ## OMP
 
