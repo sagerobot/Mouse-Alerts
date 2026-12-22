@@ -1,0 +1,310 @@
+// The edge of the screen swells for each chat that has something for the user, while the bubbles are tucked away. Each has a
+// color of its own, and breathes: the more it matters, the bigger and the more often. The mouse pulls at them like a magnet
+// at ferrofluid, and what comes out furthest shows what waits there. Drawn by hand, and only while something moves.
+import "./swell.css";
+import type { Agent } from "./dock-ui";
+
+/** 0 nothing; 1 it said something; 2 it finished; 3 it needs the user, or they left the box that said it finished; 4 they left
+ *  the box in which it asks something. */
+export type Level = 0 | 1 | 2 | 3 | 4;
+
+export function levelOf(a: Agent): Level {
+  if (a.resting) return 0;
+  if (a.doing === "asking") return a.ignored ? 4 : 3;
+  if (a.doing === "done" && !a.seen) return a.ignored ? 3 : 2;
+  return a.unread ? 1 : 0;
+}
+
+/** How far each level sticks out and how much further with a breath, in px; how long that takes, and how often it does, in ms. */
+const LEVELS = [
+  { wide: 0, more: 0, takes: 0, every: 0 },
+  { wide: 5, more: 1.5, takes: 3200, every: 10_000 },
+  { wide: 7, more: 2.5, takes: 3000, every: 7000 },
+  { wide: 9, more: 4, takes: 2400, every: 4500 },
+  { wide: 11, more: 4, takes: 2200, every: 3400 },
+];
+/** Room for the ripple that goes out from the last level. */
+const RIPPLE_PX = 1;
+/** From the middle of a swell to where it ends. */
+const HALF_PX = 55;
+const APART_PX = 34;
+const MOST = 6;
+/** In a corner they lie around it, on an arc with this radius. */
+const ARC_PX = 34;
+const ARC_HALF_PX = 24;
+const ARC_APART_PX = 14;
+const ARC_ALL_PX = 28;
+const ARC_BASE_PX = 8;
+
+/** How wide the edge has to feel the mouse for these. */
+export const roomFor = (agents: Agent[]): number => {
+  const { wide, more } = LEVELS[Math.max(0, ...agents.map(levelOf))];
+  return wide && Math.ceil(wide + more + RIPPLE_PX);
+};
+/** How far the window reaches from the edge, for what the mouse pulls out. */
+export const REACH_PX = 84;
+
+const HUES = [205, 330, 45, 155, 268, 12, 85, 182];
+const KEPT = "tints";
+
+/** A color for each chat, which it keeps for as long as it is open. No two have the same while there are enough. */
+export function tints(sessions: string[], known: Record<string, number>): Record<string, number> {
+  const out = Object.fromEntries(sessions.filter((s) => s in known).map((s) => [s, known[s]]));
+  for (const s of sessions) {
+    if (s in out) continue;
+    const used = Object.values(out);
+    const times = (hue: number) => used.filter((u) => u === hue).length;
+    out[s] = HUES.reduce((best, hue) => (times(hue) < times(best) ? hue : best));
+  }
+  return out;
+}
+
+let colors: Record<string, number> | undefined;
+function colorsOf(agents: Agent[]): Record<string, number> {
+  const before = colors ?? JSON.parse(localStorage.getItem(KEPT) ?? "{}") as Record<string, number>;
+  colors = tints(agents.map((a) => a.session), before);
+  if (JSON.stringify(colors) !== JSON.stringify(before)) localStorage.setItem(KEPT, JSON.stringify(colors));
+  return colors;
+}
+
+export type Swell = { session: string; level: Level; asks: boolean; unread: number; at: number; wide: number };
+
+/** Where each goes along an edge of `length` px, from its middle, in the order of the bubbles. */
+export function layOut(agents: Agent[], length: number, isCorner: boolean): Swell[] {
+  const waiting = agents.map((a) => ({ session: a.session, level: levelOf(a), asks: a.doing === "asking", unread: a.unread })).filter((s) => s.level);
+  const picked = new Set([...waiting].sort((a, b) => b.level - a.level).slice(0, MOST));
+  const shown = waiting.filter((s) => picked.has(s));
+  const [most, all] = isCorner ? [ARC_APART_PX, ARC_ALL_PX] : [APART_PX, Math.max(0, length - 2 * HALF_PX)];
+  const apart = Math.min(most, all / Math.max(1, shown.length - 1));
+  return shown.map((s, i) => ({ ...s, at: (i - (shown.length - 1) / 2) * apart, wide: LEVELS[s.level].wide }));
+}
+
+/** The mouse pulls from this far, in px from the edge. */
+const PULL_FROM_PX = 130;
+/** From here on it pulls as hard as it can. */
+const PULL_FULL_PX = 35;
+const PULL_PX = 50;
+/** The beam ends this many swells away: one is pulled, and those beside it a little. */
+const BEAM = 1.5;
+
+/** How far the mouse pulls each of those `at` out, when it is at `along` and `out` from the edge. */
+export function pulls(at: number[], along: number, out: number, isCorner: boolean): number[] {
+  const apart = at.length > 1 ? at[1] - at[0] : isCorner ? ARC_APART_PX : APART_PX * 1.3;
+  const near = Math.min(1, Math.max(0, (PULL_FROM_PX - out) / (PULL_FROM_PX - PULL_FULL_PX)));
+  return at.map((a) => PULL_PX * near * near * (3 - 2 * near) * Math.max(0, 1 - ((along - a) / apart / BEAM) ** 2) ** 3);
+}
+
+// ---- drawing them ----
+
+export const swells = Object.assign(document.createElement("canvas"), { className: "swells" });
+
+type Edge = { isCorner: boolean; isFlat: boolean; isRight: boolean; isLow: boolean; length: number };
+type Fluid = Swell & {
+  hue: number;
+  /** How far the mouse pulls it, how far it has come and how fast; and how far its tip leans to one side. */
+  target: number; pull: number; speed: number; tip: number;
+  /** 0 to 1: how much of it is there yet. */
+  grown: number; isLeaving: boolean;
+  breath: number; next: number;
+};
+
+let edge: Edge = { isCorner: false, isFlat: false, isRight: false, isLow: false, length: 0 };
+const fluids = new Map<string, Fluid>();
+let mouse: [number, number] | null = null;
+
+const width = () => (edge.isFlat ? edge.length : REACH_PX);
+const height = () => (edge.isFlat || edge.isCorner ? REACH_PX : edge.length);
+
+/** From along the edge and out of it, to a spot on the canvas. */
+function spot(along: number, out: number): [number, number] {
+  if (edge.isCorner) {
+    const [angle, r] = [Math.PI / 4 + along / ARC_PX, ARC_BASE_PX + out];
+    const [x, y] = [r * Math.cos(angle), r * Math.sin(angle)];
+    return [edge.isRight ? REACH_PX - x : x, edge.isLow ? REACH_PX - y : y];
+  }
+  const [middle, across] = [edge.length / 2 + along, edge.isLow || edge.isRight ? REACH_PX - out : out];
+  return edge.isFlat ? [middle, across] : [across, middle];
+}
+
+/** And back. */
+function place([x, y]: [number, number]): [number, number] {
+  if (edge.isCorner) {
+    const [cx, cy] = [Math.max(0, edge.isRight ? REACH_PX - x : x), Math.max(0, edge.isLow ? REACH_PX - y : y)];
+    return [(Math.atan2(cy, cx) - Math.PI / 4) * ARC_PX, Math.hypot(cx, cy) - ARC_BASE_PX];
+  }
+  const [along, across] = edge.isFlat ? [x, y] : [y, x];
+  return [along - edge.length / 2, edge.isLow || edge.isRight ? REACH_PX - across : across];
+}
+
+/** How far out the fluid is `along` from the middle of the edge. The pulled part is a peak with a wide foot. */
+function surface(f: Fluid, along: number, wide: number, stretch: number): number {
+  const half = (edge.isCorner ? ARC_HALF_PX : HALF_PX) * stretch;
+  const u = Math.min(1, Math.abs(along - f.at) / half);
+  const foot = (1 - u * u) ** 2;
+  const peak = 1 + ((along - f.at - f.tip) / (edge.isCorner ? 11 : 19)) ** 2;
+  return (wide * foot + f.pull * foot ** .5 * peak ** -1.5) * f.grown;
+}
+
+function shape(f: Fluid, wide: number, stretch = 1): Path2D {
+  const path = new Path2D();
+  const half = (edge.isCorner ? ARC_HALF_PX : HALF_PX) * stretch;
+  path.moveTo(...spot(f.at - half, -ARC_BASE_PX));
+  for (let along = -half; along <= half; along += 2) path.lineTo(...spot(f.at + along, surface(f, f.at + along, wide, stretch)));
+  path.lineTo(...spot(f.at + half, -ARC_BASE_PX));
+  path.closePath();
+  return path;
+}
+
+const INK = "#11131a";
+/** What waits in the one that is pulled out: whether it needs the user or is finished, and how many messages are new. */
+function label(pen: CanvasRenderingContext2D, f: Fluid): void {
+  const shows = Math.min(1, Math.max(0, (f.pull - 24) / 12)) * f.grown;
+  if (!shows) return;
+  const parts = [f.level > 1 ? (f.asks ? "!" : "✓") : "", f.unread ? (f.unread > 99 ? "99+" : String(f.unread)) : ""].filter(Boolean);
+  pen.globalAlpha = shows;
+  pen.textAlign = "center";
+  pen.textBaseline = "middle";
+  parts.forEach((text, i) => {
+    const [x, y] = spot(f.at + f.tip, (f.pull + f.wide) * (parts.length > 1 ? .26 + i * .36 : .42));
+    const isMark = i === 0 && f.level > 1;
+    if (isMark) {
+      pen.fillStyle = INK;
+      pen.beginPath();
+      pen.arc(x, y, 7.5, 0, 2 * Math.PI);
+      pen.fill();
+    }
+    pen.fillStyle = isMark ? `hsl(${f.hue} 90% 74%)` : INK;
+    pen.font = `700 ${isMark ? 11 : 13}px "Segoe UI", sans-serif`;
+    pen.fillText(text, x, y + .5);
+  });
+}
+
+function draw(now: number): void {
+  const pen = swells.getContext("2d");
+  if (!pen) return;
+  const scale = window.devicePixelRatio;
+  const [w, h] = [Math.round(width() * scale), Math.round(height() * scale)];
+  if (swells.width !== w || swells.height !== h) {
+    [swells.width, swells.height] = [w, h];
+    Object.assign(swells.style, { width: `${width()}px`, height: `${height()}px` });
+  }
+  pen.setTransform(scale, 0, 0, scale, 0, 0);
+  pen.clearRect(0, 0, width(), height());
+  // The narrow lie over the wide, and what the mouse pulls out over all.
+  const all = [...fluids.values()].sort((a, b) => a.pull - b.pull || b.wide - a.wide);
+  for (const f of all) {
+    const { more, takes } = LEVELS[f.level];
+    const t = f.breath && Math.min(1, (now - f.breath) / takes);
+    const wide = f.wide + more * Math.sin(Math.PI * t) ** 2;
+    pen.fillStyle = `hsl(${f.hue} 85% 66%)`;
+    if (f.level === 4 && t > .25) {
+      const gone = (t - .25) / .75;
+      pen.globalAlpha = .5 * (1 - gone);
+      pen.fill(shape(f, f.wide + (more + RIPPLE_PX) * gone, 1 + .4 * gone));
+    }
+    pen.globalAlpha = .88;
+    pen.fill(shape(f, wide));
+  }
+  const out = all.at(-1);
+  if (out) label(pen, out);
+}
+
+// ---- moving them ----
+
+/** A spring that goes a little too far, as a fluid would. */
+const [STIFF, DAMP] = [230, 19];
+const GROW_MS = 350;
+/** Between frames, while they only breathe: that is slow, and goes on all day. */
+const BREATH_FRAME_MS = 40;
+
+const isStill = () => !!document.querySelector("[data-still]");
+const isOut = () => document.body.matches(".out, .peeking");
+
+/** Take each to where it should be `secs` later. False once nothing moves. */
+function move(secs: number): boolean {
+  const [still, all] = [isStill(), [...fluids.values()].filter((f) => !f.isLeaving).sort((a, b) => a.at - b.at)];
+  const at = mouse && !isOut() ? place(mouse) : undefined;
+  const pulled = at && pulls(all.map((f) => f.at), at[0], at[1], edge.isCorner);
+  all.forEach((f, i) => { f.target = pulled?.[i] ?? 0; });
+  let moves = false;
+  for (const f of fluids.values()) {
+    if (f.isLeaving) f.target = 0;
+    const lean = at && f.target ? Math.max(-1, Math.min(1, (at[0] - f.at) / 30)) * (edge.isCorner ? 6 : 16) : f.tip;
+    if (still) [f.pull, f.speed, f.tip, f.grown] = [f.target, 0, lean, f.isLeaving ? 0 : 1];
+    else {
+      f.speed += (STIFF * (f.target - f.pull) - DAMP * f.speed) * secs;
+      f.pull = Math.max(0, f.pull + f.speed * secs);
+      f.tip += (lean - f.tip) * Math.min(1, 14 * secs);
+      f.grown = Math.min(1, Math.max(0, f.grown + (f.isLeaving ? -1 : 1) * secs * 1000 / GROW_MS));
+      if (Math.abs(f.target - f.pull) < .1 && Math.abs(f.speed) < 1) [f.pull, f.speed] = [f.target, 0];
+      else moves = true;
+      if (Math.abs(lean - f.tip) > .2 || f.grown < 1) moves = true;
+    }
+    if (f.isLeaving && !f.grown) fluids.delete(f.session);
+  }
+  return moves;
+}
+
+let last = 0;
+let frame = 0;
+let later: number | undefined;
+
+function step(): void {
+  frame = 0;
+  later = undefined;
+  const now = performance.now();
+  // Not more than it takes to look smooth, on a screen that draws 240 times a second.
+  if (now - last < 12) return wake();
+  const moves = move(Math.min(.03, (now - last) / 1000));
+  last = now;
+  let breathes = false;
+  let next = Infinity;
+  for (const f of fluids.values()) {
+    const { takes, every } = LEVELS[f.level];
+    if (f.breath && now - f.breath >= takes) f.breath = 0;
+    if (!f.breath && now >= f.next && !isStill() && !isOut() && !document.hidden) f.breath = now;
+    // On a shared beat, or many of them together would never rest.
+    if (now >= f.next) f.next = (Math.floor(now / every) + 1) * every;
+    breathes ||= !!f.breath;
+    next = Math.min(next, f.next);
+  }
+  draw(now);
+  if (moves) wake();
+  else if (breathes) later = window.setTimeout(step, BREATH_FRAME_MS);
+  else if (fluids.size && !isStill()) later = window.setTimeout(step, next - now + 1);
+}
+
+function wake(): void {
+  window.clearTimeout(later);
+  later = undefined;
+  frame ||= requestAnimationFrame(step);
+}
+
+/** The mouse is at this spot of the window, or no longer near. */
+export function feel(at: [number, number] | null): void {
+  const box = swells.getBoundingClientRect();
+  mouse = at && [at[0] - box.x, at[1] - box.y];
+  if (fluids.size) wake();
+}
+
+/** Show who waits, and mark their bubbles in `dock` with the same color. */
+export function showSwells(agents: Agent[], dock: HTMLElement, where: Edge): void {
+  const hues = colorsOf(agents);
+  edge = where;
+  const now = layOut(agents, where.length, where.isCorner);
+  for (const f of fluids.values()) f.isLeaving = !now.some((s) => s.session === f.session);
+  for (const s of now) {
+    const known = fluids.get(s.session);
+    const isNews = known?.level !== s.level;
+    fluids.set(s.session, {
+      target: 0, pull: 0, speed: 0, tip: 0, grown: 0, breath: 0, next: 0, ...known, ...s, hue: hues[s.session], isLeaving: false,
+      ...(isNews && { breath: 0, next: performance.now() + GROW_MS }),
+    });
+  }
+  for (const bubble of dock.querySelectorAll<HTMLElement>(".agent")) {
+    const agent = agents.find((a) => a.session === bubble.dataset.session);
+    bubble.classList.toggle("waits", !!agent && levelOf(agent) > 0);
+    bubble.style.setProperty("--tint-hue", String(hues[bubble.dataset.session!]));
+  }
+  wake();
+}

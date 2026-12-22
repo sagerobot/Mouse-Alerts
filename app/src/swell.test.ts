@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import type { Agent } from "./dock-ui";
+import { layOut, levelOf, pulls, roomFor, tints } from "./swell";
+
+const agent = (session: string, more: Partial<Agent> = {}): Agent => ({ session, project: "p", title: "", doing: "working", since: 0, seen: false, unread: 0, ...more });
+const [asking, done] = [{ doing: "asking" }, { doing: "done" }] as const;
+
+describe("the swells", () => {
+  it("matter more when the user left the box", () => {
+    const all = [{}, { unread: 3 }, { ...done, seen: true, unread: 1 }, done, { ...done, ignored: true }, asking, { ...asking, ignored: true }, { ...done, resting: true }];
+    expect(all.map((more) => levelOf(agent("a", more)))).toEqual([0, 1, 1, 2, 3, 3, 4, 0]);
+    expect(roomFor([agent("a")])).toBe(0);
+    expect(roomFor([agent("a", { unread: 1 }), agent("b", asking)])).toBeGreaterThan(roomFor([agent("a", { unread: 1 })]));
+  });
+
+  it("are one for each chat, overlapping", () => {
+    const all = layOut([agent("a", { unread: 1 }), agent("b"), agent("c", asking), agent("d", done)], 300, false);
+    expect(all.map((s) => [s.session, s.at])).toEqual([["a", -34], ["c", 0], ["d", 34]]);
+    const [one] = layOut([agent("a", done)], 100, false);
+    expect(one.at).toBe(0);
+  });
+
+  it("stay within the edge, and leave out what matters least", () => {
+    const all = layOut([...Array(9).keys()].map((i) => agent(String(i), i === 8 ? asking : { unread: 1 })), 200, false);
+    expect(all).toHaveLength(6);
+    expect(all.at(-1)!.session).toBe("8");
+    expect(Math.max(...all.map((s) => Math.abs(s.at))) + 55).toBeLessThanOrEqual(100);
+  });
+
+  it("lie closer together in a corner", () => {
+    const all = layOut([..."abcdef"].map((s) => agent(s, done)), 200, true);
+    expect(all[5].at - all[0].at).toBeLessThanOrEqual(40);
+  });
+
+  it("follow the mouse, one far more than those beside it, and no others", () => {
+    const at = [-68, -34, 0, 34, 68];
+    const near = pulls(at, 0, 20, false);
+    expect(near[2]).toBeGreaterThan(40);
+    expect(near[1]).toBeCloseTo(near[3]);
+    expect(near[1]).toBeGreaterThan(3);
+    expect(near[1] * 4).toBeLessThan(near[2]);
+    expect([near[0], near[4]]).toEqual([0, 0]);
+    expect(pulls(at, 0, 80, false)[2]).toBeLessThan(near[2]);
+    expect(pulls(at, 0, 200, false)).toEqual([0, 0, 0, 0, 0]);
+    expect(pulls(at, 17, 20, false).filter((p) => p > 0)).toHaveLength(2);
+    expect(pulls([0], 200, 20, false)).toEqual([0]);
+  });
+
+  it("keep their colors", () => {
+    const first = tints(["a", "b", "c"], {});
+    expect(new Set(Object.values(first)).size).toBe(3);
+    const later = tints(["d", "c", "a"], first); // b left
+    expect([later.a, later.c]).toEqual([first.a, first.c]);
+    expect(Object.keys(later).sort()).toEqual(["a", "c", "d"]);
+    expect(new Set(Object.values(later)).size).toBe(3);
+    expect(Object.values(tints([..."abcdefghij"], {}))).toHaveLength(10);
+  });
+});

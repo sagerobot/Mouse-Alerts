@@ -65,6 +65,8 @@ pub struct Dock {
     asks: Mutex<Vec<Ask>>,
     /// Keeps the reply line of finished sessions open while their box is closed.
     lines: Mutex<HashMap<String, OpenAlert>>,
+    /// Who the user left in the box, and since when it did what the box was about: it counts until it does something else.
+    ignored: Mutex<HashMap<String, u64>>,
     window: Mutex<Window>,
     creating: AtomicBool,
     /// The window the user was in before they typed a message in the dock.
@@ -177,6 +179,19 @@ pub fn finished(app: &AppHandle, req: &Request) {
     if is_on(app) {
         let line = app.state::<Pending>().replies.alert(&req.session_id);
         dock.lines.lock().unwrap().insert(req.session_id.clone(), line);
+    }
+    changed(app);
+}
+
+/// The box for what `session` does now came up, and the user left it.
+pub fn ignored(app: &AppHandle, session: &str) {
+    let dock = app.state::<Dock>();
+    {
+        let roster = dock.roster.lock().unwrap();
+        let mut ignored = dock.ignored.lock().unwrap();
+        ignored.retain(|other, _| roster.get(other).is_some());
+        let Some(agent) = roster.get(session) else { return };
+        ignored.insert(session.into(), agent.since);
     }
     changed(app);
 }
@@ -419,6 +434,7 @@ fn shown(place: &DockPlace) -> Value {
 pub fn dock_state(app: AppHandle) -> Value {
     let (dock, news) = (app.state::<Dock>(), app.state::<crate::news::News>());
     let asks = dock.asks.lock().unwrap();
+    let ignored = dock.ignored.lock().unwrap().clone();
     let mut agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().filter(|a| !a.hidden).map(|a| {
         let ask = asks.iter().find(|ask| ask.session == a.session);
         let said = a.turn.as_ref().map(|t| t.last_message.chars().take(MESSAGE_CHARS).collect::<String>());
@@ -429,6 +445,7 @@ pub fn dock_state(app: AppHandle) -> Value {
             "doing": if ask.is_some() { Doing::Asking } else { a.doing },
             "since": a.since,
             "seen": a.seen,
+            "ignored": ignored.get(&a.session) == Some(&a.since),
             "message": said,
             "about": ask.map(|a| &a.about),
             "unread": news.count(&a.session),
@@ -756,36 +773,62 @@ pub fn dock_type(app: AppHandle, on: bool, refocus: bool) {
 }
 
 /// While the dock only shows a bit of itself, clicks go through the rest of its window. `only` is where it
-/// takes them, in CSS px; `None`: everywhere, as usual.
+/// takes them, in CSS px; `None`: everywhere, as usual. With `feels`, the page hears where the mouse is while that is near.
 #[tauri::command]
-pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>) {
+pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>, feels: bool) {
     const LOOK: Duration = Duration::from_millis(40);
+    const LOOK_NEAR: Duration = Duration::from_millis(16);
+    /// In CSS px from the window.
+    const NEAR: f64 = 60.0;
     let Some(win) = app.get_webview_window(LABEL) else { return };
     let turn = app.state::<Dock>().clicks.fetch_add(1, Ordering::Relaxed) + 1;
     let Some(areas) = only else {
         let _ = win.set_ignore_cursor_events(false);
         return;
     };
-    let is_on = {
-        let (app, win, areas) = (app.clone(), win.clone(), areas.clone());
-        move || {
-            let (Ok(cursor), Ok(at), Ok(scale)) = (app.cursor_position(), win.outer_position(), win.scale_factor()) else { return false };
-            let (x, y) = ((cursor.x - at.x as f64) / scale, (cursor.y - at.y as f64) / scale);
-            areas.iter().any(|a| a.holds(x, y))
+    // Where the mouse is in the window, and whether that is near it.
+    let find = {
+        let win = win.clone();
+        move |cursor: (i32, i32)| {
+            let (Ok(at), Ok(size), Ok(scale)) = (win.outer_position(), win.outer_size(), win.scale_factor()) else { return None };
+            let (x, y) = ((cursor.0 - at.x) as f64 / scale, (cursor.1 - at.y) as f64 / scale);
+            let (width, height) = (size.width as f64 / scale, size.height as f64 / scale);
+            Some(((x, y), (-NEAR..width + NEAR).contains(&x) && (-NEAR..height + NEAR).contains(&y)))
         }
     };
-    let mut inside = is_on();
+    let is_on = {
+        let areas = areas.clone();
+        move |(x, y): (f64, f64)| areas.iter().any(|a| a.holds(x, y))
+    };
+    let mut cursor = foreground::cursor_position();
+    let mut inside = cursor.and_then(&find).is_some_and(|(at, _)| is_on(at));
     let _ = win.set_ignore_cursor_events(!inside);
     if areas.is_empty() {
         return;
     }
     tauri::async_runtime::spawn(async move {
+        let mut was_near = false;
+        let mut looks = 0u32;
         loop {
-            tokio::time::sleep(LOOK).await;
+            tokio::time::sleep(if was_near { LOOK_NEAR } else { LOOK }).await;
             if app.state::<Dock>().clicks.load(Ordering::Relaxed) != turn {
+                if was_near {
+                    let _ = app.emit_to(LABEL, "ma://near", Value::Null);
+                }
                 return;
             }
-            if inside == is_on() {
+            let now = foreground::cursor_position();
+            looks = looks.wrapping_add(1);
+            if now == cursor && looks % 8 != 0 { // now and then anyway: the window can have moved instead
+                continue;
+            }
+            cursor = now;
+            let Some((at, is_near)) = cursor.and_then(&find) else { continue };
+            if feels && (is_near || was_near) {
+                let _ = app.emit_to(LABEL, "ma://near", is_near.then_some(at));
+            }
+            was_near = feels && is_near;
+            if inside == is_on(at) {
                 continue;
             }
             inside = !inside;
@@ -794,6 +837,9 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>) {
             let _ = app.run_on_main_thread(move || {
                 if dock.state::<Dock>().clicks.load(Ordering::Relaxed) == turn {
                     let _ = window.set_ignore_cursor_events(!inside);
+                    if inside {
+                        foreground::nudge_mouse(); // or a mouse that rests at the edge by now goes unnoticed
+                    }
                 }
             });
         }

@@ -12,6 +12,8 @@ export type Agent = {
   seen: boolean;
   /** How many of its messages the user hasn't seen. */
   unread: number;
+  /** The box that said so came up, and the user left it. */
+  ignored?: boolean;
   /** What it finished with. */
   message?: string | null;
   /** What it is asking. */

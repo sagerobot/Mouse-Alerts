@@ -523,6 +523,9 @@ async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64)
         };
         let outcome = show(&app, &req, &class, &permit, alert, asked_for).await;
         drop(permit);
+        if matches!(outcome, Outcome::Deferred) {
+            crate::dock::ignored(&app, &req.session_id);
+        }
         match outcome {
             Outcome::Decided(_) if req.kind == RequestKind::Notification => {
                 queue.acknowledge(source);

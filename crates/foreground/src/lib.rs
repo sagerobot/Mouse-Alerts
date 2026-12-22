@@ -117,6 +117,14 @@ pub fn idle() -> std::time::Duration {
 #[cfg(not(windows))]
 pub fn idle() -> std::time::Duration { std::time::Duration::ZERO }
 
+/// Have Windows tell the window under the mouse that it is there, without moving it.
+#[cfg(windows)]
+pub fn nudge_mouse() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT};
+    let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } } };
+    unsafe { SendInput(&[input], core::mem::size_of::<INPUT>() as i32) };
+}
+
 /// Current mouse position in virtual-screen pixels. Thread-safe (`GetCursorPos`).
 #[cfg(windows)]
 pub fn cursor_position() -> Option<(i32, i32)> {

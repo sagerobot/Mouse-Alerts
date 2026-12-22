@@ -190,11 +190,18 @@ it is open nothing takes the box away (`viewing`); it closes when it loses focus
 
 `dock.rs` + `dock.ts`: a bubble at the screen edge for each agent (working, needs you, finished, stopped).
 It is a window that never takes focus, made when the first agent shows up and hidden when there are none or
-a full-screen window covers its monitor, except one of a browser or player (`is_video_app`). Tucked away it is 4 px wide and invisible (12 with the curve
-that shows while someone waits for the user), and widens before the bubbles slide out: a wider one would
-swallow clicks meant for what is under it. Nothing in it moves on its own except the ring of one that works, while the bubbles are out, to keep it
+a full-screen window covers its monitor, except one of a browser or player (`is_video_app`). Tucked away it is 4 px wide and invisible (wider with the
+swells, see below), and widens before the bubbles slide out: a wider one would
+swallow clicks meant for what is under it. Nothing else in it moves on its own except the ring of one that works, while the bubbles are out, to keep it
 free. Finished turns still pop a box; the user wants to be told.
 
+- **The swells** (`swell.ts`): tucked away, the edge swells for each chat with something for the user, in a color the chat
+  keeps (its bubble has a ring of it). `levelOf` says how much it matters: said something, finished, needs the user, and more
+  when they left its box (`dock::ignored`, from `Outcome::Deferred`). That sets its size and how often it breathes. The mouse
+  pulls them out from 130 px away, one and a little of those beside it (`pulls`), and that one shows its count and a mark.
+  They are drawn on a canvas, only while something moves, and breaths at 25 frames a second: CSS animations of the same
+  cost a whole processor core. For this the window is 84 px wide while there are swells, but only a strip at the edge takes the mouse;
+  `dock_clicks` lets the rest through and tells the page where the mouse is (`ma://near`).
 - **What agents do** comes from `ModMessage::Status`: Claude Code's `session.state` / `session.end` hooks
   (`mouse-alerts-hook.exe --status`), and the OMP extension's `report`. `at` orders them, since each has its
   own connection. "Finished" comes from the notification itself. Codex tells us nothing, so it isn't listed.

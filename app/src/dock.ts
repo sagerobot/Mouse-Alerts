@@ -4,20 +4,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showMarkdown } from "./markdown";
 import { fan } from "./fan";
-import { applyLook, applyPlace, dragOrClick, name, news, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
+import { applyLook, applyPlace, dragOrClick, name, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
 import { icons, loadIcons, onIconChange } from "./icons";
 import { halfAt, inOrder, type Half, type Halves } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
 import { fanOut, renderStacks, stayInside } from "./stack";
+import { feel, REACH_PX, roomFor, showSwells, swells } from "./swell";
 import { rightClickPastes } from "./paste";
 
 type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
 
 /** How wide the window is when tucked away: enough to feel the mouse at the edge. */
 const EDGE_PX = 4;
-/** And with the curve that says someone waits for the user. */
-const CURVE_PX = 12;
 /** The same in a corner, where only part of the window counts. */
 const EDGE_CORNER_PX = 7;
 const CURVE_CORNER_PX = 24;
@@ -51,11 +50,6 @@ const SHIFT_MS = 120;
 
 const dock = document.createElement("div");
 dock.className = "dock";
-const curve = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-curve.classList.add("curve");
-curve.setAttribute("viewBox", "0 0 12 130");
-curve.setAttribute("preserveAspectRatio", "none");
-curve.innerHTML = `<path fill="currentColor" d="M0 0C0 32 12 38 12 65S0 98 0 130Z"/>`;
 const card = document.createElement("div");
 card.className = "card";
 const about = document.createElement("div");
@@ -81,7 +75,7 @@ card.append(about, tabs, allRead, list, working, jot);
 /** What to drag the dock by. */
 const handle = Object.assign(document.createElement("div"), { className: "handle", title: "Drag it along the edge, to another edge, or into a corner" });
 dock.append(card, handle);
-document.body.append(curve, dock);
+document.body.append(swells, dock);
 
 let agents: Agent[] = [];
 let scale = 1;
@@ -91,14 +85,34 @@ let roomy = false;
 
 const isIn = (name: string) => document.body.classList.contains(name);
 
+type Area = { x: number; y: number; width: number; height: number };
+let clicked = "";
+/** `clicked` while an answer has only just come up. */
+const NOWHERE = JSON.stringify([[], false]);
+/** Where the window takes the mouse; `null`: everywhere. With `feels`, it hears where the mouse is when that comes near. */
+async function clicks(only: Area[] | null, feels = false): Promise<void> {
+  if (clicked === (clicked = JSON.stringify([only, feels]))) return;
+  await invoke("dock_clicks", { only, feels });
+}
+listen<[number, number] | null>("ma://near", ({ payload }) => feel(payload));
+
+/** The `thin` edge of the tucked window, which is `long`. */
+function strip(thin: number, long: number): Area {
+  const [x, y] = [isIn("right") ? REACH_PX - thin : 0, isIn("bottom") ? REACH_PX - thin : 0];
+  if (isIn("corner")) return { x, y, width: thin, height: thin };
+  return isIn("flat") ? { x: 0, y, width: long + 1, height: thin } : { x, y: 0, width: thin, height: long + 1 };
+}
+
 /** Make the window fit what the page shows, or is about to show. */
 function fit(): Promise<unknown> {
-  const hasNews = !!news(agents);
+  const swelling = roomFor(agents);
   const [width, height] = [dock.offsetWidth, dock.offsetHeight];
   const [beside, tall] = [CARD_PX * scale, CARD_MAX_PX * scale];
-  const tucked = hasNews ? CURVE_PX : EDGE_PX;
+  const tucked = swelling ? REACH_PX : EDGE_PX;
+  // The window has room for what the mouse pulls out, but only its edge takes the mouse.
+  if (!peek) clicks(!roomy && swelling ? [strip(isIn("corner") ? CURVE_CORNER_PX : swelling, isIn("flat") ? width : height)] : null, !roomy && !!swelling);
   if (isIn("corner")) {
-    const small = hasNews ? CURVE_CORNER_PX : EDGE_CORNER_PX;
+    const small = swelling ? REACH_PX : EDGE_CORNER_PX;
     return invoke("dock_fit", roomy ? { width: width + beside, height: Math.max(height, tall), room: 0 } : { width: small, height: small, room: 0 });
   }
   if (isIn("flat")) {
@@ -139,9 +153,9 @@ async function refresh(): Promise<void> {
   dock.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
   showCard();
   await fit();
-  const what = news(agents);
-  if (what) document.body.dataset.news = what;
-  else delete document.body.dataset.news;
+  showSwells(agents, dock, {
+    isCorner: isIn("corner"), isFlat: isIn("flat"), isRight: isIn("right"), isLow: isIn("bottom"), length: isIn("flat") ? dock.offsetWidth : dock.offsetHeight,
+  });
 }
 
 async function open(session: string): Promise<void> {
@@ -247,7 +261,7 @@ function showCard(): void {
     Object.assign(card.style, isIn("right") ? { right: `${far}px` } : { left: `${far}px` });
   }
   card.style.setProperty("--tail", `${middle - at}px`);
-  if (isPeeking() && aimed) aim();
+  if (isPeeking() && clicked !== NOWHERE) aim();
 }
 
 async function look(): Promise<void> {
@@ -367,7 +381,6 @@ function markRead(ids: string[]): void {
 }
 
 /** Where the window takes clicks meanwhile: the card, the bubble, and the edge that brings out the others. */
-let aimed = "";
 function aim(): void {
   const all = dock.getBoundingClientRect();
   const [low, right, thin] = [isIn("bottom"), isIn("right"), isIn("corner") ? EDGE_CORNER_PX : EDGE_PX];
@@ -376,8 +389,7 @@ function aim(): void {
     : new DOMRect(right ? innerWidth - thin : 0, all.y, thin, all.height);
   const only = [card, dock.querySelector(".looking")!].map((e) => e.getBoundingClientRect()).concat(edge)
     .map(({ x, y, width, height }) => ({ x, y, width, height }));
-  if (aimed === (aimed = JSON.stringify(only))) return;
-  invoke("dock_clicks", { only });
+  clicks(only);
 }
 
 function pop({ session, message }: { session: string; message: Message }): void {
@@ -408,8 +420,7 @@ const readingTime = (messages: Message[]) =>
 async function peekAlone(which: Peek): Promise<void> {
   peek = which;
   window.clearTimeout(leaving);
-  aimed = "";
-  await invoke("dock_clicks", { only: [] }); // before the window grows over what the user is doing
+  await clicks([]); // before the window grows over what the user is doing
   roomy = true;
   await fit();
   if (peek !== which) return;
@@ -439,7 +450,7 @@ function endPeek(): void {
   peek = undefined;
   if (!isPeeking()) return;
   document.body.classList.remove("peeking");
-  invoke("dock_clicks", { only: null });
+  clicks(null);
 }
 
 list.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(looking!); });
