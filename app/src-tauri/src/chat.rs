@@ -5,12 +5,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use classify::ChatSize;
 use serde_json::{json, Value};
 use server::reply::Reply;
 use server::transcript::{Homes, Transcript};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use crate::presenter::Pending;
+use crate::settings_window::AppState;
 
 const LABEL: &str = "chat";
 
@@ -23,8 +25,11 @@ pub struct Chats {
     known: Mutex<HashMap<String, Arc<Mutex<Transcript>>>>,
     /// The one in the window.
     shown: Mutex<String>,
+    making: tokio::sync::Mutex<()>,
     /// The window the user was in when it popped out.
     before: Mutex<Option<isize>>,
+    /// The middle of the dock it popped out of, in physical px down the desktop.
+    level: Mutex<f64>,
 }
 
 fn homes() -> Option<Homes> {
@@ -63,11 +68,14 @@ async fn read<T: Send + 'static>(
 #[tauri::command]
 pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
     let started = crate::dock::started(&app, &session);
+    let writable = app.state::<Pending>().replies.can_reach(&session);
     let mut glimpse = read(&app, session, move |t, _| t.glimpse(started)).await?;
     if let Some(said) = &mut glimpse.said {
         *said = said.chars().take(SAID_CHARS).collect();
     }
-    Ok(json!(glimpse))
+    let mut glimpse = json!(glimpse);
+    glimpse["writable"] = json!(writable);
+    Ok(glimpse)
 }
 
 // ---- the window: the dock, popped out ----
@@ -78,9 +86,19 @@ pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
         return Ok(false);
     }
     *app.state::<Chats>().shown.lock().unwrap() = session.to_string();
-    if app.get_webview_window(LABEL).is_some() {
+    if !make(app).await? {
         let _ = app.emit_to(LABEL, "ma://chat", ());
-        return Ok(true);
+    } // a new page looks for itself
+    Ok(true)
+}
+
+/// Make the window, hidden: that can take seconds, so it's done before the user wants it. False if there
+/// already is one.
+pub async fn make(app: &AppHandle) -> Result<bool, String> {
+    let chats = app.state::<Chats>();
+    let _one_at_a_time = chats.making.lock().await;
+    if app.get_webview_window(LABEL).is_some() {
+        return Ok(false);
     }
     let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
         .title("Agents' chat")
@@ -107,17 +125,88 @@ pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The size of the window on a monitor of size `whole`, in CSS px, with room for its shadow.
+fn size(app: &AppHandle, whole: (f64, f64)) -> (f64, f64) {
+    const USUAL: (f64, f64) = (740.0, 960.0);
+    let chosen = app.state::<AppState>().config.lock().unwrap().chat_size;
+    let (width, height) = chosen.map_or((USUAL.0, USUAL.1.min(whole.1 * 0.9)), |s| (s.width, s.height));
+    (within(width, SMALLEST.0, whole.0), within(height, SMALLEST.1, whole.1))
+}
+
+const SMALLEST: (f64, f64) = (430.0, 380.0);
+
+fn within(size: f64, smallest: f64, whole: f64) -> f64 {
+    size.max(smallest).min(whole)
+}
+
 fn place(app: &AppHandle) {
-    /// With room for its shadow.
-    const WIDTH: f64 = 740.0;
-    const TALLEST: f64 = 960.0;
     if let Some(win) = app.get_webview_window(LABEL) {
-        crate::dock::put(app, &win, |monitor| (WIDTH, TALLEST.min(monitor * 0.9)), 0.0);
+        crate::dock::put(app, &win, |whole| size(app, whole), 0.0);
     }
 }
 
-/// The page is ready to come out of the edge, over the dock. Returns how far below its middle the dock
-/// is, in CSS px: near the end of the screen it can't sit level with it.
+/// How far below the middle of the window the dock is, in CSS px: near the end of the screen it can't
+/// sit level with it.
+fn below(app: &AppHandle, win: &WebviewWindow) -> f64 {
+    let level = *app.state::<Chats>().level.lock().unwrap();
+    match (middle(win), win.scale_factor()) {
+        (Some(middle), Ok(scale)) => (level - middle) / scale,
+        _ => 0.0,
+    }
+}
+
+fn middle(win: &WebviewWindow) -> Option<f64> {
+    Some(win.outer_position().ok()?.y as f64 + win.outer_size().ok()?.height as f64 / 2.0)
+}
+
+/// How tall a window around `middle` is when its lower end is at `end`: as [`crate::dock::beside`] places
+/// it, it grows both ways until the other end is at the end of the screen.
+fn reaching(end: f64, middle: f64) -> f64 {
+    if end < 2.0 * middle { 2.0 * (end - middle) } else { end }
+}
+
+/// The user drags an edge of the window: the `side` away from the dock, and/or the upper (-1) or lower (1)
+/// `end`. They hold it (`x`, `y`) CSS px in from those. Returns the new [`below`].
+#[tauri::command]
+pub fn chat_resize(app: AppHandle, side: bool, end: i8, x: f64, y: f64) -> f64 {
+    let Some(win) = app.get_webview_window(LABEL) else { return 0.0 };
+    if let (Some((monitor, right, level)), Ok(cursor)) = (crate::dock::home(&app), app.cursor_position()) {
+        let (area, scale) = (monitor.work_area(), monitor.scale_factor());
+        let whole = (area.size.width as f64 / scale, area.size.height as f64 / scale);
+        let across = (cursor.x - area.position.x as f64) / scale;
+        let down = (cursor.y - area.position.y as f64) / scale;
+        let (mut width, mut height) = size(&app, whole);
+        if side {
+            width = within(if right { whole.0 - across } else { across } + x, SMALLEST.0, whole.0);
+        }
+        if end != 0 {
+            let (to, level) = if end > 0 { (down, level) } else { (whole.1 - down, 1.0 - level) };
+            height = within(reaching(to + y, level * whole.1), SMALLEST.1, whole.1);
+        }
+        {
+            let st = app.state::<AppState>();
+            let mut cfg = st.config.lock().unwrap();
+            // What isn't dragged stays as chosen, also if this monitor is too small for it.
+            let chosen = cfg.chat_size.unwrap_or(ChatSize { width, height });
+            cfg.chat_size = Some(ChatSize {
+                width: if side { width } else { chosen.width },
+                height: if end != 0 { height } else { chosen.height },
+            });
+        }
+        if let (Some((at, size)), Ok(hwnd)) = (crate::dock::spot(&app, |whole| size(&app, whole), 0.0), win.hwnd()) {
+            foreground::place_window(hwnd.0 as isize, (at.x, at.y), (size.width, size.height));
+        }
+    }
+    below(&app, &win)
+}
+
+/// They let go of it: remember the size.
+#[tauri::command]
+pub fn chat_resized(app: AppHandle) {
+    crate::settings_window::persist(&app.state::<AppState>().config.lock().unwrap());
+}
+
+/// The page is ready to come out of the edge, over the dock. Returns [`below`].
 #[tauri::command]
 pub fn chat_pop(app: AppHandle) -> f64 {
     let Some(win) = app.get_webview_window(LABEL) else { return 0.0 };
@@ -125,14 +214,15 @@ pub fn chat_pop(app: AppHandle) -> f64 {
         *app.state::<Chats>().before.lock().unwrap() = foreground::foreground_window_handle();
         place(&app);
     }
-    let middle = |win: &WebviewWindow| Some(win.outer_position().ok()?.y as f64 + win.outer_size().ok()?.height as f64 / 2.0);
-    let below = app.get_webview_window(crate::dock::LABEL)
-        .and_then(|dock| Some((middle(&dock)? - middle(&win)?) / win.scale_factor().ok()?));
+    if let Some(level) = app.get_webview_window(crate::dock::LABEL).and_then(|dock| middle(&dock)) {
+        *app.state::<Chats>().level.lock().unwrap() = level;
+    }
+    let below = below(&app, &win);
     let _ = win.show();
     let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
     crate::dock::set_popped(&app, true);
-    below.unwrap_or(0.0)
+    below
 }
 
 /// It has slid back into the edge. `refocus`: the user goes back to the window they came from.
@@ -148,7 +238,7 @@ pub fn chat_tuck(app: AppHandle, refocus: bool) {
     }
 }
 
-/// The session the window should show.
+/// The session the window should show; empty if the user hasn't opened one.
 #[tauri::command]
 pub fn chat_session(app: AppHandle) -> String {
     app.state::<Chats>().shown.lock().unwrap().clone()
@@ -190,4 +280,22 @@ pub async fn chat_picture(app: AppHandle, session: String, name: String) -> Resu
 pub async fn chat_write(app: AppHandle, session: String, text: String, pictures: Vec<String>) -> Result<(), String> {
     let replies = app.state::<Pending>().replies.clone();
     Ok(replies.write(&session, Reply { text, pictures }).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tauri::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn the_dragged_end_stays_under_the_mouse() {
+        let area = (PhysicalPosition::new(0, 0), PhysicalSize::new(2000, 1000));
+        for level in [0.0, 0.2, 0.5, 0.9] {
+            for end in [950, 1000] {
+                let height = reaching(end as f64, level * 1000.0).round() as u32;
+                let top = crate::dock::beside(area, false, level, PhysicalSize::new(700, height), 0).y;
+                assert_eq!(top + height as i32, end, "{level}");
+            }
+        }
+    }
 }

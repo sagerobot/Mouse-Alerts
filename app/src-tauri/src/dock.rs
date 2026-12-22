@@ -62,6 +62,8 @@ pub struct Dock {
     lines: Mutex<HashMap<String, OpenAlert>>,
     window: Mutex<Window>,
     creating: AtomicBool,
+    /// The window the user was in before they typed a message in the dock.
+    before: Mutex<Option<isize>>,
     /// The chat window is out, with the bubbles in it, so the dock isn't.
     popped: AtomicBool,
     changed: Notify,
@@ -301,7 +303,7 @@ pub fn dock_drop(app: AppHandle) {
 }
 
 /// Where the dock goes: the monitor and side the user chose, else the left of the main one.
-fn home(app: &AppHandle) -> Option<(tauri::Monitor, bool, f64)> {
+pub fn home(app: &AppHandle) -> Option<(tauri::Monitor, bool, f64)> {
     let place = app.state::<AppState>().config.lock().unwrap().dock_place.clone();
     let chosen = place.as_ref().and_then(|place| {
         app.available_monitors().ok()?.into_iter().find(|m| m.name() == Some(&place.monitor))
@@ -314,7 +316,7 @@ fn home(app: &AppHandle) -> Option<(tauri::Monitor, bool, f64)> {
 
 /// The top left corner of a `size` window on the side of `area`, its middle `y` (0 to 1) of the way
 /// down. One of `tallest` in the same place also fits.
-fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), right: bool, y: f64, size: PhysicalSize<u32>, tallest: u32) -> PhysicalPosition<i32> {
+pub fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), right: bool, y: f64, size: PhysicalSize<u32>, tallest: u32) -> PhysicalPosition<i32> {
     let (at, whole) = area;
     let half = tallest.max(size.height).min(whole.height) as i32 / 2;
     let middle = ((whole.height as f64 * y) as i32).clamp(half, whole.height as i32 - half);
@@ -335,14 +337,20 @@ fn place(app: &AppHandle) {
     put(app, &win, |_| (width, height), room);
 }
 
-/// Put `win` where the dock belongs. `size` gets the height of the monitor; all in CSS px.
-pub fn put(app: &AppHandle, win: &WebviewWindow, size: impl Fn(f64) -> (f64, f64), room: f64) {
-    let Some((monitor, right, y)) = home(app) else { return };
+/// Where a window belongs that sits where the dock does. `size` gets that of the monitor; all in CSS px.
+pub fn spot(app: &AppHandle, size: impl Fn((f64, f64)) -> (f64, f64), room: f64) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
+    let (monitor, right, y) = home(app)?;
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
-    let (width, height) = size(area.size.height as f64 / scale);
+    let (width, height) = size((area.size.width as f64 / scale, area.size.height as f64 / scale));
     let size = PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32);
-    let _ = win.set_position(beside((area.position, area.size), right, y, size, (room * scale) as u32)); // first: a new monitor can resize it
+    Some((beside((area.position, area.size), right, y, size, (room * scale) as u32), size))
+}
+
+/// Put `win` in its [`spot`].
+pub fn put(app: &AppHandle, win: &WebviewWindow, size: impl Fn((f64, f64)) -> (f64, f64), room: f64) {
+    let Some((at, size)) = spot(app, size, room) else { return };
+    let _ = win.set_position(at); // first: a new monitor can resize it
     let _ = win.set_size(size);
 }
 
@@ -362,13 +370,21 @@ fn refresh_visibility(app: &AppHandle) {
         if wanted && !dock.creating.swap(true, Ordering::Relaxed) {
             create(app);
             dock.creating.store(false, Ordering::Relaxed);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = crate::chat::make(&app).await {
+                    crate::boxlog::log(&format!("chat: no window: {e}"));
+                }
+            });
         }
         return;
     };
     let sized = dock.window.lock().unwrap().size.1 > 0.0; // the page has drawn it
     let covered = || home(app).is_some_and(|(m, ..)| {
         let (p, s) = (m.position(), m.size());
+        // Over a video it is welcome. In a game it would catch the mouse at the edge.
         foreground::fullscreen_at(p.x + s.width as i32 / 2, p.y + s.height as i32 / 2)
+            && !foreground::current_foreground().is_some_and(|app| foreground::is_video_app(&app.process_name))
     });
     let show = wanted && sized && !covered();
     if show == win.is_visible().unwrap_or(false) {
@@ -402,11 +418,15 @@ fn create(app: &AppHandle) {
     };
     // Moved to a monitor with another scale, Windows resizes it after we did. Size it again once that's done.
     let app = app.clone();
-    win.on_window_event(move |event| {
-        if matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
+    win.on_window_event(move |event| match event {
+        WindowEvent::ScaleFactorChanged { .. } => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { place(&app) });
         }
+        WindowEvent::Focused(false) => {
+            let _ = app.emit_to(LABEL, "ma://dock-away", ());
+        }
+        _ => {}
     });
 }
 
@@ -459,6 +479,27 @@ fn load(app: &AppHandle) {
         if agent.started != 0 && roster.get(&agent.session).is_none() {
             roster.agents.push(agent);
         }
+    }
+}
+
+/// The user types a message in the dock, for which it needs the keyboard, or is done with that.
+/// `refocus`: they go back to the window they came from.
+#[tauri::command]
+pub fn dock_type(app: AppHandle, on: bool, refocus: bool) {
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    let dock = app.state::<Dock>();
+    let mut before = dock.before.lock().unwrap();
+    if on {
+        if before.is_none() {
+            *before = foreground::foreground_window_handle();
+        }
+        let _ = win.set_focusable(true);
+        let _ = win.set_focus();
+        return;
+    }
+    let _ = win.set_focusable(false);
+    if let Some(window) = before.take().filter(|_| refocus) {
+        foreground::focus_window(window);
     }
 }
 

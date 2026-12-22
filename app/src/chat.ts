@@ -57,6 +57,7 @@ async function refresh(): Promise<void> {
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
     b.classList.toggle("picked", b.dataset.session === session);
+    b.addEventListener("contextmenu", () => { pick(b.dataset.session!).then(() => field.focus()); });
   }
   $("agents").replaceChildren(...bubbles);
   document.body.style.setProperty("--count", String(bubbles.length));
@@ -110,7 +111,9 @@ earlier.addEventListener("click", () => {
 // Pictures come in later, and push the end away from under someone who is reading there.
 let followed = true;
 talk.addEventListener("scroll", () => { followed = isAtEnd(); });
-new ResizeObserver(() => { if (followed) talk.scrollTop = talk.scrollHeight; }).observe(list);
+const following = new ResizeObserver(() => { if (followed) talk.scrollTop = talk.scrollHeight; });
+following.observe(list);
+following.observe(talk);
 
 let looking = false;
 async function look(): Promise<void> {
@@ -301,10 +304,38 @@ async function pop(): Promise<void> {
   isOut = true;
   document.body.classList.add("out", "instant");
   await Promise.race([pick(await invoke<string>("chat_session")), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
-  document.body.style.setProperty("--below", `${await invoke<number>("chat_pop")}px`);
+  level(await invoke<number>("chat_pop"));
   field.focus();
   // A hidden window has drawn nothing yet: start from a frame that is on the screen.
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.toggle("popped", isOut)));
+}
+
+/** Keep the bubbles where the dock is: `below` the middle of the window. */
+function level(below: number): void {
+  document.body.style.setProperty("--below", `${below}px`);
+}
+
+for (const edge of document.querySelectorAll<HTMLElement>(".edge")) {
+  const [side, end] = [edge.classList.contains("side"), Number(edge.dataset.end ?? 0)];
+  let held = { x: 0, y: 0 };
+  let isHeld = false;
+  edge.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    edge.setPointerCapture(e.pointerId); // now: the first move can already be off this narrow strip
+    isHeld = true;
+    held = {
+      x: document.body.classList.contains("right") ? e.clientX : innerWidth - e.clientX,
+      y: end < 0 ? e.clientY : innerHeight - e.clientY,
+    };
+  });
+  edge.addEventListener("mousedown", (e) => e.preventDefault()); // or it selects text, and then drags that
+  edge.addEventListener("pointermove", () => {
+    if (isHeld) invoke<number>("chat_resize", { side, end, ...held }).then(level);
+  });
+  edge.addEventListener("lostpointercapture", () => {
+    isHeld = false;
+    invoke("chat_resized");
+  });
 }
 
 /** Back into the edge. What was being written stays. */
@@ -323,5 +354,7 @@ $("pin").addEventListener("click", () => {
 });
 listen("ma://chat-away", () => { if (!isPinned) tuck(false); });
 listen("ma://chat", pop);
-listen("ma://dock", refresh).then(refresh).then(pop);
+listen("ma://dock", refresh).then(refresh).then(async () => {
+  if (await invoke<string>("chat_session")) pop(); // clicked before this page was there
+});
 window.setInterval(look, LOOK_MS);

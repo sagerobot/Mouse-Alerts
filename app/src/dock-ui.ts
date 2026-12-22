@@ -102,6 +102,8 @@ export type Glimpse = {
   /** The helpers at work; `now` is empty while one thinks. */
   agents: { name: string; now?: Step | null }[];
   agents_done: number;
+  /** Whether a message would reach it now. */
+  writable?: boolean;
 };
 
 const MOST_TODOS = 5;

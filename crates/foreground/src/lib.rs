@@ -17,6 +17,20 @@ const TERMINALS: [&str; 6] = [
     "WindowsTerminal.exe", "conhost.exe", "OpenConsole.exe", "wezterm-gui.exe", "alacritty.exe", "Code.exe",
 ];
 
+/// Browsers and players: full screen, they show a video.
+const VIDEO_APPS: [&str; 29] = [
+    "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe", "zen.exe",
+    "chromium.exe", "thorium.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "discord.exe",
+    "vlc.exe", "mpv.exe", "mpvnet.exe", "mpc-hc.exe", "mpc-hc64.exe", "mpc-be.exe", "mpc-be64.exe",
+    "PotPlayer64.exe", "PotPlayerMini64.exe", "wmplayer.exe", "Microsoft.Media.Player.exe", "Plex.exe", "Plex HTPC.exe",
+    "stremio.exe", "kodi.exe",
+];
+
+/// Whether a full-screen window of this program is a video rather than a game.
+pub fn is_video_app(process_name: &str) -> bool {
+    VIDEO_APPS.iter().any(|app| process_name.eq_ignore_ascii_case(app))
+}
+
 /// Whether the user is already looking at the agent: the foreground window is its project's VS Code
 /// window, or the terminal tab titled `window_title` (empty when the agent didn't say).
 pub fn is_watching(fg: Option<&ForegroundInfo>, project: &str, window_title: &str) -> bool {
@@ -449,6 +463,18 @@ pub fn focus_window(hwnd: isize) {
 #[cfg(not(windows))]
 pub fn focus_window(_hwnd: isize) {}
 
+/// Move and resize `hwnd` in one go, so it doesn't jump in between. In physical px.
+#[cfg(windows)]
+pub fn place_window(hwnd: isize, (x, y): (i32, i32), (width, height): (u32, u32)) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER};
+    let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+    unsafe { let _ = SetWindowPos(hwnd, None, x, y, width as i32, height as i32, SWP_NOACTIVATE | SWP_NOZORDER); }
+}
+
+#[cfg(not(windows))]
+pub fn place_window(_hwnd: isize, _at: (i32, i32), _size: (u32, u32)) {}
+
 /// Bring `hwnd` to the foreground and send it Esc, to drop a fullscreen video back to windowed.
 /// `SetForegroundWindow` is allowed here because the caller fires this right after the user
 /// clicked our box, so our process holds the last-input privilege Windows requires.
@@ -640,6 +666,12 @@ mod tests {
         assert!(is_vscode("Code.exe"));
         assert!(is_vscode("code.exe"));
         assert!(!is_vscode("chrome.exe"));
+    }
+
+    #[test]
+    fn tells_videos_from_games() {
+        assert!(is_video_app("Firefox.exe") && is_video_app("vlc.exe"));
+        assert!(!is_video_app("Wow.exe") && !is_video_app(""));
     }
 
     #[test]

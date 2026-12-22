@@ -29,6 +29,19 @@ main > * { opacity: 0; translate: -16px; transition: opacity 80ms, translate 200
 .right.popped main { clip-path: inset(-26px 0 -26px -26px round var(--round)); }
 .right:not(.popped) main > * { translate: 16px; }
 [data-still] :is(main, main > *) { transition: none !important; }
+/* What to resize it by: just outside its edge, for the scroll bar is just inside. */
+.edge { display: none; position: fixed; z-index: 1; touch-action: none; }
+.popped .edge { display: block; }
+.side { inset: 14px 14px 14px auto; width: 15px; cursor: ew-resize; }
+.right .side { inset: 14px auto 14px 14px; }
+[data-end] { inset: auto 26px 4px 0; height: 14px; cursor: ns-resize; }
+[data-end="-1"] { inset: 4px 26px auto 0; }
+.right [data-end] { inset: auto 0 4px 26px; }
+.right [data-end="-1"] { inset: 4px 0 auto 26px; }
+.side[data-end] { inset: auto 12px 2px auto; width: 26px; height: 26px; cursor: nwse-resize; }
+.side[data-end="-1"] { inset: 2px 12px auto auto; cursor: nesw-resize; }
+.right .side[data-end] { inset: auto auto 2px 12px; cursor: nesw-resize; }
+.right .side[data-end="-1"] { inset: 2px auto auto 12px; cursor: nwse-resize; }
 header { display: flex; align-items: center; gap: 6px; padding: 12px 16px 10px; border-bottom: 1px solid color-mix(in srgb, var(--ma-fg) 14%, transparent); }
 header > div { flex: 1; min-width: 0; }
 h1 { margin: 0; font-size: 1.05em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -74,7 +87,7 @@ time { display: block; margin-top: 3px; font-size: .78em; opacity: .5; }
 #asking[hidden] { display: none; }
 #asking span { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 #asking button { flex: none; padding: 6px 14px; border: 0; border-radius: 7px; background: #fab387; color: #11111b; font-weight: 600; cursor: pointer; }
-textarea { display: block; box-sizing: border-box; width: 100%; max-height: 35vh; padding: 10px 13px; resize: none; border: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); border-radius: 12px; background: color-mix(in srgb, #000 20%, transparent); color: inherit; font: inherit; line-height: 1.4; }
+textarea { scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; display: block; box-sizing: border-box; width: 100%; max-height: 35vh; padding: 10px 13px; resize: none; border: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); border-radius: 12px; background: color-mix(in srgb, #000 20%, transparent); color: inherit; font: inherit; line-height: 1.4; }
 textarea:focus { outline: 2px solid var(--cat); outline-offset: -1px; }
 textarea::placeholder { color: var(--ma-fg); opacity: .55; }
 textarea:disabled { border-style: dashed; background: none; }

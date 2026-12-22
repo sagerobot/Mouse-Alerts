@@ -84,6 +84,9 @@ pub struct Config {
     /// Where the user put that dock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dock_place: Option<DockPlace>,
+    /// How big the user made the chat that pops out of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_size: Option<ChatSize>,
     /// Our add-ons ask agents to end a question with replies the box can offer as buttons.
     #[serde(default = "default_agent_choices")]
     pub agent_choices: bool,
@@ -114,6 +117,13 @@ pub struct DockPlace {
     pub monitor: String,
     pub right: bool,
     pub y: f64,
+}
+
+/// In CSS px, so it looks the same on every monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct ChatSize {
+    pub width: f64,
+    pub height: f64,
 }
 
 /// The AI-suggestions endpoint (any OpenAI-compatible server; LM Studio by default).
@@ -332,6 +342,7 @@ impl Default for Config {
             answer_from_box: default_answer_from_box(),
             dock: default_dock(),
             dock_place: None,
+            chat_size: None,
             agent_choices: default_agent_choices(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
             subagent_alerts: false,
@@ -767,8 +778,10 @@ mod tests {
         let old: Config = toml::from_str("").unwrap();
         assert!(old.dock && old.dock_place.is_none());
         let place = DockPlace { monitor: r"\\.\DISPLAY1".into(), right: true, y: 0.25 };
-        let c = Config { dock_place: Some(place.clone()), ..Default::default() };
-        assert_eq!(Config::from_toml(&c.to_toml().unwrap()).unwrap().dock_place, Some(place));
+        let size = Some(ChatSize { width: 900.0, height: 612.5 });
+        let c = Config { dock_place: Some(place.clone()), chat_size: size, ..Default::default() };
+        let back = Config::from_toml(&c.to_toml().unwrap()).unwrap();
+        assert_eq!((back.dock_place, back.chat_size), (Some(place), size));
     }
 
     fn qr() -> QuickReplyConfig {

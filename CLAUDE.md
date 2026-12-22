@@ -187,7 +187,7 @@ it is open nothing takes the box away (`viewing`); it closes when it loses focus
 
 `dock.rs` + `dock.ts`: a bubble at the screen edge for each agent (working, needs you, finished, stopped).
 It is a window that never takes focus, made when the first agent shows up and hidden when there are none or
-a full-screen window covers its monitor. Tucked away it is 4 px wide and invisible (12 with the curve
+a full-screen window covers its monitor, except one of a browser or player (`is_video_app`). Tucked away it is 4 px wide and invisible (12 with the curve
 that shows while someone waits for the user), and widens before the bubbles slide out: a wider one would
 swallow clicks meant for what is under it. Nothing in it moves on its own, to keep it
 free. Finished turns still pop a box; the user wants to be told.
@@ -208,6 +208,9 @@ free. Finished turns still pop a box; the user wants to be told.
 - **The chat is the dock popped out**, not a window of its own: no title bar or taskbar button. Its page draws
   the same bubbles in the same place (`chat_pop` returns the offset), so the swap doesn't show, and the panel
   grows out of the strip behind them. It goes back after sending, on Esc and on losing focus, unless pinned.
+  Dragging an edge resizes it around the dock (`chat_resize`); the size is kept in `chat_size`.
+- **Right-clicking a bubble** puts a field in its card. The dock can't take the keyboard otherwise, so that
+  clicking it leaves the user where they are; `dock_type` lets it for as long as they type.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
   no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
   the line of its alert, once it is done.

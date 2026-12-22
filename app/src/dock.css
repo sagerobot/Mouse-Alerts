@@ -81,4 +81,17 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .helper b { font-weight: 600; color: var(--ma-fg); }
 .more { opacity: .55; }
 
+.jot { display: none; margin-top: 8px; }
+.jotting .jot { display: block; }
+.jotting .card section { display: none; }
+.jot textarea {
+  display: block; box-sizing: border-box; width: 100%; max-height: calc(150px * var(--s)); padding: 7px 10px; resize: none;
+  border: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); border-radius: 9px; background: color-mix(in srgb, #000 20%, transparent);
+  color: inherit; font: inherit; font-size: calc(13px * var(--s)); scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent;
+}
+.jot textarea:focus { outline: 2px solid #89b4fa; outline-offset: -1px; }
+.jot textarea::placeholder { color: var(--ma-fg); opacity: .55; }
+.jot div:not(:empty) { margin-top: 5px; opacity: .75; }
+.jot .failed { color: var(--ma-danger); opacity: 1; }
+
 [data-still] :is(.curve, .agent, .face, .card) { transition: none !important; }

@@ -17,6 +17,8 @@ const LEAVE_MS = 350;
 const SLIDE_MS = 200;
 const NOTE_MS = 3000;
 const LOOK_MS = 1000;
+/** Long enough to see that it was sent. */
+const SENT_MS = 600;
 
 const dock = document.createElement("div");
 dock.className = "dock";
@@ -27,6 +29,17 @@ curve.setAttribute("preserveAspectRatio", "none");
 curve.innerHTML = `<path fill="currentColor" d="M0 0C0 32 12 38 12 65S0 98 0 130Z"/>`;
 const card = document.createElement("div");
 card.className = "card";
+const about = document.createElement("div");
+const jot = document.createElement("form");
+jot.className = "jot";
+const field = document.createElement("textarea");
+field.rows = 1;
+field.setAttribute("aria-label", "Quick message");
+const status = document.createElement("div");
+status.setAttribute("role", "status");
+jot.append(field, status);
+card.append(about, jot);
+dock.append(card);
 document.body.append(curve, dock);
 
 let agents: Agent[] = [];
@@ -53,7 +66,8 @@ async function refresh(): Promise<void> {
   root.style.setProperty("--ma-text-scale", String(scale));
   root.toggleAttribute("data-still", state.reduceMotion);
   document.body.classList.toggle("right", state.right);
-  dock.replaceChildren(...renderAgents(agents, Date.now(), open), card);
+  for (const old of dock.querySelectorAll(".agent")) old.remove();
+  card.before(...renderAgents(agents, Date.now(), open)); // the card stays put, or its field would lose the keyboard
   showCard();
   await fit();
   const what = news(agents);
@@ -86,8 +100,14 @@ function showCard(): void {
   const bubble = [...dock.querySelectorAll<HTMLElement>(".agent")].find((b) => b.dataset.session === looking);
   bubble?.classList.add("looking");
   card.classList.toggle("shown", !!agent);
-  if (!agent || !bubble) return;
-  card.replaceChildren(...renderCard(agent, glimpse, Date.now()));
+  if (!agent || !bubble) return stopJotting(true);
+  about.replaceChildren(...renderCard(agent, glimpse, Date.now()));
+  if (jotting) {
+    // It stays on: right after a message, the line to the agent is gone for a moment.
+    field.placeholder = glimpse?.writable === false ? "To write to this agent from here, restart its session once" : "Quick message, Enter to send";
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+  }
   if (note) card.querySelector(".what")!.textContent = note;
   // Beside its bubble, as far as the window reaches.
   const above = dock.getBoundingClientRect().top;
@@ -119,10 +139,83 @@ window.setInterval(look, LOOK_MS);
 window.addEventListener("resize", showCard);
 dock.addEventListener("mouseover", (e) => {
   const bubble = (e.target as Element).closest<HTMLElement>(".agent");
-  if (bubble) lookAt(bubble.dataset.session);
+  if (bubble && !jotting) lookAt(bubble.dataset.session);
 });
 
+// ---- a quick message, by right-clicking a bubble ----
+
+let jotting = false;
+let sending = false;
+/** What was typed but not sent, by session. */
+const drafts = new Map<string, string>();
+
+function say(text: string, failed = false): void {
+  status.textContent = text;
+  status.classList.toggle("failed", failed);
+  showCard();
+}
+
+async function startJotting(session: string): Promise<void> {
+  lookAt(session);
+  jotting = true;
+  document.body.classList.add("jotting");
+  field.value = drafts.get(session) ?? "";
+  say("");
+  await invoke("dock_type", { on: true, refocus: false });
+  field.focus();
+}
+
+function stopJotting(refocus: boolean): void {
+  if (!jotting) return;
+  jotting = false;
+  document.body.classList.remove("jotting");
+  invoke("dock_type", { on: false, refocus });
+  showCard();
+  if (!dock.matches(":hover")) leave();
+}
+
+async function send(): Promise<void> {
+  const [text, to] = [field.value.trim(), looking];
+  if (!text || !to || sending) return;
+  sending = true;
+  say("Sending…");
+  const isHere = () => jotting && looking === to;
+  try {
+    await invoke("chat_write", { session: to, text, pictures: [] });
+    drafts.delete(to);
+    if (isHere()) {
+      field.value = "";
+      say("Sent");
+      window.setTimeout(() => { if (isHere() && !field.value) stopJotting(true); }, SENT_MS);
+    }
+  } catch (error) {
+    if (isHere()) say(`Not sent. ${error}`, true);
+  } finally {
+    sending = false;
+  }
+}
+
+dock.addEventListener("contextmenu", (e) => {
+  const session = (e.target as Element).closest<HTMLElement>(".agent")?.dataset.session;
+  if (!session) return;
+  if (jotting && session === looking) stopJotting(true);
+  else startJotting(session);
+});
+jot.addEventListener("pointerdown", (e) => e.stopPropagation()); // selecting text doesn't drag the dock
+field.addEventListener("input", () => {
+  if (looking) drafts.set(looking, field.value);
+  say("");
+});
+field.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") stopJotting(true);
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  send();
+});
+listen("ma://dock-away", () => stopJotting(false));
+
 function away(): void {
+  stopJotting(false);
   document.body.classList.remove("out");
   lookAt(undefined);
 }
@@ -135,7 +228,9 @@ dock.addEventListener("mouseenter", async () => {
   }
   document.body.classList.add("out");
 });
-dock.addEventListener("mouseleave", () => {
+dock.addEventListener("mouseleave", leave);
+function leave(): void {
+  if (jotting) return;
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
     away();
@@ -144,7 +239,7 @@ dock.addEventListener("mouseleave", () => {
       fit();
     }, SLIDE_MS);
   }, LEAVE_MS);
-});
+}
 dragOrClick(dock, (x, y) => { invoke("dock_drag", { x, y }); }, () => { invoke("dock_drop"); });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
