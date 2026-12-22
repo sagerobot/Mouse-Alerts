@@ -39,14 +39,10 @@ pub struct AppState {
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
     pub engage_hwnd: Mutex<Option<isize>>,
-    /// The project's VS Code window found (via enumeration) for the current qualifying alert —
-    /// the target for `answer_question`'s click-to-answer keystroke. `None` when no unique
-    /// match was found (or the kind doesn't qualify), in which case answering is a no-op.
-    pub answer_target: std::sync::Mutex<Option<isize>>,
     /// True when `present()` auto-paused media for a Question box (only on a real Playing→Paused
     /// transition). Read + cleared (`swap`) at box-hide to decide whether to auto-resume, gated by
     /// `stay_paused_on_hide`. Also cleared by the manual pause/play button (`toggle_media`) so the
-    /// user's own control isn't fought. `engage_alert`/`answer_question` do NOT touch it.
+    /// user's own control isn't fought. `engage_alert` does NOT touch it.
     pub auto_paused: AtomicBool,
     /// Set when the current box's resolution means the user is "heading to the terminal"
     /// (OK/engage click, or focusing the matching VS Code window) — in that case the

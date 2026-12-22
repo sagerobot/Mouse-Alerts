@@ -32,13 +32,7 @@ pub struct Request {
     /// and non-Stop requests (which never set it) stay false.
     #[serde(default)]
     pub has_background_tasks: bool,
-    /// Structured AskUserQuestion options (label + description) for card rendering.
-    /// `#[serde(default)]` so older frames / non-question tools still deserialize.
-    #[serde(default)]
-    pub options: Vec<QuestionOption>,
-    /// The full AskUserQuestion question list (label options + multiSelect per question).
-    /// `#[serde(default)]` so older frames / non-question tools deserialize. `summary`/`options`
-    /// stay derived from `questions[0]` for back-compat rendering.
+    /// What a Question asks. The answers come back in [`Response::answers`], in the same order.
     #[serde(default)]
     pub questions: Vec<QuestionSpec>,
     /// The last ~2 exchanges (up to 4 user/assistant messages, oldest first), populated by the
@@ -66,7 +60,8 @@ pub struct Request {
 pub enum ModMessage {
     /// The session went idle: hold the line until its alert is answered. Gets a [`ReplyAnswer`].
     AwaitReply { session_id: String },
-    /// The session was given a prompt, so an alert saying it is waiting is out of date.
+    /// The session was given a prompt or an answer, so an alert saying it is waiting, or its
+    /// question, is out of date.
     Prompted { session_id: String },
 }
 
@@ -87,21 +82,29 @@ pub enum Incoming {
     Alert(Request),
 }
 
-/// One selectable answer for an AskUserQuestion, shown as a card in the box.
+/// One selectable answer, shown as a card in the box.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionOption {
     pub label: String,
     pub description: String,
 }
 
-/// One question within an AskUserQuestion call (the tool can carry several).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One question; an agent can ask several at once.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuestionSpec {
     pub question: String,
+    /// Empty when the answer is typed.
+    #[serde(default)]
     pub options: Vec<QuestionOption>,
-    /// True when the user may pick more than one option (per-question `multiSelect`).
+    /// True when the user may pick more than one option.
     #[serde(default)]
     pub multi_select: bool,
+    /// Options (by index) the agent picked in advance.
+    #[serde(default)]
+    pub selected: Vec<usize>,
+    /// Text the agent filled in in advance.
+    #[serde(default)]
+    pub value: String,
 }
 
 /// One recent conversation message (context for AI reply suggestions).
@@ -120,9 +123,18 @@ pub enum Decision {
     Ask,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub decision: Decision,
+    /// The user's answer to each of the request's questions; empty when they didn't answer here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<String>,
+}
+
+impl From<Decision> for Response {
+    fn from(decision: Decision) -> Self {
+        Self { decision, answers: Vec::new() }
+    }
 }
 
 pub fn write_frame<W: Write, T: Serialize>(w: &mut W, msg: &T) -> io::Result<()> {
@@ -192,18 +204,8 @@ mod tests {
     }
 
     #[test]
-    fn request_defaults_options_when_absent() {
-        let json = br#"{"kind":"question","project":"p","project_dir":"d","tool":"AskUserQuestion","summary":"q","detail":"A\nB"}"#;
-        let mut framed = Vec::new();
-        framed.extend_from_slice(&(json.len() as u32).to_le_bytes());
-        framed.extend_from_slice(json);
-        let back: Request = read_frame(&mut Cursor::new(framed)).unwrap();
-        assert!(back.options.is_empty());
-    }
-
-    #[test]
     fn response_round_trips() {
-        let resp = Response { decision: Decision::Deny };
+        let resp = Response { decision: Decision::Allow, answers: vec!["SQLite".into()] };
         let mut buf = Vec::new();
         write_frame(&mut buf, &resp).unwrap();
         let back: Response = read_frame(&mut Cursor::new(buf)).unwrap();
@@ -236,6 +238,7 @@ mod tests {
             question: "Which DB?".into(),
             options: vec![QuestionOption { label: "PG".into(), description: "x".into() }],
             multi_select: true,
+            ..Default::default()
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &q).unwrap();

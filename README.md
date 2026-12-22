@@ -17,7 +17,7 @@ When you vibe-code with an agent on a second monitor and watch something on your
 - **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
 - **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
 - **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're looking at that project's own VS Code window or OMP terminal tab.)
-- **Reply from the box.** When the agent finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. (Claude Code and OMP. In OMP you can answer its questions this way too.)
+- **Reply from the box.** When the agent finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. (Claude Code and OMP.)
 - **Leaves you alone about sub-agents.** Only the agent you're talking to pops a box. When it is just waiting for its helpers, nothing pops until they're all done.
 - **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. An agent that finishes ten turns while you're away leaves one notice, not ten.
 - **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears under your cursor, and the second half of a double-click can't approve the next request.
@@ -102,7 +102,7 @@ Once installed, just use Claude Code normally. When it needs approval:
 
 - **Calm box** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
 - **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
-- **Question** — when Claude asks a multiple-choice question, the box shows it with its options. Click an option to answer, or **Answer in terminal**.
+- **Question** — when Claude Code or OMP asks you something, the box shows it with its options. Click one, tick several, or type your own answer; the answer goes straight back to the agent. Or choose **In terminal** to answer there.
 
 - **Waiting for you** — what Claude said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
 

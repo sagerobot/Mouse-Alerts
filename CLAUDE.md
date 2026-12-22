@@ -115,6 +115,13 @@ schema parsing isolated in that module.
 Three `RequestKind`s: **Approval** (Approve/Deny in the box), **Question**
 (`AskUserQuestion`), **Notification** (the Stop-hook "Claude is waiting").
 
+**Answering questions:** `app/src/question.ts` renders `Request.questions` (pick-one, pick-many, typed)
+and `submit_answers` returns one string per question in `Response.answers`. For Claude Code the hook
+turns those into an `allow` with `updatedInput.answers`, so the terminal never asks. Claude Code shows
+its own prompt at the same time and doesn't stop the hook when you answer there, so the mod's
+`tool.call` hook runs `--prompted` once the question is over. Approvals answered in the terminal have
+the same problem and no fix yet: their box stays until it is closed.
+
 **Background-task suppression:** a **Notification** is silently dropped when Claude only
 paused to wait on a background task — the hook reads the `Stop` payload's `background_tasks`
 array (Claude Code ≥ 2.1.145) and sets `Request.has_background_tasks`; the daemon suppresses
@@ -140,7 +147,7 @@ The `Stop` hook still raises the alert and still never waits. The mod only carri
    the two by session id. The daemon answers `again` after 540 s because `$.process.run` stops at 600.
 3. The box's `submit_reply` hands the text over; the mod calls
    `$.prompt.submit({ text, asUser: true })`. An undelivered reply keeps the box open with the text.
-4. `prompt.submit` runs `--prompted <session>`, which withdraws an alert that is out of date.
+4. `prompt.submit` runs `--prompted <session>`, which withdraws an alert or question that is out of date.
 
 Don't move this to the Stop hook: a hook's output reaches Claude as "not user input", and a Stop
 hook that waits freezes the terminal. Don't use the mod API's `consent` either; that is only for
@@ -159,9 +166,8 @@ OMP loads it at session start.
 - **Finished:** `agent_end` without `willContinue`, main agent only, not after Esc. OMP holds that
   back while a background job or sub-agent can still wake the agent. `session_stop` is not enough: it
   is skipped when background work ends without waking the agent.
-- **Questions** (`ask`): a `question` request with `can_reply`. The answer goes back with
-  `pi.sendUserMessage`; OMP closes its form when a message arrives. Options are clickable only when the
-  form is a single pick-one question.
+- **Questions** (`ask`): `readForm` turns the HTML form into the same `questions` Claude Code sends. The
+  answers go back with `pi.sendUserMessage`; OMP closes its form when a message arrives.
 - **Approvals:** `tool_approval_requested` → `ctx.resolveToolApproval`. The box and OMP's own dialog
   are both live; whichever is answered first wins, and hanging up the pipe withdraws the box.
 - A throw in a socket callback would crash the user's OMP session, and a throw in `tool_call` blocks

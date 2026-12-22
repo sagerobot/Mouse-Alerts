@@ -252,7 +252,13 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
             "summary":"","detail":"C:/proj/src/auth.rs",
             "dangerous":false,"reasons":[],"category":"edit","peacockColor":serde_json::Value::Null }),
         serde_json::json!({ "kind":"question","project":"my-portfolio-site","tool":"AskUserQuestion",
-            "summary":"Which database?","detail":"Postgres\nSQLite\nMySQL",
+            "summary":"","detail":"The site needs somewhere to keep its comments.","answerable":true,
+            "questions":[
+                { "question":"Which database?", "multi_select":false, "selected":[0], "value":"", "options":[
+                    { "label":"SQLite", "description":"One file, nothing to run" },
+                    { "label":"Postgres", "description":"Its own server" }] },
+                { "question":"What should comments support?", "multi_select":true, "selected":[], "value":"", "options":[
+                    { "label":"Replies", "description":"" }, { "label":"Images", "description":"" }] }],
             "dangerous":false,"reasons":[],"category":"ask","peacockColor":"#d4a72c" }),
         serde_json::json!({ "kind":"notification","project":"dotfiles","tool":"",
             "summary":"Claude is waiting for you","detail":"",
@@ -347,7 +353,6 @@ pub fn run() {
             paused: std::sync::atomic::AtomicBool::new(false),
             sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
             engage_hwnd: std::sync::Mutex::new(None),
-            answer_target: std::sync::Mutex::new(None),
             auto_paused: std::sync::atomic::AtomicBool::new(false),
             stay_paused_on_hide: std::sync::atomic::AtomicBool::new(false),
             turns: std::sync::Mutex::new(turn_cache::TurnStore::default()),
@@ -369,7 +374,7 @@ pub fn run() {
             presenter::box_grow,
             presenter::warm_done,
             presenter::engage_alert,
-            presenter::answer_question,
+            presenter::submit_answers,
             presenter::toggle_media,
             settings_window::get_theme,
             settings_window::get_status,

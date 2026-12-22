@@ -1,26 +1,58 @@
 import { expect, test } from "vitest";
-import { readForm } from "../../omp-extension/index.js";
+import { answerText, readForm } from "../../omp-extension/index.js";
 
-test("one pick-one question becomes clickable options", () => {
-	const form = readForm(`<form><p>Sessions are lost on restart.</p><fieldset><legend>Session store</legend>
-		<label><input type="radio" name="store" value="sqlite" checked> SQLite: one file &amp; no service</label>
-		<label><input value="redis" name="store" type="radio"> <b>Redis</b></label></fieldset></form>`);
-	expect(form.question).toBe("Session store");
-	expect(form.options).toEqual(["SQLite: one file & no service", "Redis"]);
-	expect(form.text).toBe("Sessions are lost on restart.");
+const labels = (question) => question.options.map((o) => o.label);
+
+test("one pick-one question, with the agent's recommendation", () => {
+  const { about, questions } = readForm(`<form><p>Sessions are lost on restart.</p><fieldset><legend>Session store</legend>
+    <label><input type="radio" name="store" value="sqlite" checked> SQLite: one file &amp; no service</label>
+    <label><input value="redis" name="store" type="radio"> <b>Redis</b></label></fieldset></form>`);
+  expect(about).toBe("Sessions are lost on restart.");
+  expect(questions).toHaveLength(1);
+  expect(questions[0]).toMatchObject({ question: "Session store", multi_select: false, selected: [0] });
+  expect(labels(questions[0])).toEqual(["SQLite: one file & no service", "Redis"]);
 });
 
-test("a form that needs more than one answer only offers the text", () => {
-	const form = readForm(`<form><fieldset><legend>Store</legend>
-		<label><input type="radio" name="store" value="a"> A</label>
-		<label><input type="radio" name="store" value="b"> B</label></fieldset>
-		<label>Days <input type="number" name="days" value="30"></label></form>`);
-	expect(form.options).toEqual([]);
-	expect(form.text).toContain("• A\n• B\nDays");
+test("a form with every kind of control", () => {
+  const { about, questions } = readForm(`<form>
+    <h3>Before I start</h3><ul><li>First fact</li><li>Second</li></ul>
+    <p>Which extras?</p>
+    <label><input type="checkbox" name="extras" value="a" checked> Logs</label>
+    <label><input type="checkbox" name="extras" value="b"> Alerts</label>
+    <fieldset><legend>Limits</legend><p>Per user.</p>
+      <label>Lifetime (days) <input type="number" name="days" value="30" placeholder="your name here"></label></fieldset>
+    <label>Region <select name="region"><option value="">Choose…</option><option selected>EU</option><option>US</option></select></label>
+    <label for="n">Notes</label><textarea id="n" name="notes">keep <b>this</b></textarea>
+    <label><input type="checkbox" name="backup"> Take a backup first</label>
+    <input type="hidden" name="secret" value="x"></form>`);
+  expect(about).toBe("Before I start\n• First fact\n• Second");
+  expect(questions.map((q) => q.question)).toEqual(
+    ["Which extras?", "Limits\nPer user.\nLifetime (days)", "Region", "Notes", "Take a backup first"]);
+  expect(questions[0]).toMatchObject({ multi_select: true, selected: [0] });
+  expect(questions[1]).toMatchObject({ options: [], value: "30" });
+  expect([labels(questions[2]), questions[2].selected]).toEqual([["EU", "US"], [0]]);
+  expect(questions[3].value).toBe("keep <b>this</b>");
+  expect([labels(questions[4]), questions[4].selected]).toEqual([["Yes", "No"], [1]]);
 });
 
-test("odd forms never throw", () => {
-	for (const html of ["", "<form>", "&#99999999999; &bogus; <label>", "<label><input type=radio name=x></label>"]) {
-		expect(typeof readForm(html).text).toBe("string");
-	}
+test("yes/no cards", () => {
+  const { about, questions } = readForm(`<form><p>Which should I fix?</p><booldeck yes="Fix" no="Ignore">
+    <card name="slow"><pre class="mermaid">a --> b</pre><p>Slow orders page</p></card>
+    <card name="badge"><p>Stale badge</p></card></booldeck></form>`);
+  expect(about).toBe("Which should I fix?");
+  expect(questions.map((q) => q.question)).toEqual(["[diagram, shown in the terminal]\nSlow orders page", "Stale badge"]);
+  expect(labels(questions[0])).toEqual(["Fix", "Ignore"]);
+});
+
+test("odd forms never throw, and can always be answered", () => {
+  for (const html of ["", "<form>", "&#99999999999; &bogus; <label>", "<label><input type=radio name=x></label>",
+    "</label></card></select></textarea></legend>", "<select><option>", "<textarea name=a><input name=b", "a < b <p>c"]) {
+    expect(readForm(html).questions.length).toBeGreaterThan(0);
+  }
+});
+
+test("the answer names its question only when there are several", () => {
+  const questions = [{ question: "Store\nsmall print" }, { question: "Days" }];
+  expect(answerText(questions, ["SQLite", "30"])).toBe("Store: SQLite\nDays: 30");
+  expect(answerText(questions.slice(0, 1), ["SQLite"])).toBe("SQLite");
 });

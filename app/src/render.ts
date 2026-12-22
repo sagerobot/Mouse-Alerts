@@ -1,3 +1,5 @@
+import { questionForm, sendWith, SEND_HINT, type Question } from "./question";
+
 export type Payload = {
   /** Which alert this is; every click reports it back. 0 = the "Test box" preview. */
   id: number;
@@ -17,7 +19,8 @@ export type Payload = {
   playSound?: boolean;
   soundChime?: string;
   soundVolume?: number;
-  options?: { label: string; description: string }[];
+  questions?: Question[];
+  /** The questions can be answered here, rather than only in the terminal. */
   answerable?: boolean;
   summaryPending?: boolean;
   aiSummary?: string | null;
@@ -54,7 +57,11 @@ export function hostname(u: string): string {
 
 export function glanceLine(p: Payload): string {
   if (p.kind === "notification") return "Waiting for you";
-  if (p.kind === "question") return p.summary || "Claude has a question";
+  if (p.kind === "question") {
+    const all = p.questions ?? [];
+    if (all.length > 1) return `${all.length} questions for you`;
+    return all[0]?.question.split("\n")[0] || p.summary || "A question for you";
+  }
   if (p.summary) return p.summary;
   const b = basename(p.detail);
   switch (p.tool) {
@@ -97,7 +104,7 @@ export function renderBox(
   p: Payload,
   onDecision: (d: "allow" | "deny" | "ask") => void,
   onEngage?: () => void | Promise<void>,
-  onAnswer?: (index: number) => void | Promise<void>,
+  onAnswer?: (answers: string[]) => Promise<void>,
   onToggleMedia?: () => void | Promise<void>,
   reply?: ReplyHandlers,
 ): HTMLElement {
@@ -174,46 +181,15 @@ export function renderBox(
     box.appendChild(said);
   }
 
-  // What an agent wrote around its question; for the others `detail` only repeats the options.
-  if (p.kind === "question" && p.canReply && p.detail) {
+  // What an agent wrote around its questions.
+  if (p.kind === "question" && p.detail) {
     const context = document.createElement("div");
     context.className = "ma-message";
     context.textContent = p.detail;
     box.appendChild(context);
   }
 
-  // Question options as cards (label + description); else the plain detail block.
-  if (p.kind === "question" && p.options && p.options.length) {
-    const list = document.createElement("div");
-    list.className = "ma-options";
-    p.options.forEach((opt, i) => {
-      const card = document.createElement("div");
-      card.className = "ma-option";
-      const label = document.createElement("div");
-      label.className = "ma-option-label";
-      label.textContent = opt.label;
-      const desc = document.createElement("div");
-      desc.className = "ma-option-desc";
-      desc.textContent = opt.description;
-      card.appendChild(label);
-      if (opt.description) card.appendChild(desc);
-      if (p.answerable) {
-        card.classList.add("ma-option-clickable");
-        card.addEventListener("click", async () => {
-          // Best-effort like onEngage above: the deferral must always run even if the
-          // daemon's answer_question call rejects.
-          try {
-            await onAnswer?.(i + 1); // 1-based option index
-          } catch {
-            /* best-effort: ignore answer failures */
-          }
-          onDecision("ask");
-        });
-      }
-      list.appendChild(card);
-    });
-    box.appendChild(list);
-  } else if (p.detail && !(p.kind === "question" && p.canReply)) {
+  if (p.kind !== "question" && p.detail) {
     const detail = document.createElement("pre");
     detail.className = "ma-detail";
     detail.textContent = p.detail;
@@ -222,7 +198,11 @@ export function renderBox(
 
   // Actions. Notification + question get a single OK that engages then defers ("ask").
   if (p.kind === "notification" || p.kind === "question") {
-    const ok = button("ask", p.kind !== "question" ? "OK" : p.canReply ? "In terminal" : "Answer in terminal");
+    const answer = p.kind === "question" && p.questions?.length
+      ? questionForm(box, p.questions, p.answerable && onAnswer
+        ? { send: onAnswer, started: () => reply?.draft?.("", true) } : undefined)
+      : p.canReply && reply ? replyForm(box, p.quickReplies ?? [], reply) : null;
+    const ok = button("ask", p.kind !== "question" ? "OK" : answer ? "In terminal" : "Answer in terminal");
     ok.addEventListener("click", async () => {
       // Engage (pause / exit-fullscreen) is best-effort: if it rejects, swallow it so the
       // deferral below always runs. The user's decision must never hang on a side-effect.
@@ -249,9 +229,7 @@ export function renderBox(
         /* best-effort: ignore media-toggle failures */
       }
     });
-    const send = p.canReply && reply
-      ? replyForm(box, p.quickReplies ?? [], reply) : null;
-    box.appendChild(actions(send ? [mediaToggle, ok, send] : [mediaToggle, ok]));
+    box.appendChild(actions(answer ? [mediaToggle, ok, answer] : [mediaToggle, ok]));
     return box;
   }
 
@@ -267,8 +245,6 @@ export function renderBox(
   return box;
 }
 
-const REPLY_HINT = "Enter sends, Shift+Enter for a new line";
-
 /** Add the reply field and one-click replies to `box`; returns the Send button. */
 function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTMLButtonElement {
   const field = document.createElement("textarea");
@@ -280,7 +256,7 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
   const note = document.createElement("div");
   note.className = "ma-reply-note";
   note.setAttribute("role", "status");
-  note.textContent = REPLY_HINT;
+  note.textContent = SEND_HINT;
   const send = button("allow", "Send");
   send.dataset.action = "reply";
   const chips = document.createElement("div");
@@ -292,18 +268,11 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
     if (sending || !text.trim()) return;
     sending = true;
     field.readOnly = true;
-    note.classList.remove("ma-reply-failed");
-    note.textContent = "Sending…";
     update();
-    try {
-      await reply.send(text);
-    } catch (e) {
-      note.classList.add("ma-reply-failed");
-      note.textContent = typeof e === "string" ? e : "That didn't send. Your text is still here.";
-      sending = false;
-      field.readOnly = false;
-      update();
-    }
+    if (await sendWith(note, () => reply.send(text))) return;
+    sending = false;
+    field.readOnly = false;
+    update();
   };
   field.addEventListener("input", () => { update(); reply.draft?.(field.value, true); });
   field.addEventListener("focus", () => reply.draft?.(field.value, true));
@@ -314,11 +283,6 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
     void submit(field.value);
   });
   send.addEventListener("click", () => submit(field.value));
-  // A question's options are complete answers too.
-  box.querySelectorAll<HTMLElement>(".ma-option").forEach((card) => {
-    card.classList.add("ma-option-clickable");
-    card.addEventListener("click", () => submit(card.querySelector(".ma-option-label")!.textContent!));
-  });
   for (const text of quick) {
     const chip = document.createElement("button");
     chip.className = "ma-quick";

@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{Decision, ReplyAnswer, Request, RequestKind};
+use protocol::{Decision, ReplyAnswer, Request, RequestKind, Response};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::ReplyDesk;
@@ -31,8 +31,9 @@ const MEDIA_TIMEOUT: Duration = Duration::from_secs(2);
 /// The alert that owns the box right now.
 struct ActiveBox {
     id: u64,
+    kind: RequestKind,
     /// The session to send a reply to, and whose next prompt makes this alert out of date.
-    /// `None` for approvals, and for questions that can only be answered in the terminal.
+    /// `None` for approvals.
     waiting_session: Option<String>,
     /// The reply field is in use: it has the cursor, or text in it.
     drafting: bool,
@@ -41,9 +42,11 @@ struct ActiveBox {
 }
 
 /// What resolved the box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Verdict {
     Decision(Decision),
+    /// The user's answer to each question.
+    Answered(Vec<String>),
     /// The user's reply was handed to the session.
     Replied,
     /// The session was given a prompt somewhere else.
@@ -75,11 +78,11 @@ impl Default for Pending {
 }
 
 impl Pending {
-    fn open(&self, id: u64, waiting_session: Option<String>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
+    fn open(&self, id: u64, kind: RequestKind, waiting_session: Option<String>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
         let (decide, decided) = oneshot::channel();
         let (shown_tx, shown) = oneshot::channel();
         *self.active.lock().unwrap() =
-            Some(ActiveBox { id, waiting_session, drafting: false, decide: Some(decide), shown: Some(shown_tx) });
+            Some(ActiveBox { id, kind, waiting_session, drafting: false, decide: Some(decide), shown: Some(shown_tx) });
         (decided, shown)
     }
 
@@ -173,10 +176,9 @@ impl Drop for BoxCleanup {
             }
         });
 
-        // The captured handle/target are only valid while this box is up.
+        // The captured handle is only valid while this box is up.
         let st = self.app.state::<crate::settings_window::AppState>();
         *st.engage_hwnd.lock().unwrap() = None;
-        *st.answer_target.lock().unwrap() = None;
 
         // Resume whatever this box auto-paused, unless the user is heading to the terminal
         // (OK click, or focusing the matching VS Code window). `toggle_media` clears
@@ -347,11 +349,12 @@ impl Presenter for TauriPresenter {
         pending.queue.resumed(session);
         let showing = pending.active.lock().unwrap().as_ref()
             .filter(|a| a.waiting_session.as_deref() == Some(session))
-            .map(|a| a.id);
-        if let Some(id) = showing {
+            .map(|a| (a.id, a.kind));
+        if let Some((id, kind)) = showing {
             // A finished background task can wake the session while the user is mid-sentence. Let
-            // them finish: Claude Code queues a reply that arrives while it is busy.
-            if !is_typing(&self.app, id) {
+            // them finish: Claude Code queues a reply that arrives while it is busy. A question
+            // that has been answered can't take another answer.
+            if kind == RequestKind::Question || !is_typing(&self.app, id) {
                 pending.decide(id, Verdict::Withdrawn);
             }
         }
@@ -361,14 +364,14 @@ impl Presenter for TauriPresenter {
         &self,
         req: Request,
         class: Classification,
-    ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
+    ) -> Pin<Box<dyn Future<Output = Response> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
             {
                 let st = app.state::<crate::settings_window::AppState>();
                 crate::settings_window::record_session(&st, &req.project_dir);
                 if crate::settings_window::should_defer(st.paused.load(Ordering::Relaxed)) {
-                    return Decision::Ask; // global mute: defer without showing
+                    return Decision::Ask.into(); // global mute: defer without showing
                 }
             }
             let (queue, replies) = {
@@ -387,21 +390,22 @@ impl Presenter for TauriPresenter {
                     // it shows that turn's summary instead of a stale one.
                     let turn = app.state::<crate::settings_window::AppState>()
                         .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
-                    if let Some(turn) = turn {
+                    if let Some(turn) = turn.filter(|_| req.kind == RequestKind::Notification) {
                         emit_to_box(&app, "ma://retarget", json!({
                             "source": source, "turn": turn, "message": reply_message(&req),
                         }));
                     }
-                    return Decision::Ask;
+                    return Decision::Ask.into();
                 };
                 match show(&app, &req, &class, &permit, alert).await {
                     Outcome::Decided(d) => {
                         if matches!(req.kind, RequestKind::Notification) {
                             queue.acknowledge(source);
                         }
-                        return d;
+                        return d.into();
                     }
-                    Outcome::Deferred | Outcome::Replied => return Decision::Ask,
+                    Outcome::Answered(answers) => return Response { decision: Decision::Allow, answers },
+                    Outcome::Deferred | Outcome::Replied => return Decision::Ask.into(),
                     Outcome::Preempted => {} // back in line, behind the approval
                 }
             }
@@ -440,8 +444,10 @@ async fn until_not_typing(app: &AppHandle, id: u64) {
 
 /// How one showing of a box ended.
 enum Outcome {
-    /// The user answered the agent from the box.
+    /// The user replied to the agent from the box.
     Replied,
+    /// The user answered its questions.
+    Answered(Vec<String>),
     /// The user clicked something.
     Decided(Decision),
     /// Nobody answered here (moved on, timed out, or the box can't be shown): ask in the terminal.
@@ -465,14 +471,12 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
         *st.engage_hwnd.lock().unwrap() =
             if qualifying { foreground::foreground_window_handle() } else { None };
-        *st.answer_target.lock().unwrap() =
-            if matches!(req.kind, RequestKind::Question) { foreground::find_project_vscode_window(&project) } else { None };
         // "Heading to the terminal": set below only if this box ends in OK or VS Code focus.
         st.stay_paused_on_hide.store(false, Ordering::Relaxed);
     }
 
     let (decided, shown) = app.state::<Pending>().open(
-        id, (req.can_reply || matches!(req.kind, RequestKind::Notification)).then(|| req.session_id.clone()));
+        id, req.kind, (req.kind != RequestKind::Approval).then(|| req.session_id.clone()));
     let _cleanup = BoxCleanup { app: app.clone(), id, keep_spotify };
 
     // Auto-pause media when a question appears (notifications pause on the OK click instead).
@@ -510,12 +514,6 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     let summary_expected = server::summary_expected(
         req.kind, cfg.quick_reply.ai.enabled, cfg.game_mode, has_context);
 
-    let answerable = cfg.answer_from_box
-        && matches!(req.kind, RequestKind::Question)
-        && req.questions.len() == 1
-        && !req.questions.first().map(|q| q.multi_select).unwrap_or(false)
-        && app.state::<crate::settings_window::AppState>()
-            .answer_target.lock().unwrap().is_some();
     let payload = json!({
         "id":           id,
         "kind":         kind,
@@ -523,7 +521,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "tool":         req.tool,
         "summary":      req.summary,
         "detail":       req.detail,
-        "options":      req.options,
+        "questions":    req.questions,
         "dangerous":    class.dangerous,
         "reasons":      class.reasons,
         "category":     cat,
@@ -535,7 +533,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "themeFaithful": cfg.theme_faithful,
         "soundChime":    cfg.sound_chime,
         "soundVolume":   cfg.sound_volume,
-        "answerable":    answerable,
+        "answerable":    cfg.answer_from_box && !req.questions.is_empty(),
         "summaryPending": summary_expected && cached_summary.is_none(),
         "aiSummary":      if summary_expected { cached_summary } else { None },
         "turn":           turn,
@@ -562,6 +560,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         verdict = decided => match verdict {
             Ok(Verdict::Decision(d)) => Outcome::Decided(d),
             Ok(Verdict::Replied) => Outcome::Replied,
+            Ok(Verdict::Answered(answers)) => Outcome::Answered(answers),
             Ok(Verdict::Withdrawn) | Err(_) => Outcome::Deferred,
         },
         _ = async { permit.preempted().await; until_not_typing(app, id).await } => Outcome::Preempted,
@@ -767,40 +766,6 @@ pub async fn toggle_media(app: AppHandle) {
     bounded(move || foreground::toggle_active_media(keep)).await;
 }
 
-/// Answer a single-select question by selecting option `index` (1-based) in the live terminal
-/// picker: focus the project's VS Code window (found by enumeration in `present()`) and type the
-/// digit. A no-op when no unique match was found (the frontend then defers to the terminal as
-/// usual). Best-effort: any failure just leaves the picker untouched. Does NOT clear
-/// `auto_paused` — answering resolves the box, but the media it paused should keep resuming via
-/// the box-hide handler in `present()`, same as ignoring it; only pause-while-the-box-is-up is
-/// intended. After typing, returns focus to the window the user was on (see the return hop
-/// below), unless the spike-gated constants say otherwise.
-#[tauri::command]
-pub fn answer_question(app: AppHandle, index: usize) {
-    let st = app.state::<crate::settings_window::AppState>();
-    let target = { *st.answer_target.lock().unwrap() };
-    let Some(target) = target else { return }; // no unique VS Code window → no-op (frontend defers)
-    let Some(keys) = foreground::single_select_input(index) else { return };
-    // SINGLE_SELECT_COMMIT_WITH_ENTER from the Task 1 spike (default false = bare digit commits).
-    const COMMIT_WITH_ENTER: bool = false;
-    foreground::type_text(target, &keys, COMMIT_WITH_ENTER);
-
-    // Return focus to the window you were on when the box appeared (the video/Firefox), so
-    // answering doesn't yank you out of what you were doing. A short settle lets the digit land
-    // in the picker before the foreground changes (an early switch can drop the queued key —
-    // the same race the media-pause ordering guards against). RETURN_FOCUS=false is the safe
-    // fallback (land on VS Code) if the spike shows the restore is unreliable.
-    const RETURN_FOCUS: bool = true;
-    const SETTLE_MS: u64 = 60;
-    if RETURN_FOCUS {
-        let return_to = { *st.engage_hwnd.lock().unwrap() };
-        if let Some(back) = return_to {
-            std::thread::sleep(std::time::Duration::from_millis(SETTLE_MS));
-            foreground::focus_window(back);
-        }
-    }
-}
-
 /// Whether the reply field of alert `id` is in use (has the cursor, or text in it).
 #[tauri::command]
 pub fn set_drafting(app: AppHandle, id: u64, drafting: bool) {
@@ -823,12 +788,31 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String) -> Result<(), S
     };
     let session = session.ok_or("That alert has already closed.")?;
     replies.send(&session, text).await?;
-    let back_to = *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap();
-    if let Some(hwnd) = back_to {
-        foreground::focus_window(hwnd);
-    }
+    return_focus(&app);
     app.state::<Pending>().decide(id, Verdict::Replied);
     Ok(())
+}
+
+/// Give the agent the user's answers to alert `id`'s questions, then put them back where they were.
+#[tauri::command]
+pub fn submit_answers(app: AppHandle, id: u64, answers: Vec<String>) -> Result<(), String> {
+    if id == TEST_BOX_ID {
+        submit_decision(app, id, "ask".into());
+        return Ok(());
+    }
+    let pending = app.state::<Pending>();
+    if pending.is_active(id) {
+        return_focus(&app); // while the box is still up: only the window in front may pass it on
+    }
+    if pending.decide(id, Verdict::Answered(answers)) { Ok(()) } else { Err("That question has already closed.".into()) }
+}
+
+/// Go back to the window the user was on when the box appeared.
+fn return_focus(app: &AppHandle) {
+    let hwnd = *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap();
+    if let Some(hwnd) = hwnd {
+        foreground::focus_window(hwnd);
+    }
 }
 
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
@@ -859,12 +843,12 @@ mod tests {
     #[test]
     fn a_click_only_answers_the_alert_it_was_made_on() {
         let p = Pending::default();
-        let (mut first, _) = p.open(1, None);
+        let (mut first, _) = p.open(1, RequestKind::Approval, None);
         assert!(p.decide(1, Verdict::Decision(Decision::Allow)));
         assert_eq!(first.try_recv(), Ok(Verdict::Decision(Decision::Allow)));
 
         // The second click of a double-click lands after the next alert took the box.
-        let (mut second, _) = p.open(2, None);
+        let (mut second, _) = p.open(2, RequestKind::Approval, None);
         assert!(!p.decide(1, Verdict::Decision(Decision::Allow)));
         assert!(!p.decide(TEST_BOX_ID, Verdict::Decision(Decision::Allow)));
         assert!(second.try_recv().is_err());
@@ -875,8 +859,8 @@ mod tests {
     #[test]
     fn closing_an_old_alert_leaves_the_current_one() {
         let p = Pending::default();
-        let _first = p.open(1, None);
-        let _second = p.open(2, None);
+        let _first = p.open(1, RequestKind::Approval, None);
+        let _second = p.open(2, RequestKind::Approval, None);
         p.close(1);
         assert!(p.is_active(2));
         p.close(2);

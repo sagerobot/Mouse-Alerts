@@ -31,21 +31,6 @@ pub fn is_matching_vscode(fg: Option<&ForegroundInfo>, project: &str) -> bool {
     matches!(fg, Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project))
 }
 
-/// The single VS Code window that matches `project`, from a list of `(hwnd, process_name,
-/// title)` candidates. Returns `Some(hwnd)` ONLY when exactly one candidate is a `Code.exe`
-/// window whose title matches the project; `None` for zero or multiple — we never guess which
-/// of several windows to answer into. Pure → unit-tested.
-pub fn unique_match(candidates: &[(isize, String, String)], project: &str) -> Option<isize> {
-    let mut it = candidates
-        .iter()
-        .filter(|(_, proc_name, title)| is_vscode(proc_name) && title_matches_project(title, project))
-        .map(|(hwnd, _, _)| *hwnd);
-    match (it.next(), it.next()) {
-        (Some(h), None) => Some(h),
-        _ => None,
-    }
-}
-
 /// The single cached project whose name appears (case-insensitively) in `title`. None for
 /// zero or 2+ matches — an ambiguous title must fall back rather than guess. Pure → unit-tested.
 pub fn match_project_by_title(title: &str, projects: &[String]) -> Option<String> {
@@ -87,13 +72,6 @@ pub fn trigger_button_code(name: &str) -> u16 {
         "mb4" | "xbutton1" => 1,
         _ => 2,
     }
-}
-
-/// The keystroke text that selects option `index_1based` in Claude Code's terminal picker.
-/// Options are numbered 1..N at the top of the picker (the "Other"/"chat" rows follow), so the
-/// digit is the index. AskUserQuestion caps options at 4 → single digit only; out of range → None.
-pub fn single_select_input(index_1based: usize) -> Option<String> {
-    (1..=4).contains(&index_1based).then(|| index_1based.to_string())
 }
 
 /// A pixel rectangle in virtual-screen coordinates.
@@ -361,57 +339,6 @@ pub fn toggle_active_media(keep_spotify: bool) {
 
 #[cfg(not(windows))]
 pub fn toggle_active_media(_keep_spotify: bool) {}
-
-/// Find the unique visible `Code.exe` top-level window whose title matches `project`.
-/// Enumerates all top-level windows, collects `(hwnd, process_name, title)`, and defers the
-/// choice to `unique_match` (Some iff exactly one matches). Best-effort; `None` on any failure.
-#[cfg(windows)]
-pub fn find_project_vscode_window(project: &str) -> Option<isize> {
-    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, MAX_PATH};
-    use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
-    };
-
-    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        // SAFETY: lparam is a &mut Vec<(isize,String,String)> passed in below.
-        let out = &mut *(lparam.0 as *mut Vec<(isize, String, String)>);
-        if !IsWindowVisible(hwnd).as_bool() {
-            return true.into();
-        }
-        let mut title_buf = [0u16; 512];
-        let n = GetWindowTextW(hwnd, &mut title_buf);
-        if n == 0 {
-            return true.into();
-        }
-        let title = String::from_utf16_lossy(&title_buf[..n as usize]);
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let process_name = if pid == 0 {
-            String::new()
-        } else {
-            (|| {
-                let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
-                let mut path_buf = [0u16; MAX_PATH as usize];
-                let len = GetModuleFileNameExW(handle, None, &mut path_buf);
-                let _ = CloseHandle(handle);
-                Some(String::from_utf16_lossy(&path_buf[..len as usize]).rsplit(['\\', '/']).next().unwrap_or("").to_string())
-            })().unwrap_or_default()
-        };
-        out.push((hwnd.0 as isize, process_name, title));
-        true.into()
-    }
-
-    let mut candidates: Vec<(isize, String, String)> = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(cb), LPARAM(&mut candidates as *mut _ as isize));
-    }
-    unique_match(&candidates, project)
-}
-
-#[cfg(not(windows))]
-pub fn find_project_vscode_window(_project: &str) -> Option<isize> { None }
 
 /// Bring `hwnd` to the foreground and wait until it really is there. Windows can refuse or delay
 /// the switch, and keystrokes go to whatever has focus, so nothing may be typed on a `false`.
@@ -744,36 +671,6 @@ mod tests {
         assert_eq!(trigger_button_code("mb4"), 1);
         assert_eq!(trigger_button_code("xbutton1"), 1);
         assert_eq!(trigger_button_code("garbage"), 2); // default → MB5
-    }
-
-    #[test]
-    fn single_select_input_maps_index_to_digit() {
-        assert_eq!(single_select_input(1).as_deref(), Some("1"));
-        assert_eq!(single_select_input(4).as_deref(), Some("4"));
-        assert_eq!(single_select_input(0), None);
-        assert_eq!(single_select_input(5), None); // AskUserQuestion caps at 4 options
-    }
-
-    #[test]
-    fn unique_match_returns_the_sole_matching_vscode_window() {
-        let cands = vec![
-            (10isize, "chrome.exe".to_string(), "Mouse Alerts — whatever".to_string()),
-            (20isize, "Code.exe".to_string(), "main.rs — Mouse Alerts — Visual Studio Code".to_string()),
-        ];
-        assert_eq!(unique_match(&cands, "Mouse Alerts"), Some(20));
-    }
-
-    #[test]
-    fn unique_match_none_when_zero_or_multiple() {
-        // none
-        let none = vec![(1isize, "Code.exe".to_string(), "Other Repo — Visual Studio Code".to_string())];
-        assert_eq!(unique_match(&none, "Mouse Alerts"), None);
-        // multiple matches → ambiguous → None (never guess)
-        let two = vec![
-            (1isize, "Code.exe".to_string(), "a — Mouse Alerts — Visual Studio Code".to_string()),
-            (2isize, "Code.exe".to_string(), "b — Mouse Alerts — Visual Studio Code".to_string()),
-        ];
-        assert_eq!(unique_match(&two, "Mouse Alerts"), None);
     }
 
     #[test]

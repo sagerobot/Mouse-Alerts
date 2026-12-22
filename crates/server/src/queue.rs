@@ -111,11 +111,11 @@ impl AlertQueue {
         self.state.lock().unwrap().acknowledged.insert(source.to_string(), Instant::now());
     }
 
-    /// `source` is working again: drop its waiting notification (whose `admit` returns `None`), and
-    /// let its next one through even if the user dismissed the last a moment ago.
+    /// `source` is working again: drop its waiting notification or question (whose `admit` returns
+    /// `None`), and let its next one through even if the user dismissed the last a moment ago.
     pub fn resumed(&self, source: &str) {
         let mut st = self.state.lock().unwrap();
-        st.waiting.retain(|t| !(is_notification(t.kind) && t.source == source));
+        st.waiting.retain(|t| t.kind == RequestKind::Approval || t.source != source);
         st.acknowledged.remove(source);
         drop(st);
         self.changed.notify_waiters();
@@ -168,7 +168,7 @@ impl Drop for Permit {
 mod tests {
     use super::*;
     use tokio::time::timeout;
-    use RequestKind::{Approval, Notification};
+    use RequestKind::{Approval, Notification, Question};
 
     const SOON: Duration = Duration::from_millis(200);
 
@@ -253,14 +253,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn answering_in_the_terminal_withdraws_only_that_notification() {
+    async fn answering_in_the_terminal_withdraws_what_it_answered() {
         let q = queue();
         let busy = q.admit(Approval, "x").await.unwrap();
         let stale = wait_in_line(&q, Notification, "a").await;
         let approval = wait_in_line(&q, Approval, "a").await;
+        let answered = wait_in_line(&q, Question, "a").await;
         let other = wait_in_line(&q, Notification, "b").await;
         q.resumed("a");
         assert!(timeout(SOON, stale).await.unwrap().unwrap().is_none());
+        assert!(timeout(SOON, answered).await.unwrap().unwrap().is_none());
         drop(busy);
         assert!(timeout(SOON, approval).await.unwrap().unwrap().is_some());
         assert!(timeout(SOON, other).await.unwrap().unwrap().is_some());

@@ -90,27 +90,6 @@ describe("replying", () => {
     expect(primaryButton(el)?.textContent).toBe("OK");
   });
 
-  it("answers a question by clicking an option or typing something else", () => {
-    const question: Payload = {
-      ...base, kind: "question", tool: "AskUserQuestion", summary: "Which database?", detail: "It holds sessions.", canReply: true,
-      options: [{ label: "SQLite: one file", description: "" }, { label: "Redis", description: "" }],
-    };
-    for (const act of ["click", "type"]) {
-      const send = vi.fn(async () => {});
-      const onDecision = vi.fn();
-      const el = renderBox(question, onDecision, undefined, undefined, undefined, { send });
-      expect(el.querySelector(".ma-message")?.textContent).toBe("It holds sessions.");
-      if (act === "click") (el.querySelector(".ma-option") as HTMLElement).click();
-      else {
-        const field = el.querySelector("textarea")!;
-        field.value = "neither";
-        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-      }
-      expect(send.mock.calls).toEqual([[act === "click" ? "SQLite: one file" : "neither"]]);
-      expect(onDecision).not.toHaveBeenCalled();
-    }
-  });
-
   it("is wide only when there is something to read", () => {
     const wide = (p: Payload) => renderBox(p, () => {}).classList.contains("ma-wide");
     expect(wide(waiting)).toBe(true);
@@ -187,16 +166,13 @@ describe("renderBox", () => {
     expect((el.querySelector('[data-action="allow"]') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("renders a question showing its text and options, with an OK that defers to the terminal", async () => {
+  it("renders a question with no options to show, with an OK that defers to the terminal", async () => {
     const onDecision = vi.fn();
     const el = renderBox(
-      { ...base, kind: "question", summary: "Which database?", detail: "Postgres\nSQLite" },
+      { ...base, kind: "question", summary: "Which database?" },
       onDecision,
     );
-    // Shows the actual question and option labels so the user can read it.
     expect(el.querySelector(".ma-glance")?.textContent).toContain("Which database?");
-    expect(el.querySelector(".ma-detail")?.textContent).toContain("Postgres");
-    expect(el.querySelector(".ma-detail")?.textContent).toContain("SQLite");
     // Single "Answer in terminal" button in the actions row (the × close button also uses "ask").
     const ok = el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement;
     expect(ok?.textContent).toContain("Answer in terminal");
@@ -284,90 +260,6 @@ describe("renderBox", () => {
     expect(onEngage).not.toHaveBeenCalled();
   });
 
-  it("renders question options as cards with label + description", () => {
-    const el = renderBox({ ...base, kind: "question", summary: "Which database?",
-      detail: "Postgres\nSQLite",
-      options: [
-        { label: "Postgres", description: "Relational, robust" },
-        { label: "SQLite", description: "Embedded, simple" },
-      ] }, () => {});
-    const cards = el.querySelectorAll(".ma-option");
-    expect(cards.length).toBe(2);
-    expect(cards[0].querySelector(".ma-option-label")?.textContent).toBe("Postgres");
-    expect(cards[0].querySelector(".ma-option-desc")?.textContent).toBe("Relational, robust");
-    // The plain <pre> detail is not used when structured options are present.
-    expect(el.querySelector(".ma-detail")).toBeNull();
-  });
-
-  it("falls back to plain detail when a question has no structured options", () => {
-    const el = renderBox({ ...base, kind: "question", summary: "Which DB?", detail: "A\nB" }, () => {});
-    expect(el.querySelectorAll(".ma-option").length).toBe(0);
-    expect(el.querySelector(".ma-detail")?.textContent).toContain("A");
-  });
-
-  it("omits the description element for a question option with an empty description", () => {
-    const el = renderBox({ ...base, kind: "question", summary: "Pick one",
-      options: [{ label: "Only label", description: "" }] }, () => {});
-    const card = el.querySelector(".ma-option");
-    expect(card?.querySelector(".ma-option-label")?.textContent).toBe("Only label");
-    expect(card?.querySelector(".ma-option-desc")).toBeNull();
-  });
-
-  it("answerable question: clicking option N answers then defers", async () => {
-    const onDecision = vi.fn();
-    const onAnswer = vi.fn();
-    const el = renderBox(
-      { ...base, kind: "question", summary: "Pick", answerable: true,
-        options: [{ label: "A", description: "" }, { label: "B", description: "" }] },
-      onDecision,
-      undefined,
-      onAnswer,
-    );
-    const cards = el.querySelectorAll(".ma-option");
-    (cards[1] as HTMLElement).click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onAnswer).toHaveBeenCalledWith(2); // 1-based
-    expect(onDecision).toHaveBeenCalledWith("ask");
-  });
-
-  it("answerable question: still defers even if onAnswer rejects", async () => {
-    const onDecision = vi.fn();
-    const onAnswer = vi.fn().mockRejectedValue(new Error("answer failed"));
-    const el = renderBox(
-      { ...base, kind: "question", summary: "Pick", answerable: true,
-        options: [{ label: "A", description: "" }] },
-      onDecision,
-      undefined,
-      onAnswer,
-    );
-    (el.querySelector(".ma-option") as HTMLElement).click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onAnswer).toHaveBeenCalledWith(1);
-    expect(onDecision).toHaveBeenCalledWith("ask");
-  });
-
-  it("non-answerable question: cards are not clickable and don't call onAnswer", async () => {
-    const onDecision = vi.fn();
-    const onAnswer = vi.fn();
-    const el = renderBox(
-      { ...base, kind: "question", summary: "Pick", answerable: false,
-        options: [{ label: "A", description: "" }] },
-      onDecision,
-      undefined,
-      onAnswer,
-    );
-    const card = el.querySelector(".ma-option") as HTMLElement;
-    expect(card.classList.contains("ma-option-clickable")).toBe(false);
-    card.click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onAnswer).not.toHaveBeenCalled();
-    expect(onDecision).not.toHaveBeenCalled();
-    // OK still defers.
-    (el.querySelector('.ma-actions [data-action="ask"]') as HTMLButtonElement).click();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(onDecision).toHaveBeenCalledWith("ask");
-  });
-
   it("renders a pause/play media control on a waiting alert and invokes onToggleMedia", () => {
     const onToggleMedia = vi.fn();
     const el = renderBox(
@@ -443,7 +335,7 @@ describe("glanceLine", () => {
     expect(glanceLine({ ...base, kind: "notification", summary: "" })).toBe("Waiting for you");
     expect(glanceLine({ ...base, kind: "notification", summary: "anything" })).toBe("Waiting for you");
     expect(glanceLine({ ...base, kind: "question", summary: "Which DB?" })).toBe("Which DB?");
-    expect(glanceLine({ ...base, kind: "question", summary: "" })).toBe("Claude has a question");
+    expect(glanceLine({ ...base, kind: "question", summary: "" })).toBe("A question for you");
   });
 });
 

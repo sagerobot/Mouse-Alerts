@@ -10,17 +10,13 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - At-cursor approval box, visible over fullscreen video (driven by the `PermissionRequest` hook).
 - Adaptive box: calm one-liner normally; **red + expanded + briefly-held Approve** for dangerous
   actions. Four danger categories (destructive, git/remote, system/install/network, secrets/outside-project).
-- **Question box** (`AskUserQuestion`): shows the actual question + option labels and defers to the
-  terminal so it's never auto-answered.
+- **Question box** (`AskUserQuestion`): shows the actual questions and options; never auto-answered.
 - **"Claude is waiting for you"** alert when a turn ends (`Stop` hook) — covers plain-text questions
   and "done, your turn" moments, not just tool approvals.
 - **Smart dismiss**: suppressed when you're focused on the project's VS Code window; auto-closes on
   mouse-away (5s past the box + buffer), on focus-into-VS-Code, or via an × button. Never jams the queue.
-- **Click-to-answer a question from the box** (2026-07-01): click an option card and it answers
-  Claude's live terminal picker via a synthesized keystroke — works from *any* focused window
-  (over fullscreen video, in the browser), targeting the project's VS Code window and returning
-  focus afterward. Single-select single-question only (multi-select/multi-question defer to the
-  terminal); safely disabled unless exactly one project VS Code window is found.
+- **Answer questions from the box** (2026-07-01, any terminal since 2026-12): several questions at once,
+  pick-many and typed answers, for Claude Code and OMP.
 - **Media controls on the box** (2026-07-01): auto-pause media when a *question* appears and
   resume once it's resolved — staying paused only when you head to the terminal (OK / click into
   VS Code); plus a manual pause/play button. "Waiting" notifications pause only on the OK click.

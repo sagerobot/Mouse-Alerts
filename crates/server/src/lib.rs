@@ -12,12 +12,12 @@ pub trait Presenter: Send + Sync + 'static {
     /// Called for every request before any suppression decision, so side-effects like caching
     /// the last message happen even when the box is suppressed. Default: no-op.
     fn observe(&self, _req: &Request) {}
-    fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>>;
+    fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>>;
     /// Our add-on in the agent is holding on for the reply to `session`'s alert.
     fn await_reply(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         Box::pin(async { ReplyAnswer::default() })
     }
-    /// `session` was given a prompt, so it is no longer waiting for the user.
+    /// `session` was given a prompt or an answer, so it is no longer waiting for the user.
     fn prompted(&self, _session: &str) {}
 }
 
@@ -54,16 +54,16 @@ pub async fn handle_request(
     cfg: &Config,
     fg: Option<ForegroundInfo>,
     presenter: &dyn Presenter,
-) -> Decision {
+) -> Response {
     if suppress_subagent(&req, cfg) {
-        return Decision::Ask;
+        return Decision::Ask.into();
     }
     presenter.observe(&req);
     if suppress_notification(req.kind, req.has_background_tasks, cfg.suppress_on_background_tasks) {
-        return Decision::Ask; // Claude only paused for a background task → stay silent
+        return Decision::Ask.into(); // Claude only paused for a background task → stay silent
     }
     if cfg.suppress_in_vscode && is_watching(fg.as_ref(), &req.project, &req.window_title) {
-        return Decision::Ask; // suppressed: defer to Claude's normal prompt
+        return Decision::Ask.into(); // suppressed: defer to Claude's normal prompt
     }
     let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);
     presenter.present(req, class).await
@@ -142,7 +142,7 @@ where
             // withdraw the box instead of asking about something nobody is waiting for.
             let fire_and_forget = matches!(req.kind, RequestKind::Notification);
             let answer = handle_request(req, &cfg, fg, presenter.as_ref());
-            let decision = if fire_and_forget {
+            let response = if fire_and_forget {
                 answer.await
             } else {
                 let mut probe = [0u8; 1];
@@ -153,7 +153,7 @@ where
                 }
             };
 
-            respond(&mut server, &Response { decision }).await;
+            respond(&mut server, &response).await;
         });
     }
 }
@@ -174,7 +174,7 @@ mod tests {
     use super::*;
     use classify::Config;
     use foreground::ForegroundInfo;
-    use protocol::{Decision, Request, RequestKind};
+    use protocol::{Decision, Request, RequestKind, Response};
     use std::future::Future;
     use std::pin::Pin;
 
@@ -195,19 +195,19 @@ mod tests {
         let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
         let from_sub = Request { agent_id: "a1".into(), ..req("npm test") };
         let mut cfg = Config::default();
-        assert_eq!(handle_request(from_sub.clone(), &cfg, None, &fp).await, Decision::Ask);
+        assert_eq!(handle_request(from_sub.clone(), &cfg, None, &fp).await.decision, Decision::Ask);
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
-        assert_eq!(handle_request(req("npm test"), &cfg, None, &fp).await, Decision::Allow);
+        assert_eq!(handle_request(req("npm test"), &cfg, None, &fp).await.decision, Decision::Allow);
         cfg.subagent_alerts = true;
-        assert_eq!(handle_request(from_sub, &cfg, None, &fp).await, Decision::Allow);
+        assert_eq!(handle_request(from_sub, &cfg, None, &fp).await.decision, Decision::Allow);
     }
 
     struct FakePresenter { returns: Decision, saw_dangerous: std::sync::Mutex<Option<bool>> }
     impl Presenter for FakePresenter {
-        fn present(&self, _req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
+        fn present(&self, _req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>> {
             *self.saw_dangerous.lock().unwrap() = Some(class.dangerous);
             let d = self.returns;
-            Box::pin(async move { d })
+            Box::pin(async move { d.into() })
         }
     }
 
@@ -222,7 +222,7 @@ mod tests {
         });
         let mut cfg = Config::default();
         cfg.suppress_in_vscode = true;
-        let d = handle_request(req("npm test"), &cfg, fg, &fp).await;
+        let d = handle_request(req("npm test"), &cfg, fg, &fp).await.decision;
         assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
     }
@@ -236,7 +236,7 @@ mod tests {
             process_name: "Code.exe".into(),
             title: "Claude Code - Mouse Alerts - Visual Studio Code".into(),
         });
-        let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await;
+        let d = handle_request(req("npm test"), &Config::default(), fg, &fp).await.decision;
         assert_eq!(d, Decision::Allow); // not suppressed → presenter consulted
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(false));
     }
@@ -251,7 +251,7 @@ mod tests {
         });
         let mut cfg = Config::default();
         cfg.suppress_in_vscode = false;
-        let d = handle_request(req("npm test"), &cfg, fg, &fp).await;
+        let d = handle_request(req("npm test"), &cfg, fg, &fp).await.decision;
         assert_eq!(d, Decision::Allow); // presented → returned the user's decision
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(false));
     }
@@ -260,7 +260,7 @@ mod tests {
     async fn presents_and_returns_user_decision_when_not_suppressed() {
         let fp = FakePresenter { returns: Decision::Deny, saw_dangerous: Default::default() };
         let fg = Some(ForegroundInfo { process_name: "chrome.exe".into(), title: "YouTube".into() });
-        let d = handle_request(req("rm -rf build"), &Config::default(), fg, &fp).await;
+        let d = handle_request(req("rm -rf build"), &Config::default(), fg, &fp).await.decision;
         assert_eq!(d, Decision::Deny);
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), Some(true)); // danger flowed to the box
     }
@@ -271,8 +271,8 @@ mod tests {
         struct ObservingPresenter { seen: std::sync::Mutex<Option<String>> }
         impl Presenter for ObservingPresenter {
             fn observe(&self, req: &Request) { *self.seen.lock().unwrap() = Some(req.last_message.clone()); }
-            fn present(&self, _req: Request, _c: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
-                Box::pin(async { Decision::Ask })
+            fn present(&self, _req: Request, _c: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+                Box::pin(async { Decision::Ask.into() })
             }
         }
         let p = ObservingPresenter { seen: Default::default() };
@@ -326,7 +326,7 @@ mod tests {
             ..Default::default()
         };
         let cfg = Config::default(); // suppress_on_background_tasks defaults true
-        let d = handle_request(req, &cfg, None, &fp).await;
+        let d = handle_request(req, &cfg, None, &fp).await.decision;
         assert_eq!(d, Decision::Ask); // suppressed → Ask, presenter never consulted
     }
 }

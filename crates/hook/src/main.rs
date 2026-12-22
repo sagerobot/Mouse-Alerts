@@ -1,5 +1,6 @@
 use protocol::{
-    read_frame, write_frame, Decision, ModMessage, ReplyAnswer, Request, RequestKind, Response, PIPE_NAME,
+    read_frame, write_frame, Decision, ModMessage, ReplyAnswer, QuestionOption, QuestionSpec, Request, RequestKind,
+    Response, PIPE_NAME,
 };
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
@@ -54,27 +55,18 @@ fn parse_hook_input(v: &Value) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let input = &v["tool_input"];
 
-    let (kind, summary, detail, options, questions) = if tool == "AskUserQuestion" {
-        // Show the actual question and its option labels so the user can read what's being
-        // asked at the cursor, then go answer in the terminal. Also carry the FULL
-        // questions[] array (multiple questions + multiSelect) for the box's own UI.
-        let all = input["questions"].as_array().cloned().unwrap_or_default();
-        let build_opts = |q: &Value| -> Vec<protocol::QuestionOption> {
-            q["options"].as_array().map(|arr| arr.iter().map(|o| protocol::QuestionOption {
-                label: o["label"].as_str().unwrap_or("").to_string(),
-                description: o["description"].as_str().unwrap_or("").to_string(),
-            }).collect()).unwrap_or_default()
-        };
-        let questions: Vec<protocol::QuestionSpec> = all.iter().map(|q| protocol::QuestionSpec {
-            question: q["question"].as_str().unwrap_or("").to_string(),
-            options: build_opts(q),
+    let (kind, summary, detail, questions) = if tool == "AskUserQuestion" {
+        let all = input["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        let questions: Vec<QuestionSpec> = all.iter().map(|q| QuestionSpec {
+            question: text(&q["question"]),
+            options: q["options"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
+                .map(|o| QuestionOption { label: text(&o["label"]), description: text(&o["description"]) })
+                .collect(),
             multi_select: q["multiSelect"].as_bool().unwrap_or(false),
+            ..Default::default()
         }).collect();
-        let q0 = &input["questions"][0];
-        let summary = q0["question"].as_str().unwrap_or("Claude has a question for you").to_string();
-        let opts = build_opts(q0);
-        let detail = opts.iter().map(|o| o.label.as_str()).collect::<Vec<_>>().join("\n");
-        (RequestKind::Question, summary, detail, opts, questions)
+        (RequestKind::Question, "Claude has a question for you".to_string(), String::new(), questions)
     } else {
         // detail: prefer command, then file_path/path/url, else compact JSON of the input.
         let detail = input["command"].as_str()
@@ -85,12 +77,12 @@ fn parse_hook_input(v: &Value) -> Request {
             .map(String::from)
             .unwrap_or_else(|| input.to_string());
         let summary = input["description"].as_str().unwrap_or("").to_string();
-        (RequestKind::Approval, summary, detail, Vec::new(), Vec::new())
+        (RequestKind::Approval, summary, detail, Vec::new())
     };
 
     let (project, project_dir) = resolve_project(&cwd);
     Request {
-        kind, project, project_dir, tool, summary, detail, options, questions,
+        kind, project, project_dir, tool, summary, detail, questions,
         session_id: v["session_id"].as_str().unwrap_or("").to_string(),
         agent_id: v["agent_id"].as_str().unwrap_or("").to_string(),
         ..Default::default()
@@ -102,17 +94,26 @@ fn parse_hook_input(v: &Value) -> Request {
 /// `PermissionRequest` only understands `allow`/`deny`; to defer to Claude Code's normal
 /// interactive prompt the hook must write NOTHING and exit 0 (there is no `ask` behavior).
 /// So Ask returns `None` and `main` prints nothing.
-fn decision_to_output(d: Decision) -> Option<Value> {
-    let behavior = match d {
+///
+/// An answered question is an `allow` whose `updatedInput` is the tool's own `input` plus `answers`,
+/// by question text: Claude Code then doesn't ask it again in the terminal.
+fn response_to_output(resp: &Response, input: &Value) -> Option<Value> {
+    let behavior = match resp.decision {
         Decision::Allow => "allow",
         Decision::Deny => "deny",
         Decision::Ask => return None, // fall through to the terminal prompt
     };
+    let mut decision = json!({ "behavior": behavior });
+    if !resp.answers.is_empty() {
+        let mut updated = input.clone();
+        updated["answers"] = input["questions"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
+            .zip(&resp.answers)
+            .map(|(q, answer)| (q["question"].as_str().unwrap_or("").to_string(), json!(answer)))
+            .collect();
+        decision["updatedInput"] = updated;
+    }
     Some(json!({
-        "hookSpecificOutput": {
-            "hookEventName": "PermissionRequest",
-            "decision": { "behavior": behavior }
-        }
+        "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision }
     }))
 }
 
@@ -134,18 +135,13 @@ fn open_pipe() -> std::io::Result<std::fs::File> {
 }
 
 /// Talk to the daemon. Any failure returns Ask (fail-safe).
-fn ask_daemon(req: &Request) -> Decision {
-    let mut pipe = match open_pipe() {
-        Ok(p) => p,
-        Err(_) => return Decision::Ask,
-    };
-    if write_frame(&mut pipe, req).is_err() {
-        return Decision::Ask;
-    }
-    match read_frame::<_, Response>(&mut pipe) {
-        Ok(resp) => resp.decision,
-        Err(_) => Decision::Ask,
-    }
+fn ask_daemon(req: &Request) -> Response {
+    open_pipe()
+        .and_then(|mut pipe| {
+            write_frame(&mut pipe, req)?;
+            read_frame(&mut pipe)
+        })
+        .unwrap_or_else(|_| Decision::Ask.into())
 }
 
 /// Fire-and-forget: hand a request to the daemon and return WITHOUT waiting for a response.
@@ -391,10 +387,11 @@ fn main() {
 
     // Default (PermissionRequest): show the box, pipe the decision back.
     let req = parse_hook_input(&v);
-    let d = ask_daemon(&req);
-    log_invocation(&format!("tool={} project={} decision={:?}", req.tool, req.project, d));
+    let resp = ask_daemon(&req);
+    let note = if resp.answers.is_empty() { format!("{:?}", resp.decision) } else { "Answered".into() };
+    log_invocation(&format!("tool={} project={} decision={note}", req.tool, req.project));
     // Ask => print nothing (defer to the interactive prompt). Allow/Deny => emit the JSON.
-    if let Some(out) = decision_to_output(d) {
+    if let Some(out) = response_to_output(&resp, &v["tool_input"]) {
         let _ = writeln!(std::io::stdout(), "{out}");
     }
 }
@@ -486,80 +483,47 @@ mod tests {
     }
 
     #[test]
-    fn ask_question_extracts_question_text_and_option_labels() {
-        let v = json!({
-            "tool_name": "AskUserQuestion",
-            "cwd": "/p",
-            "tool_input": {
-                "questions": [{
-                    "question": "Which database should we use?",
-                    "header": "DB",
-                    "options": [
-                        { "label": "Postgres", "description": "..." },
-                        { "label": "SQLite", "description": "..." }
-                    ]
-                }]
-            }
-        });
-        let req = parse_hook_input(&v);
-        assert_eq!(req.kind, RequestKind::Question);
-        assert_eq!(req.summary, "Which database should we use?");
-        assert_eq!(req.detail, "Postgres\nSQLite");
-    }
-
-    #[test]
-    fn parses_askuserquestion_options_with_descriptions() {
-        let v = json!({
-            "tool_name": "AskUserQuestion",
-            "cwd": "/p",
-            "tool_input": { "questions": [{
-                "question": "Which database should we use?",
-                "options": [
-                    { "label": "Postgres", "description": "Relational, robust" },
-                    { "label": "SQLite", "description": "Embedded, simple" }
-                ]
-            }]}
-        });
-        let req = parse_hook_input(&v);
-        assert_eq!(req.options.len(), 2);
-        assert_eq!(req.options[0].label, "Postgres");
-        assert_eq!(req.options[0].description, "Relational, robust");
-        assert_eq!(req.options[1].description, "Embedded, simple");
-        // detail (label join) is still produced for backward-compat rendering.
-        assert_eq!(req.detail, "Postgres\nSQLite");
-    }
-
-    #[test]
-    fn askuserquestion_populates_all_questions_with_multiselect() {
+    fn askuserquestion_carries_every_question() {
         let v = json!({
             "tool_name": "AskUserQuestion", "cwd": "/p",
             "tool_input": { "questions": [
-                { "question": "Pick one", "multiSelect": false,
-                  "options": [ { "label": "A", "description": "" }, { "label": "B", "description": "" } ] },
-                { "question": "Pick many", "multiSelect": true,
-                  "options": [ { "label": "C", "description": "" } ] }
+                { "question": "Pick one", "options": [
+                    { "label": "Postgres", "description": "Relational, robust" }, { "label": "SQLite" } ] },
+                { "question": "Pick many", "multiSelect": true, "options": [ { "label": "C", "description": "" } ] }
             ] }
         });
         let req = parse_hook_input(&v);
         assert_eq!(req.questions.len(), 2);
         assert_eq!(req.questions[0].question, "Pick one");
-        assert!(!req.questions[0].multi_select);
-        assert!(req.questions[1].multi_select);
-        // Back-compat: summary/options still derive from questions[0].
-        assert_eq!(req.summary, "Pick one");
-        assert_eq!(req.detail, "A\nB");
+        assert_eq!(req.questions[0].options[0].description, "Relational, robust");
+        assert_eq!(req.questions[0].options[1].label, "SQLite");
+        assert!(!req.questions[0].multi_select && req.questions[1].multi_select);
     }
 
     #[test]
     fn allow_maps_to_permissionrequest_allow() {
-        let out = decision_to_output(Decision::Allow).expect("allow emits JSON");
+        let out = response_to_output(&Decision::Allow.into(), &json!({})).expect("allow emits JSON");
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
-        assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        assert_eq!(out["hookSpecificOutput"]["decision"], json!({ "behavior": "allow" }));
+    }
+
+    #[test]
+    fn answers_go_back_inside_the_question_that_was_asked() {
+        let input = json!({ "questions": [
+            { "question": "Which DB?", "header": "DB", "options": [{ "label": "SQLite", "description": "" }] },
+            { "question": "Which days?", "header": "Days", "options": [], "multiSelect": true },
+        ]});
+        let resp = Response { decision: Decision::Allow, answers: vec!["SQLite".into(), "Mon, Tue".into()] };
+        let out = response_to_output(&resp, &input).unwrap();
+        let decision = &out["hookSpecificOutput"]["decision"];
+        assert_eq!(decision["behavior"], "allow");
+        assert_eq!(decision["updatedInput"]["questions"], input["questions"]);
+        assert_eq!(decision["updatedInput"]["answers"], json!({ "Which DB?": "SQLite", "Which days?": "Mon, Tue" }));
     }
 
     #[test]
     fn deny_maps_to_permissionrequest_deny() {
-        let out = decision_to_output(Decision::Deny).expect("deny emits JSON");
+        let out = response_to_output(&Decision::Deny.into(), &json!({})).expect("deny emits JSON");
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
         assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "deny");
     }
@@ -567,7 +531,7 @@ mod tests {
     #[test]
     fn ask_emits_no_output_so_terminal_prompt_shows() {
         // PermissionRequest has no "ask" behavior: deferring means writing nothing.
-        assert!(decision_to_output(Decision::Ask).is_none());
+        assert!(response_to_output(&Decision::Ask.into(), &json!({})).is_none());
     }
 
     #[test]

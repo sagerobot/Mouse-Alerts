@@ -86,45 +86,195 @@ function recentMessages(messages) {
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
-function plainText(html) {
-	return html
-		.replace(/<(svg|script|style)\b[\s\S]*?<\/\1>/gi, "")
-		.replace(/<input\b[^>]*type=["']?(radio|checkbox)[^>]*>/gi, "• ")
-		.replace(/<li\b[^>]*>/gi, "• ")
-		.replace(/\s+/g, " ")
-		.replace(/<br\s*\/?>|<\/(p|li|label|legend|h\d|tr|pre|div|option|card)>/gi, "\n")
-		.replace(/<[^>]+>/g, "")
+/** `html` source text as one readable line. */
+function clean(text) {
+	return text
 		.replace(/&(#x?[\da-f]+|\w+);/gi, (whole, name) => {
 			if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
 			const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
 			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 		})
-		.split("\n").map(line => line.trim()).filter(Boolean).join("\n");
+		.replace(/\s+/g, " ").trim();
 }
 
+function attribute(attributes, name) {
+	for (const [, key, a, b, c] of attributes.matchAll(/([^\s=/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g)) {
+		if (key.toLowerCase() === name) return clean(a ?? b ?? c ?? "");
+	}
+	return null;
+}
+
+const BLOCKS = /^(p|div|br|hr|li|ul|ol|h\d|pre|table|tr|dt|dd|blockquote|section|details|summary)$/;
+
 /**
- * What an `ask` form says; `text` is all of it but the question and options. `options` only when the whole form is one pick-one question, so that a
- * click on one of them is a complete answer.
+ * An `ask` form as a list of questions, plus the text `about` them. Not a full HTML parser: it reads
+ * the plain forms OMP asks its model for, and leaves a control it can't place out of the box.
  */
 export function readForm(html) {
-	const names = new Set([...html.matchAll(/<(?:input|select|textarea|card)\b[^>]*\bname=["']?([^"'\s>]+)/gi)].map(m => m[1]));
-	const labels = [...html.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/gi)].map(m => m[1])
-		.filter(label => /<input\b[^>]*type=["']?radio/i.test(label));
-	const options = names.size === 1
-		? labels.map(label => plainText(label).replace(/^•\s*/, "")).filter(Boolean) : [];
-	const legend = plainText(html.match(/<legend\b[^>]*>([\s\S]*?)<\/legend>/i)?.[1] ?? "");
-	const question = (options.length && legend) || "OMP has a question for you";
-	// The box shows the question and its options by themselves; don't repeat them.
-	const rest = !options.length ? html : html.replace(/<(legend|label)\b[^>]*>[\s\S]*?<\/\1>/gi, (whole, tag) =>
-		tag.toLowerCase() === "legend" ? "" : /<input\b[^>]*type=["']?radio/i.test(whole) ? "" : whole);
-	return { question, options, text: plainText(rest) };
+	const about = [];
+	const fields = new Map();
+	let said = []; // lines not yet known to belong to a question
+	let line = "";
+	let legend;
+	let label, select, option, card, textarea, sides;
+	let pre = false;
+
+	const endLine = () => {
+		const text = clean(line);
+		line = "";
+		if (text && text !== "•") said.push(text);
+	};
+	const field = (name, own = "") => {
+		let known = fields.get(name);
+		if (known) return known;
+		endLine();
+		// In a fieldset everything above the control is about it; elsewhere only a line right above.
+		const inGroup = legend !== undefined;
+		const lines = inGroup ? [legend, ...said] : own ? [] : said.splice(-1);
+		if (!inGroup) about.push(...said);
+		said = [];
+		if (inGroup) legend = "";
+		known = { question: [...lines, own].filter(Boolean).join("\n"), options: [], multi_select: false, selected: [], value: "" };
+		fields.set(name, known);
+		return known;
+	};
+	const pick = (known, text, chosen) => {
+		if (!text) return;
+		if (chosen) known.selected.push(known.options.length);
+		known.options.push({ label: text, description: "" });
+	};
+	const endOption = () => {
+		if (option && attribute(option.at, "value") !== "" && attribute(option.at, "disabled") === null) {
+			pick(select, clean(option.text), attribute(option.at, "selected") !== null);
+		}
+		option = undefined;
+	};
+
+	const source = html
+		.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, "")
+		.replace(/<svg\b[\s\S]*?<\/svg>/gi, "<p>[picture, shown in the terminal]</p>")
+		.replace(/<pre\b[^>]*\bmermaid\b[\s\S]*?<\/pre>/gi, "<p>[diagram, shown in the terminal]</p>");
+	const token = /<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi;
+	for (const [text, close, tagName, at] of source.matchAll(token)) {
+		const tag = tagName?.toLowerCase();
+		if (textarea && tag !== "textarea") {
+			textarea.value += text;
+		} else if (!tag) {
+			if (option) option.text += text;
+			else if (select) continue;
+			else if (label) label.text += text;
+			else if (pre) for (const [i, part] of text.split("\n").entries()) { if (i) endLine(); line += part; }
+			else line += text;
+		} else if (BLOCKS.test(tag)) {
+			if (label) {
+				label.text += " ";
+				continue;
+			}
+			endLine();
+			if (tag === "li" && !close) line = "• ";
+			if (tag === "pre") pre = !close;
+		} else if (tag === "td" || tag === "th") {
+			line += " ";
+		} else if (tag === "fieldset") {
+			endLine();
+			about.push(...said);
+			said = [];
+			legend = close ? undefined : "";
+		} else if (tag === "legend") {
+			if (close) legend = clean(line);
+			else endLine();
+			if (close) line = "";
+		} else if (tag === "label") {
+			if (!close) {
+				endLine();
+				label = { text: "" };
+			} else if (label) {
+				const words = clean(label.text);
+				if (label.pick) pick(label.pick, words, label.chosen);
+				else if (label.input) label.input.question = [label.input.question, words].filter(Boolean).join("\n");
+				else if (words) said.push(words);
+				label = undefined;
+			}
+		} else if (tag === "input") {
+			const name = attribute(at, "name");
+			const type = attribute(at, "type")?.toLowerCase() || "text";
+			if (!name || /^(hidden|submit|button|reset|image|file)$/.test(type)) continue;
+			if (type === "radio" || type === "checkbox") {
+				const known = field(name);
+				if (type === "checkbox") known.multi_select = true;
+				const chosen = attribute(at, "checked") !== null;
+				if (label) Object.assign(label, { pick: known, chosen });
+				else pick(known, attribute(at, "value"), chosen);
+			} else {
+				const known = label ? field(name, clean(label.text)) : field(name);
+				known.value = attribute(at, "value") ?? "";
+				if (label) Object.assign(label, { input: known, text: "" });
+			}
+		} else if (tag === "textarea") {
+			if (close) {
+				if (textarea) textarea.value = textarea.value.trim();
+				textarea = undefined;
+				continue;
+			}
+			const name = attribute(at, "name");
+			if (!name) continue;
+			textarea = label ? field(name, clean(label.text)) : field(name);
+			if (label) Object.assign(label, { input: textarea, text: "" });
+		} else if (tag === "select") {
+			endOption();
+			const name = !close && attribute(at, "name");
+			select = name ? (label ? field(name, clean(label.text)) : field(name)) : undefined;
+			if (!select) continue;
+			select.multi_select = attribute(at, "multiple") !== null;
+			if (label) Object.assign(label, { input: select, text: "" });
+		} else if (tag === "option") {
+			endOption();
+			if (!close && select) option = { at, text: "" };
+		} else if (tag === "booldeck") {
+			sides = [attribute(at, "yes") || "Yes", attribute(at, "no") || "No"];
+		} else if (tag === "card") {
+			endLine();
+			if (!close) {
+				about.push(...said);
+				card = attribute(at, "name");
+			} else if (card) {
+				const options = (sides ?? ["Yes", "No"]).map(side => ({ label: side, description: "" }));
+				fields.set(card, { question: said.join("\n"), options, multi_select: false, selected: [], value: "" });
+			}
+			said = [];
+		}
+	}
+	endLine();
+	about.push(...said);
+
+	const questions = [...fields].map(([name, known]) => {
+		// One lone checkbox is a yes-or-no question.
+		if (known.multi_select && known.options.length === 1) {
+			known.question = [known.question, known.options[0].label].filter(Boolean).join("\n");
+			known.options = [{ label: "Yes", description: "" }, { label: "No", description: "" }];
+			known.multi_select = false;
+			known.selected = [known.selected.length ? 0 : 1];
+		}
+		known.question ||= name;
+		return known;
+	});
+	if (!questions.length) {
+		questions.push({ question: "Your answer", options: [], multi_select: false, selected: [], value: "" });
+	}
+	return { about: about.join("\n"), questions };
+}
+
+/** What to tell the agent: just the answer, or each one with its question. */
+export function answerText(questions, answers) {
+	if (answers.length === 1) return answers[0];
+	return answers.map((answer, i) => `${questions[i].question.split("\n")[0]}: ${answer}`).join("\n");
 }
 
 export default function mouseAlerts(pi) {
 	// Tells the hook exe, which inherits it, to ignore an older hand-made bridge in the same session.
 	process.env.MOUSE_ALERTS_OMP = "1";
 
-	/** The session that has an alert or question open, and how to stop waiting for its answer. */
+	/** The session that has an alert open, and how to stop waiting for its answer. */
 	let waiting;
 	/** Open questions and approvals, by tool call or approval id. */
 	const open = new Map();
@@ -144,6 +294,11 @@ export default function mouseAlerts(pi) {
 		};
 	};
 
+	const say = (ctx, text) => {
+		Promise.resolve(pi.sendUserMessage(text)).catch(() =>
+			ctx.ui.notify(`Mouse Alerts couldn't send your answer: ${text}`, "error"));
+	};
+
 	const awaitReply = ctx => {
 		const session_id = ctx.sessionManager.getSessionId();
 		waiting?.stop();
@@ -154,9 +309,7 @@ export default function mouseAlerts(pi) {
 				if (waiting !== wait) return;
 				if (answer?.again) return ask();
 				waiting = undefined;
-				if (!answer?.reply) return;
-				Promise.resolve(pi.sendUserMessage(answer.reply)).catch(() =>
-					ctx.ui.notify(`Mouse Alerts couldn't send your reply: ${answer.reply}`, "error"));
+				if (answer?.reply) say(ctx, answer.reply);
 			});
 		};
 		ask();
@@ -206,23 +359,19 @@ export default function mouseAlerts(pi) {
 				...from(ctx),
 				kind: "question",
 				tool: "AskUserQuestion",
-				summary: form.question,
-				detail: form.text,
-				options: form.options.map(label => ({ label, description: "" })),
-				can_reply: true,
+				summary: "OMP has a question for you",
+				detail: form.about,
+				questions: form.questions,
+			}, answer => {
+				open.delete(event.toolCallId);
+				// OMP closes the form when a message arrives, and reads that as the answer.
+				if (answer?.answers?.length) say(ctx, answerText(form.questions, answer.answers));
 			}));
-			// OMP closes the form when a message arrives, and reads that as the answer.
-			awaitReply(ctx);
 		} catch (error) {
 			pi.logger.warn("Mouse Alerts could not show a question", { error: String(error) });
 		}
 	});
-	pi.on("tool_result", event => {
-		if (!open.has(event.toolCallId)) return;
-		hangUp(event.toolCallId);
-		waiting?.stop();
-		waiting = undefined;
-	});
+	pi.on("tool_result", event => hangUp(event.toolCallId));
 
 	pi.on("tool_approval_requested", (event, ctx) => {
 		const { shellCommand, full } = event.prompt;

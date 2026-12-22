@@ -22,6 +22,15 @@ async function carryReply($) {
   }
 }
 
+/** Whatever this session has in the box is dealt with. */
+async function closeBox($) {
+  try {
+    await $.process.run([HOOK, "--prompted", await $.session.id()], { timeoutMs: 2000 });
+  } catch {
+    // Mouse Alerts isn't running: nothing to close
+  }
+}
+
 export function register(on) {
   // Tells the Stop hook, which inherits it, that this session can take a reply.
   on("session.start", async ($, e, next) => {
@@ -32,13 +41,16 @@ export function register(on) {
   // The session is working again, so "waiting for you" is no longer true. Waited for, so that it
   // can't overtake the alert at the end of this same turn.
   on("prompt.submit", async ($, e, next) => {
-    try {
-      await $.process.run([HOOK, "--prompted", await $.session.id()], { timeoutMs: 2000 });
-    } catch {
-      // Mouse Alerts isn't running: nothing to close
-    }
+    await closeBox($);
     return next(e);
   }).catch(($, e, next) => next(e)); // whatever goes wrong here, your prompt still goes through
+
+  // Claude Code leaves the question's hook, and so its box, waiting when you answer in the terminal.
+  on("tool.call", { tool: "AskUserQuestion" }, async ($, e, next) => {
+    const result = await next(e);
+    await closeBox($);
+    return result;
+  });
 
   // `agentId` is set when it was a sub-agent that finished.
   on("turn.complete", async ($, e, next) => {

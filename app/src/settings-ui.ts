@@ -38,7 +38,7 @@ const TIPS = {
   exitFullscreenOnAlert: "When you click OK on a waiting or question alert, drop the fullscreen video out of fullscreen so it stops covering your screen.",
   gameMode: "Playing a game? Alerts never pause media or touch your fullscreen window while this is on (the Focus page's pause and exit-fullscreen options are ignored, and AI reply suggestions pause to keep the GPU free).",
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
-  answerFromBox: "Click a question's option to answer it without leaving the mouse (single questions only).",
+  answerFromBox: "When Claude Code or OMP asks you something, pick or type the answer in the box and it goes straight back. Turn this off to see questions there but answer them in the terminal.",
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
   subagents: "Off: only the agent you are talking to can pop a box. If a helper it started needs permission, that waits in the terminal without telling you, so turn this on if your helpers get stuck.",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",

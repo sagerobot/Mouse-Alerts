@@ -79,7 +79,7 @@ listen<Payload>("ma://show", async (e) => {
     e.payload,
     (d) => invoke("submit_decision", { id, decision: d }),
     () => invoke("engage_alert"),
-    (index) => invoke("answer_question", { index }),
+    (answers) => invoke("submit_answers", { id, answers }),
     () => invoke("toggle_media"),
     { send: (text) => invoke("submit_reply", { id, text }), draft: setDraft, initial: unsent },
   );
