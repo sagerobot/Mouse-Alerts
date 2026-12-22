@@ -50,18 +50,19 @@ npm run tauri dev
 > for you (backing up the old file to `settings.json.bak`). The manual steps below
 > are the fallback / reference. Restart your Claude Code sessions afterward.
 
-Open `C:\Users\sager\.claude\settings.json` and add (or merge into) the `hooks` key:
+Open `C:\Users\<you>\.claude\settings.json` and add (or merge into) the `hooks` key, with the path
+where you built the hook:
 
 ```json
 {
   "hooks": {
     "PermissionRequest": [
       {
-        "matcher": "Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion",
+        "matcher": "Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
-            "command": "C:\\Users\\sager\\Git Repos\\Mouse-Alerts\\target\\release\\mouse-alerts-hook.exe",
+            "command": "C:\\path\\to\\Mouse-Alerts\\target\\release\\mouse-alerts-hook.exe",
             "args": []
           }
         ]
@@ -72,7 +73,7 @@ Open `C:\Users\sager\.claude\settings.json` and add (or merge into) the `hooks` 
         "hooks": [
           {
             "type": "command",
-            "command": "C:\\Users\\sager\\Git Repos\\Mouse-Alerts\\target\\release\\mouse-alerts-hook.exe",
+            "command": "C:\\path\\to\\Mouse-Alerts\\target\\release\\mouse-alerts-hook.exe",
             "args": []
           }
         ]
@@ -99,15 +100,12 @@ Two events drive the tool:
 > `permissions` rules never reach the hook (and so never show a box), which is by design.
 
 > **Critical on Windows — keep `"args": []`.** Without it, Claude Code runs the command in
-> *shell form* through Git Bash (`git-bash.exe -c "<command>"`). Because the path contains a
-> space (`Git Repos`) and backslashes, Git Bash mangles it into `C:UserssagerGit: command not
+> *shell form* through Git Bash (`git-bash.exe -c "<command>"`). Git Bash mangles the backslashes
+> (and any space) in the path into something like `C:UsersyouGit: command not
 > found` and the hook exits 127 — Claude Code then shows a **hook error** (most visible on the
 > `Stop` hook, which fires every turn) and **no box ever appears**. Adding `"args": []` switches
 > to *exec form*, spawning the `.exe` directly with no shell, which handles the spaced path
 > correctly. (Equivalent alternative: wrap the whole path in escaped quotes inside `command`.)
->
-> **Path note:** the example uses this repo's folder name. If you cloned to a path with a
-> space (e.g. `Git Repos\Mouse Alerts`) rather than a hyphen, match the actual location.
 
 **The daemon (tray app) must be running** for the approval box to appear. If the daemon is
 not reachable the hook fails safe: it exits with the `ask` decision so Claude Code shows its
@@ -154,19 +152,8 @@ The file is **optional** — if absent (or unparseable) all pattern lists (and `
 fall back to their compiled-in defaults. You only need to create it when you want to
 override a category.
 
-### Pattern lists and defaults
-
-| Key | What it flags | Defaults |
-|---|---|---|
-| `destructive_patterns` | Destructive file operations | `rm `, `rm -rf`, `rmdir`, `del `, `remove-item`, `rd /s`, `truncate` |
-| `git_patterns` | Dangerous git operations | `push --force`, `push -f`, `reset --hard`, `git clean`, `branch -d`, `push --delete`, `tag -d` |
-| `system_patterns` | Package installs / network / system | `npm install`, `npm i `, `pip install`, `cargo install`, `winget install`, `curl `, `invoke-webrequest`, `iwr `, `sudo `, `reg add`, `reg delete`, `sc delete`, `sc stop`, `new-service` |
-| `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
-| `path_tools` | Tools whose `detail` is a file path (outside-project check) | `Write`, `Edit`, `NotebookEdit` |
-| `suppress_in_vscode` | If `true`, defer to the terminal while that project's VS Code window is focused | `false` (always show the box) |
-| `codex_cloud_enabled` | Poll the signed-in Codex Cloud task list for completion/input/failure transitions | `false` |
-
-Matching is case-insensitive substring search against the tool's detail string.
+The keys, their defaults and how patterns match are listed under
+[Configuration in the README](../README.md#configuration).
 
 ### Sample config.toml
 
@@ -176,14 +163,12 @@ categories keep their defaults.
 ```toml
 # %APPDATA%\mouse-alerts\config.toml
 
-# Add project-specific destructive patterns on top of defaults.
+# This list replaces the default one, so repeat the defaults you want to keep.
 destructive_patterns = [
   "rm ",
-  "rm -rf",
   "rmdir",
   "del ",
   "remove-item",
-  "rd /s",
   "truncate",
   "drop table",      # extra: SQL drops
 ]

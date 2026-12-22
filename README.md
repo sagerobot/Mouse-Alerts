@@ -4,6 +4,8 @@
 
 When you vibe-code with an agent on a second monitor and watch something on your main screen, it's easy to miss that it is waiting for you to approve a tool. Mouse Alerts replaces the agent's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
 
+![A normal approval in blue and a dangerous one in red, over a video](docs/images/approval.webp)
+
 > Windows 11 only. Built with Tauri v2 (Rust + WebView2 + TypeScript).
 
 ---
@@ -15,9 +17,11 @@ When you vibe-code with an agent on a second monitor and watch something on your
 - **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
 - **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
 - **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're focused on that project's own VS Code window.)
-- **Queues, never collides.** If two projects need approval at once, the boxes show one at a time.
+- **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. A project that finishes ten turns while you're away leaves one notice, not ten.
+- **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears under your cursor, and the second half of a double-click can't approve the next request.
 - **Pauses your video when you come back.** When Claude finishes a turn or asks a question and you click **OK** on the box, it can pause whatever's playing and drop it out of fullscreen — so you land back at the terminal without fumbling. The exit-fullscreen part is off by default, and a one-switch **Game Mode** disables both while you game. Ignoring an alert leaves your video untouched, and tool approvals never pause it.
 - **Never auto-approves.** The tool itself makes no decisions. If anything goes wrong (daemon down, etc.) it safely falls back to the normal terminal prompt — you're never stuck and never silently approved.
+- **Repairs itself.** If the box fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
 - **Autostarts at login.** Runs quietly in your system tray.
 - **Codex Cloud watcher (optional).** Polls the signed-in Codex CLI every 30 seconds and alerts once when a cloud task completes, fails, or needs input. It is off by default because `codex cloud` is experimental.
 
@@ -77,10 +81,9 @@ This is a polling integration because the [official Codex Cloud documentation](h
 
 ## Updating
 
-Mouse Alerts checks GitHub for new versions on startup. When one is available, the tray
-menu shows **Install update (vX.Y.Z)** and the settings panel's **Updates** drawer offers
-**Install** — it downloads and installs in place, then asks to restart. (Author: see
-[docs/RELEASING.md](docs/RELEASING.md) for how releases are built and published.)
+There are no packaged releases yet: pull the latest code and rebuild as above. The in-app updater
+is written but switched off until releases are published
+([docs/RELEASING.md](docs/RELEASING.md)).
 
 ---
 
@@ -90,9 +93,11 @@ Once installed, just use Claude Code normally. When it needs approval:
 
 - **Calm box** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
 - **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
-- **Question nudge** — when Claude asks you a multiple-choice question, a small *"Claude has a question for you"* box appears; click **OK** and answer in the terminal.
+- **Question** — when Claude asks a multiple-choice question, the box shows it with its options. Click an option to answer, or **Answer in terminal**.
 
-The box appears wherever your mouse is, clamped to stay fully on one monitor.
+![A question with its options, and the "waiting for you" box](docs/images/question.webp)
+
+The box appears wherever your mouse is, clamped to stay fully on one monitor. If the agent stops waiting (you cancelled it, or answered in the terminal), the box goes away by itself.
 
 ---
 
@@ -108,15 +113,21 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 
 | Key | Flags | Default values |
 |---|---|---|
-| `destructive_patterns` | Destructive file ops | `rm `, `rm -rf`, `rmdir`, `del `, `remove-item`, `rd /s`, `truncate` |
+| `destructive_patterns` | Destructive file ops | `rm `, `rmdir`, `rd `, `del `, `erase `, `ri `, `remove-item`, `clear-content`, `truncate`, `shred `, `-delete `, `format-volume`, `mkfs`, `dd if=` |
 | `git_patterns` | Risky git/remote | `push --force`, `push -f`, `reset --hard`, `git clean`, `branch -d`, `push --delete`, `tag -d` |
-| `system_patterns` | Installs / network / system | `npm install`, `npm i `, `pip install`, `cargo install`, `winget install`, `curl `, `invoke-webrequest`, `iwr `, `sudo `, `reg add`, `reg delete`, `sc delete`, `sc stop`, `new-service` |
+| `system_patterns` | Installs / network / system | package installs (npm, pnpm, yarn, bun, pip, uv, cargo, winget, choco, scoop), downloads (`curl `, `wget `, `iwr `, `irm `), `iex `, `sudo `, registry and service changes |
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
 | `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window is focused | `false` (always show the box) |
 | `codex_cloud_enabled` | Poll signed-in Codex Cloud tasks for attention-worthy changes | `false` |
 
-Matching is case-insensitive substring search. Example:
+Matching ignores case. A pattern that starts with a letter must start a word (`rm ` doesn't match `docker run --rm `), and one that starts with a dot must be a whole file extension (`.key` doesn't match `Object.keys`).
+
+Git commands are also read properly, so `git push origin main --force`, `git push origin +main` or `git checkout -- .` turn red wherever the flag is. Set `git_patterns = []` to switch the git checks off altogether.
+
+This is a warning light, not a sandbox: a command can be written so that no pattern sees it. Read before you approve.
+
+Example:
 
 ```toml
 # %APPDATA%\mouse-alerts\config.toml
@@ -174,3 +185,7 @@ cd app && npm run tauri dev # run the daemon in dev mode (tray app)
 Design docs: [spec](docs/superpowers/specs/2026-06-25-mouse-alerts-design.md) · [implementation plan](docs/superpowers/plans/2026-06-25-mouse-alerts.md).
 
 See **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** if something isn't working.
+
+## License
+
+[MIT](LICENSE)

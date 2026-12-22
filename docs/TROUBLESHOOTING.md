@@ -75,9 +75,20 @@ Work through these in order:
    (`Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion`). A tool outside that list won't
    trigger a box. Add it to the matcher in `settings.json` if you want coverage.
 
-6. **Pipe is stale.** If `app.exe` shows in Task Manager but the pipe check above prints
+6. **The box itself failed.** `%APPDATA%\mouse-alerts\box.log` has a `present:` line for every
+   alert and a `show:` line when it reached the screen. If the box doesn't come up within 5 seconds
+   the app rebuilds it (`rebuild:` lines), and if that fails it restarts itself and the prompt
+   falls back to the terminal. You can force a rebuild with tray → **Reset alert windows**.
+
+7. **Pipe is stale.** If `app.exe` shows in Task Manager but the pipe check above prints
    nothing, the process is wedged — quit it from the tray (or `Stop-Process -Name app`) and
    start it again.
+
+## A "waiting for you" box didn't appear for every turn
+
+By design, each project gets one: further finished turns update the box that is already up, and
+for 10 seconds after you dismiss it that project stays quiet. Approvals and questions are never
+skipped.
 
 ---
 
@@ -120,8 +131,9 @@ Start-Process "C:\Users\sager\Git Repos\Mouse Alerts\target\release\app.exe"
 ```
 
 Also note:
-- If the file is **absent or unparseable**, the daemon silently falls back to the compiled-in
-  defaults — so a TOML typo looks like "my changes did nothing." Validate the syntax.
+- If the file is **unparseable**, the daemon uses the compiled-in defaults, so a TOML typo looks
+  like "my changes did nothing." Your version is kept as `config.toml.bad`, and the error is in
+  `box.log`.
 - Providing a list for a category **replaces** that category's defaults; omitted categories
   keep theirs. (You don't merge into a default list — you supply the whole list you want.)
 
@@ -129,8 +141,9 @@ Also note:
 
 ## A dangerous action wasn't flagged red (or a safe one was)
 
-Risk is classified by **case-insensitive substring match** against the tool's detail string,
-using the pattern lists in `config.toml` (or the defaults). If something wasn't flagged:
+Risk is classified by matching the command or path against the pattern lists in `config.toml` (or
+the defaults), plus a built-in check for risky git commands
+([how matching works](../README.md#configuration)). If something wasn't flagged:
 
 - Check whether the command actually contains one of the patterns (e.g. `reset --hard` is a
   pattern; `git reset` alone is not).
