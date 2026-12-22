@@ -465,6 +465,29 @@ export function guardClicks(box: HTMLElement): () => void {
   return () => box.removeEventListener("click", swallow, true);
 }
 
+/** Let the user move the box by its top bar. `drag` hands the held mouse, and the spot it grabbed, to Windows,
+ *  which moves the window until it is released. A plain click does nothing. */
+export function dragByBand(box: HTMLElement, drag: (x: number, y: number) => void): void {
+  const band = box.querySelector<HTMLElement>(".ma-band")!;
+  band.addEventListener("pointerdown", (down) => {
+    if (down.button !== 0 || (down.target as Element).closest("button")) return;
+    band.setPointerCapture(down.pointerId); // a quick move leaves the bar before the first event
+    const move = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 4) return;
+      stop();
+      drag(down.clientX, down.clientY);
+    };
+    const stop = () => {
+      band.removeEventListener("pointermove", move);
+      band.removeEventListener("pointerup", stop);
+      band.removeEventListener("pointercancel", stop);
+    };
+    band.addEventListener("pointermove", move);
+    band.addEventListener("pointerup", stop);
+    band.addEventListener("pointercancel", stop);
+  });
+}
+
 export type SummaryEvent = { project: string; turn: number; summary: string };
 
 /** Gate for a live ma://alert-summary event: only a Notification box for the exact same

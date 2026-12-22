@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type Draft, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
+import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, dragByBand, retarget, summaryEventMatches, type Draft, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -122,6 +122,7 @@ listen<Payload>("ma://show", async (e) => {
       ...messageHandlers(id),
     },
   );
+  dragByBand(box, (x, y) => invoke("drag_box", { id, x, y }));
   const allowClicks = guardClicks(box);
   clearTimeout(summaryTimer);
   current = { box, payload: e.payload };

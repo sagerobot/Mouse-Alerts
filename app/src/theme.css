@@ -68,10 +68,12 @@ body { padding: 40px; box-sizing: border-box; }
 /* ---- header band: project (ambient) + category chip ---- */
 .ma-band {
   display: flex; align-items: center; gap: 9px; padding: 10px 13px;
+  cursor: grab; user-select: none; touch-action: none;
   background: color-mix(in srgb, var(--ambient) 18%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--ambient) 35%, transparent);
   border-radius: calc(var(--ma-radius) - var(--ma-border-w)) calc(var(--ma-radius) - var(--ma-border-w)) 0 0;
 }
+.ma-band:active { cursor: grabbing; }
 .ma-project {
   font-size: calc(16px * var(--ma-text-scale)); font-weight: 700;
   color: color-mix(in srgb, var(--ambient) 70%, var(--ma-fg));

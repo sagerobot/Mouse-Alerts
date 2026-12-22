@@ -110,7 +110,7 @@ Once installed, just use Claude Code normally. When it needs approval:
 
 ![Replying to Claude from the box](docs/images/reply.webp)
 
-The box appears wherever your mouse is, clamped to stay fully on one monitor. If the agent stops waiting (you cancelled it, or answered in the terminal), the box goes away by itself.
+The box appears wherever your mouse is, clamped to stay fully on one monitor. Drag it by its top bar to move it; a box you've moved doesn't close itself when your mouse leaves. If the agent stops waiting (you cancelled it, or answered in the terminal), the box goes away by itself.
 
 ![The question nudge, and the "waiting for you" box with its pause-media button](docs/images/question-and-waiting.webp)
 

@@ -48,6 +48,8 @@ struct ActiveBox {
     drafting: bool,
     /// One of its pictures is open in the picture window.
     viewing: bool,
+    /// The user put it somewhere, so it stays until they deal with it.
+    moved: bool,
     decide: Option<oneshot::Sender<Verdict>>,
     shown: Option<oneshot::Sender<()>>,
 }
@@ -93,7 +95,7 @@ impl Pending {
         let (decide, decided) = oneshot::channel();
         let (shown_tx, shown) = oneshot::channel();
         *self.active.lock().unwrap() =
-            Some(ActiveBox { id, kind, waiting, drafting: false, viewing: false, decide: Some(decide), shown: Some(shown_tx) });
+            Some(ActiveBox { id, kind, waiting, drafting: false, viewing: false, moved: false, decide: Some(decide), shown: Some(shown_tx) });
         (decided, shown)
     }
 
@@ -131,6 +133,10 @@ impl Pending {
 
     fn is_viewing(&self, id: u64) -> bool {
         self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id && a.viewing)
+    }
+
+    fn is_moved(&self, id: u64) -> bool {
+        self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id && a.moved)
     }
 
     fn mark_shown(&self, id: u64) {
@@ -680,8 +686,9 @@ async fn watch_for_dismiss(app: &AppHandle, id: u64, req: &Request, suppress_in_
             away_since = None; // box not up yet; don't count time as "away"
             continue;
         }
-        if app.state::<Pending>().is_viewing(id) {
-            away_since = None; // looking at its picture
+        let pending = app.state::<Pending>();
+        if pending.is_viewing(id) || pending.is_moved(id) {
+            away_since = None;
             continue;
         }
         let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { continue };
@@ -822,6 +829,22 @@ pub async fn toggle_media(app: AppHandle) {
 pub fn set_drafting(app: AppHandle, id: u64, drafting: bool) {
     if let Some(a) = app.state::<Pending>().active.lock().unwrap().as_mut().filter(|a| a.id == id) {
         a.drafting = drafting;
+    }
+}
+
+/// The user is dragging the box by its top bar: move the window with the mouse until they let go.
+/// (`x`, `y`) is the spot they grabbed, in CSS px.
+#[tauri::command]
+pub fn drag_box(app: AppHandle, id: u64, x: f64, y: f64) {
+    if let Some(a) = app.state::<Pending>().active.lock().unwrap().as_mut().filter(|a| a.id == id) {
+        a.moved = true;
+    }
+    if let Some(win) = app.get_webview_window("box") {
+        // The mouse has moved on since: put that spot back under it.
+        if let (Ok(cursor), Ok(scale)) = (app.cursor_position(), win.scale_factor()) {
+            let _ = win.set_position(tauri::PhysicalPosition::new((cursor.x - x * scale) as i32, (cursor.y - y * scale) as i32));
+        }
+        let _ = win.start_dragging();
     }
 }
 

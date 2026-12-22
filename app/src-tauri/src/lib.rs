@@ -351,6 +351,7 @@ pub fn run() {
             presenter::box_ready,
             presenter::box_grow,
             presenter::open_link,
+            presenter::drag_box,
             presenter::load_picture,
             pictures::save_picture,
             viewer::view_picture,
