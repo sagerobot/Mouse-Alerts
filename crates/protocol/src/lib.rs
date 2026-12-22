@@ -63,6 +63,9 @@ pub struct Request {
 pub enum ModMessage {
     /// The session went idle: hold the line until its alert is answered. Gets a [`ReplyAnswer`].
     AwaitReply { session_id: String },
+    /// The session takes whatever the user writes to it, at any time: hold the line until they do. Gets
+    /// a [`ReplyAnswer`].
+    Listen { session_id: String },
     /// The session was given a prompt or an answer, so an alert saying it is waiting, or its
     /// question, is out of date.
     Prompted { session_id: String },
@@ -98,7 +101,7 @@ pub enum AgentState {
     Gone,
 }
 
-/// The answer to [`ModMessage::AwaitReply`].
+/// The answer to [`ModMessage::AwaitReply`] and [`ModMessage::Listen`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplyAnswer {
     /// What the user typed; `None` when the alert ended without a reply (or there wasn't one).

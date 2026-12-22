@@ -24,7 +24,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Reply to Claude from the box** (2026-12): the "waiting for you" box shows what Claude said and
   takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
 - **Dock** (2026-12): every running Claude Code and OMP session at the screen edge, and what it is doing.
-  Click one to bring back its box, even after closing it.
+  Point at one for its current step, to-do list and sub-agents; click it for its whole chat, and write to it.
 - **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.

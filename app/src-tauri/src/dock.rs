@@ -189,7 +189,7 @@ impl Dock {
 pub fn changed(app: &AppHandle) {
     save(app);
     app.state::<Dock>().changed.notify_one();
-    let _ = app.emit_to(LABEL, "ma://dock", ());
+    let _ = app.emit("ma://dock", ());
 }
 
 /// The dock was switched on or off, or looks different.
@@ -446,37 +446,37 @@ fn load(app: &AppHandle) {
 
 // ---- clicking an agent ----
 
-/// Show what `session` wants from the user, or else its terminal.
+/// Show what `session` asks the user, or else its conversation, or else its terminal.
 #[tauri::command]
 pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
     let pending = app.state::<Pending>();
-    if pending.is_about(&session) {
-        return Ok(()); // it is on the screen
-    }
     let dock = app.state::<Dock>();
-    let is_parked = dock.asks.lock().unwrap().iter().any(|a| a.session == session && a.parked.is_some());
-    if is_parked || pending.queue.is_waiting(&session) {
-        pending.queue.prefer(&session);
-        dock.unpark(&session);
+    if dock.asks.lock().unwrap().iter().any(|a| a.session == session) {
+        if !pending.is_about(&session) {
+            pending.queue.prefer(&session);
+            dock.unpark(&session);
+        }
         return Ok(());
     }
-    let (turn, project, title) = {
+    if crate::chat::open(&app, &session).await? {
+        seen(&app, &session);
+        return Ok(());
+    }
+    dock_terminal(app.clone(), session)
+}
+
+/// Bring the terminal that `session` runs in to the front.
+#[tauri::command]
+pub fn dock_terminal(app: AppHandle, session: String) -> Result<(), String> {
+    let (project, title) = {
+        let dock = app.state::<Dock>();
         let roster = dock.roster.lock().unwrap();
         let agent = roster.get(&session).ok_or("That session is gone.")?;
-        (agent.turn.clone(), agent.project.clone(), agent.title.clone())
+        (agent.project.clone(), agent.title.clone())
     };
-    if let Some(req) = turn {
-        pending.queue.prefer(&session);
-        tauri::async_runtime::spawn(crate::presenter::reopen(app.clone(), req));
-        return Ok(());
-    }
-    match foreground::find_terminal(&project, &title) {
-        Some(window) => {
-            foreground::focus_window(window);
-            Ok(())
-        }
-        None => Err("Open its terminal tab".into()),
-    }
+    let window = foreground::find_terminal(&project, &title).ok_or("Open its terminal tab")?;
+    foreground::focus_window(window);
+    Ok(())
 }
 
 #[cfg(test)]

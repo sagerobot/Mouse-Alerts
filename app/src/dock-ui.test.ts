@@ -96,6 +96,7 @@ suite("nearby", () => {
     expect(shown("xxxxxxx>")).toEqual(["34567", 0]);
     expect(shown("xxxxxx")).toEqual(["12345", 0]);
     expect(shown("x>")).toEqual(["01", 0]);
+    expect(nearby(list("xxxx>....."), Infinity).shown.length).toBe(10);
   });
 });
 

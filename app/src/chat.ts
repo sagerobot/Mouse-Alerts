@@ -1,0 +1,250 @@
+import "./theme.css";
+import "./chat.css";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { groups, merge, show, unread, type ChatHandlers, type Item, type News } from "./chat-ui";
+import { doingNow, name, renderAgents, renderWork, type Agent } from "./dock-ui";
+import { readPicture, type Picture } from "./picture";
+
+type State = { agents: Agent[]; theme: string; textScale: number };
+type Draft = { text: string; pictures: Picture[] };
+
+const LOOK_MS = 1000;
+/** How many groups to show at first, and to add each time. */
+const PAGE = 60;
+const NEAR_END_PX = 80;
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const [talk, work, note, thumbs, big] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs"), $("big")];
+const field = document.querySelector("textarea")!;
+
+let agents: Agent[] = [];
+let session = "";
+let version = 0;
+let items: Item[] = [];
+let shown = PAGE;
+let writable: boolean | undefined;
+let sent: { text: string; after: number }[] = [];
+const drafts = new Map<string, Draft>();
+let draft: Draft = { text: "", pictures: [] };
+
+const handlers: ChatHandlers = {
+  openLink: (url) => { invoke("open_link", { url }); },
+  picture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })])),
+  enlarge: (url) => {
+    big.querySelector("img")!.src = url;
+    big.hidden = false;
+    big.focus();
+  },
+};
+
+// ---- the agents ----
+
+async function refresh(): Promise<void> {
+  const state = await invoke<State>("dock_state");
+  agents = state.agents;
+  const root = document.documentElement;
+  root.dataset.theme = state.theme || "default";
+  root.style.setProperty("--ma-text-scale", String(state.textScale));
+  const bubbles = renderAgents(agents, Date.now(), pick);
+  for (const b of bubbles) {
+    b.title = b.getAttribute("aria-label")!;
+    b.classList.toggle("picked", b.dataset.session === session);
+  }
+  $("agents").replaceChildren(...bubbles);
+}
+
+/** Show another conversation. */
+function pick(which: string): void {
+  if (which === session) return;
+  drafts.set(session, draft);
+  session = which;
+  [version, items, shown, writable, sent] = [0, [], PAGE, undefined, []];
+  draft = drafts.get(session) ?? { text: "", pictures: [] };
+  field.value = draft.text;
+  note.textContent = "";
+  talk.replaceChildren();
+  work.hidden = true;
+  showDraft();
+  refresh();
+  look();
+}
+
+// ---- the conversation ----
+
+const isAtEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < NEAR_END_PX;
+
+function draw(): void {
+  const follow = isAtEnd();
+  const all = groups(items);
+  show(list, all.slice(-shown), handlers);
+  earlier.hidden = all.length <= shown;
+  sent = unread(sent, items);
+  waiting.replaceChildren(...sent.map(({ text }) => {
+    const bubble = Object.assign(document.createElement("div"), { className: "bubble", textContent: text });
+    const time = Object.assign(document.createElement("time"), { textContent: "Sent. It reads this at its next step." });
+    const you = Object.assign(document.createElement("div"), { className: "you" });
+    you.append(bubble, time);
+    return you;
+  }));
+  if (follow) talk.scrollTop = talk.scrollHeight;
+}
+
+const list = document.createElement("div");
+const waiting = document.createElement("div");
+const earlier = Object.assign(document.createElement("button"), { className: "earlier", textContent: "Show earlier messages", hidden: true });
+earlier.addEventListener("click", () => {
+  const fromEnd = talk.scrollHeight - talk.scrollTop;
+  shown += PAGE;
+  draw();
+  talk.scrollTop = talk.scrollHeight - fromEnd;
+});
+// Pictures come in later, and push the end away from under someone who is reading there.
+let followed = true;
+talk.addEventListener("scroll", () => { followed = isAtEnd(); });
+new ResizeObserver(() => { if (followed) talk.scrollTop = talk.scrollHeight; }).observe(list);
+
+let looking = false;
+async function look(): Promise<void> {
+  if (!session || looking) return;
+  looking = true;
+  const from = session;
+  const news = await invoke<News>("chat_read", { session, since: version }).catch(() => undefined);
+  looking = false;
+  if (from !== session) return look();
+  if (!talk.contains(list)) talk.replaceChildren(earlier, list, waiting);
+  if (!news) return tell("This conversation can't be read any more.", true);
+  const first = !version;
+  if (news.version !== version) {
+    items = merge(news.all ? [] : items, news);
+    version = news.version;
+    draw();
+  }
+  if (first) talk.scrollTop = talk.scrollHeight;
+  about(news);
+}
+
+function about(news: News): void {
+  const agent = agents.find((a) => a.session === session);
+  $("name").textContent = agent ? name(agent) : "This session has ended";
+  $("doing").textContent = agent ? doingNow(agent, news.work, Date.now()) : "";
+  $("doing").dataset.doing = agent?.doing ?? "";
+  $("terminal").hidden = !agent;
+  document.title = agent ? name(agent) : "Agents";
+  const parts = agent ? renderWork(news.work, Date.now(), Infinity) : [];
+  work.hidden = !parts.length;
+  work.querySelector("summary")!.textContent = parts.map((p) => p.querySelector("h3")!.textContent).join("   ");
+  const panel = work.querySelector(".work")!;
+  const at = panel.scrollTop;
+  panel.replaceChildren(...parts);
+  panel.scrollTop = at;
+  if (writable !== news.writable) {
+    writable = news.writable;
+    field.disabled = !writable;
+    field.placeholder = writable ? "Write to this agent, or paste a picture…"
+      : agent ? "To write to this agent from here, restart its session once" : "";
+  }
+}
+
+// ---- writing ----
+
+function tell(text: string, failed = false): void {
+  note.textContent = text;
+  note.classList.toggle("failed", failed);
+}
+
+function showDraft(): void {
+  thumbs.hidden = !draft.pictures.length;
+  thumbs.replaceChildren(...draft.pictures.map((p) => {
+    const thumb = Object.assign(document.createElement("button"), { type: "button", title: "Remove this picture" });
+    thumb.append(Object.assign(document.createElement("img"), { src: p.thumb, alt: "Attached picture" }));
+    thumb.addEventListener("click", () => {
+      draft.pictures = draft.pictures.filter((other) => other !== p);
+      showDraft();
+    });
+    return thumb;
+  }));
+  field.style.height = "auto";
+  field.style.height = `${field.scrollHeight + 2}px`;
+}
+
+async function attach(files: File[]): Promise<void> {
+  if (!writable) return;
+  const to = draft;
+  for (const file of files) {
+    try {
+      const { bytes, thumb } = await readPicture(file);
+      to.pictures.push({ path: await invoke<string>("save_picture", bytes), thumb });
+    } catch {
+      tell("Only pictures can be attached.", true);
+    }
+  }
+  showDraft();
+}
+
+let sending = false;
+async function send(): Promise<void> {
+  const [text, pictures, to] = [field.value.trim(), draft.pictures, session];
+  if (sending || !writable || (!text && !pictures.length)) return;
+  sending = true;
+  tell("Sending…");
+  try {
+    await invoke("chat_write", { session: to, text, pictures: pictures.map((p) => p.path) });
+    drafts.delete(to);
+    if (to === session) {
+      draft = { text: "", pictures: [] };
+      field.value = "";
+      if (text) sent.push({ text, after: items.length });
+      tell("");
+      showDraft();
+      draw();
+      talk.scrollTop = talk.scrollHeight;
+    }
+  } catch (error) {
+    tell(`Not sent. ${error}`, true);
+  } finally {
+    sending = false;
+  }
+}
+
+field.addEventListener("input", () => {
+  draft.text = field.value;
+  showDraft();
+});
+field.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+  e.preventDefault();
+  send();
+});
+document.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files ?? [])];
+  if (!files.length) return;
+  e.preventDefault();
+  attach(files);
+});
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  attach([...(e.dataTransfer?.files ?? [])]);
+});
+
+// ---- the rest ----
+
+big.addEventListener("click", () => {
+  big.hidden = true;
+  field.focus();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") big.hidden = true;
+});
+$("terminal").addEventListener("click", () => {
+  invoke("dock_terminal", { session }).catch(() => tell("Its terminal tab is in the background. Open it there.", true));
+});
+document.addEventListener("contextmenu", (e) => {
+  if (!getSelection()?.toString() && e.target !== field) e.preventDefault();
+});
+
+const follow = async () => pick(await invoke<string>("chat_session"));
+listen("ma://dock", refresh).then(refresh).then(follow);
+listen("ma://chat", follow);
+window.setInterval(look, LOOK_MS);

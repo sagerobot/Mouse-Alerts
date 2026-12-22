@@ -20,6 +20,10 @@ pub trait Presenter: Send + Sync + 'static {
     fn await_reply(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         Box::pin(async { ReplyAnswer::default() })
     }
+    /// Our add-on in `session` is holding on for whatever the user writes to it.
+    fn listen(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
+        Box::pin(async { ReplyAnswer::default() })
+    }
     /// `session` was given a prompt or an answer, so it is no longer waiting for the user.
     fn prompted(&self, _session: &str) {}
     /// The agent expects the user to answer `session`'s alert with `text`.
@@ -138,11 +142,16 @@ where
                     presenter.status(status);
                     return;
                 }
-                Ok(Incoming::Mod(ModMessage::AwaitReply { session_id })) => {
+                Ok(Incoming::Mod(message @ (ModMessage::AwaitReply { .. } | ModMessage::Listen { .. }))) => {
+                    let answer = match message {
+                        ModMessage::Listen { session_id } => presenter.listen(session_id),
+                        ModMessage::AwaitReply { session_id } => presenter.await_reply(session_id),
+                        _ => return,
+                    };
                     let mut probe = [0u8; 1];
                     let answer = tokio::select! {
                         biased;
-                        a = presenter.await_reply(session_id) => a,
+                        a = answer => a,
                         _ = server.read(&mut probe) => return, // the session closed
                     };
                     respond(&mut server, &answer).await;

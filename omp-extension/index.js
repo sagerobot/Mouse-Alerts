@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 const PIPE = "\\\\.\\pipe\\mouse-alerts";
 /** Two agents can knock in the instant before the app has its next pipe instance up. */
 const BUSY_RETRIES = 20;
+/** How often to look whether the app is there, to be able to write to this session from it. */
+const LISTEN_AGAIN_MS = 10_000;
 
 /**
  * Send one message; `answer` gets the app's reply, or undefined if there is none. Returns a function
@@ -379,6 +381,28 @@ export default function mouseAlerts(pi) {
 		}
 	};
 
+	/** The open line for whatever you write to this session in the app's chat window. */
+	let line;
+	const listen = ctx => {
+		if (ctx.agent.kind !== "main" || !ctx.hasUI) return;
+		const session_id = ctx.sessionManager.getSessionId();
+		if (line?.session_id === session_id) return;
+		line?.stop();
+		const mine = { session_id };
+		line = mine;
+		const ask = () => {
+			mine.stop = send({ mod: "listen", session_id }, answer => {
+				if (line !== mine) return;
+				if (answer?.reply || answer?.pictures) say(ctx, answer.reply, answer.pictures);
+				if (answer) return ask();
+				const later = setTimeout(ask, LISTEN_AGAIN_MS); // the app isn't running, or older
+				later.unref?.();
+				mine.stop = () => clearTimeout(later);
+			});
+		};
+		ask();
+	};
+
 	/** Tell the dock what the session is doing. Messages can overtake each other, so each has its own time. */
 	const status = (session_id, state, about = {}) => {
 		reportedAt = Math.max(Date.now(), reportedAt + 1);
@@ -446,6 +470,7 @@ export default function mouseAlerts(pi) {
 		stopGuessing();
 		withdraw();
 		asking.clear();
+		listen(ctx);
 		report(ctx, "working");
 	});
 
@@ -524,8 +549,15 @@ export default function mouseAlerts(pi) {
 		withdraw();
 		for (const id of [...open.keys()]) hangUp(id);
 		asking.clear();
+		const old = line;
+		line = undefined;
+		old?.stop();
 		goodbye();
 	};
-	pi.on("session_switch", leave);
+	pi.on("session_start", (_event, ctx) => listen(ctx));
+	pi.on("session_switch", (_event, ctx) => {
+		leave();
+		listen(ctx);
+	});
 	pi.on("session_shutdown", leave);
 }

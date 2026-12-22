@@ -198,9 +198,12 @@ fn reads_a_claude_session() {
         json!({"type": "user", "isMeta": true, "message": {"role": "user", "content": "caveat"}}),
         json!({"type": "user", "isSidechain": true, "message": {"role": "user", "content": "to a helper"}}),
         reply("m1", json!({"type": "text", "text": "Sure."})),
+        line("user", json!({"role": "user", "content": "Like these\n\nI attached a picture. Open it with the Read tool: C:\\a.png\n\nI attached a picture. Open it with the Read tool: C:\\b.png"})),
         reply("m1", json!({"type": "tool_use", "id": "a", "name": "TaskCreate", "input": {"subject": "Plan"}})),
         reply("m1", json!({"type": "tool_use", "id": "b", "name": "TaskCreate", "input": {"subject": "Build"}})),
+        reply("m1", json!({"type": "tool_use", "id": "x", "name": "TaskCreate", "input": {"subject": "Refused"}})),
         done("a", json!({"task": {"id": "7", "subject": "Plan"}})),
+        done("x", json!("Error: No such tool available")),
         done("b", json!({"task": {"id": "8", "subject": "Build"}})),
         reply("m2", json!({"type": "tool_use", "id": "c", "name": "TaskUpdate", "input": {"taskId": "7", "status": "completed"}})),
         done("c", json!({})),
@@ -213,7 +216,8 @@ fn reads_a_claude_session() {
         std::fs::write(dir.0.join(format!("s/subagents/agent-{n}.meta.json")), about.to_string()).unwrap();
     }
     let mut t = open(Agent::Claude, &file);
-    assert_eq!(texts(&t), ["Build it", "Sure.", "Updating its to-do list", "Updating its to-do list", "Updating its to-do list", "Also this", "Build the app"]);
+    assert_eq!(texts(&t), ["Build it", "Sure.", "Like these", "Updating its to-do list", "Updating its to-do list", "Updating its to-do list", "Updating its to-do list", "Also this", "Build the app"]);
+    assert_eq!(t.conversation(0).1[2].unwrap().pictures, ["C:\\a.png", "C:\\b.png"]);
     let g = t.glimpse(EVER);
     assert_eq!(g.now.unwrap().text, "Build the app");
     assert_eq!(g.todos, [Todo { text: "Plan".into(), progress: Progress::Done }, Todo { text: "Build".into(), progress: Progress::Todo }]);

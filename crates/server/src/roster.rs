@@ -78,10 +78,15 @@ impl Roster {
         };
         let Some(agent) = self.get_mut(&s.session_id) else {
             if doing != Doing::Stopped {
-                self.agents.push(Agent {
+                let new = Agent {
                     session: s.session_id, project: s.project, title: s.title, doing, since: now,
                     pid: s.pid, started: started(s.pid), at: s.at, seen: false, turn: None,
-                });
+                };
+                // A program runs one session at a time: this one follows on the one before (`/clear`).
+                match self.agents.iter_mut().find(|a| a.started != 0 && (a.pid, a.started) == (new.pid, new.started)) {
+                    Some(before) => *before = new,
+                    None => self.agents.push(new),
+                }
                 return Change::Updated;
             }
             return Change::None; // opened, but not used yet
@@ -155,6 +160,19 @@ mod tests {
         assert!(r.agents[0].turn.is_none());
         assert_eq!(r.status(status("a", Gone, 7), 12, |_| 5), Change::Updated);
         assert!(r.agents.is_empty());
+    }
+
+    #[test]
+    fn a_new_session_in_the_same_program_replaces_the_old_one() {
+        use AgentState::*;
+        let mut r = Roster::default();
+        let sessions = |r: &Roster| r.agents.iter().map(|a| a.session.clone()).collect::<Vec<_>>();
+        r.status(status("a", Working, 1), 1, |_| 5);
+        r.status(AgentStatus { pid: 8, ..status("other", Working, 2) }, 2, |_| 5);
+        r.status(status("b", Working, 3), 3, |_| 5);
+        assert_eq!(sessions(&r), ["b", "other"]);
+        r.status(status("c", Working, 4), 4, |_| 6); // the number was used again
+        assert_eq!(sessions(&r), ["b", "other", "c"]);
     }
 
     #[test]

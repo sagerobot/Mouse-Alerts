@@ -1,20 +1,29 @@
 //! What an agent is doing and what was said, read from the agent's own files (`transcript`): the glimpse
-//! in the dock.
+//! in the dock, and the chat window (`chat.ts`), which can also write to it.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
+use server::reply::Reply;
 use server::transcript::{Homes, Transcript};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::presenter::Pending;
+
+const LABEL: &str = "chat";
 
 /// The dock only needs the gist of what an agent said.
 const SAID_CHARS: usize = 600;
 
-/// The sessions that were looked at.
 #[derive(Default)]
-pub struct Chats(Mutex<HashMap<String, Arc<Mutex<Transcript>>>>);
+pub struct Chats {
+    /// The sessions that were looked at.
+    known: Mutex<HashMap<String, Arc<Mutex<Transcript>>>>,
+    /// The one in the window.
+    shown: Mutex<String>,
+}
 
 fn homes() -> Option<Homes> {
     let home = dirs::home_dir()?;
@@ -30,13 +39,14 @@ async fn read<T: Send + 'static>(
     let work = move || {
         let homes = homes().ok_or("no home folder")?;
         let chats = app.state::<Chats>();
-        let known = chats.0.lock().unwrap().get(&session).cloned();
+        let known = chats.known.lock().unwrap().get(&session).cloned();
         let transcript = match known {
             Some(transcript) => transcript,
             None => {
                 let (agent, file) = homes.find(&session).ok_or("This session keeps no history.")?;
-                let mut all = chats.0.lock().unwrap();
-                all.retain(|other, _| crate::dock::is_listed(&app, other));
+                let mut all = chats.known.lock().unwrap();
+                let shown = chats.shown.lock().unwrap().clone();
+                all.retain(|other, _| *other == shown || crate::dock::is_listed(&app, other));
                 all.entry(session).or_insert_with(|| Arc::new(Mutex::new(Transcript::new(agent, file)))).clone()
             }
         };
@@ -56,4 +66,66 @@ pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
         *said = said.chars().take(SAID_CHARS).collect();
     }
     Ok(json!(glimpse))
+}
+
+// ---- the window ----
+
+/// Show the conversation of `session`. False if there is none on this PC.
+pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
+    if read(app, session.to_string(), |_, _| ()).await.is_err() {
+        return Ok(false);
+    }
+    *app.state::<Chats>().shown.lock().unwrap() = session.to_string();
+    let win = match app.get_webview_window(LABEL) {
+        Some(win) => {
+            let _ = app.emit_to(LABEL, "ma://chat", ());
+            win
+        }
+        None => WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("chat.html".into()))
+            .title("Agents")
+            .inner_size(780.0, 860.0)
+            .min_inner_size(420.0, 360.0)
+            .center()
+            .build()
+            .map_err(|e| e.to_string())?,
+    };
+    let _ = win.unminimize();
+    let _ = win.show();
+    let _ = win.set_focus();
+    Ok(true)
+}
+
+/// The session the window should show.
+#[tauri::command]
+pub fn chat_session(app: AppHandle) -> String {
+    app.state::<Chats>().shown.lock().unwrap().clone()
+}
+
+/// What changed in the conversation since `since`: `News` in `chat-ui.ts`.
+#[tauri::command]
+pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Value, String> {
+    let started = crate::dock::started(&app, &session);
+    let writable = app.state::<Pending>().replies.can_reach(&session);
+    *app.state::<Chats>().shown.lock().unwrap() = session.clone();
+    read(&app, session, move |t, _| {
+        let work = t.glimpse(started);
+        let (all, items) = t.conversation(since);
+        json!({ "version": t.version(), "all": all, "items": items, "work": work, "writable": writable })
+    }).await
+}
+
+/// A picture of the conversation, or a file that a message in it shows.
+#[tauri::command]
+pub async fn chat_picture(app: AppHandle, session: String, name: String) -> Result<tauri::ipc::Response, String> {
+    let find = move |t: &mut Transcript, homes: &Homes| {
+        t.picture(&name, homes).or_else(|| crate::pictures::load(t.cwd().as_ref(), &name))
+    };
+    read(&app, session, find).await?.map(tauri::ipc::Response::new).ok_or_else(|| "not a picture".into())
+}
+
+/// Send `text` to `session`. An error means it was NOT sent.
+#[tauri::command]
+pub async fn chat_write(app: AppHandle, session: String, text: String, pictures: Vec<String>) -> Result<(), String> {
+    let replies = app.state::<Pending>().replies.clone();
+    Ok(replies.write(&session, Reply { text, pictures }).await?)
 }

@@ -35,6 +35,26 @@ async function carryReply($) {
   }
 }
 
+let busy = false;
+
+/** Take whatever you write to this session in the app's chat window, for as long as it is this session. */
+async function listen($) {
+  const session = await $.session.id();
+  if (!(await $.session.surfaces()).length) return;
+  while (await $.session.id() === session) {
+    let answer;
+    try {
+      const run = await $.process.run([HOOK, "--listen", session], { timeoutMs: 600000 });
+      answer = JSON.parse(run.stdout);
+    } catch {
+      return; // this session is closing
+    }
+    const text = promptFor(answer);
+    // Read at its next step when it is working, instead of after it is done.
+    if (text) void $.prompt.submit({ text, asUser: true, ...(busy && { wait: false }) });
+  }
+}
+
 async function tell($, what, ...more) {
   try {
     await $.process.run([HOOK, what, await $.session.id(), ...more], { timeoutMs: 2000 });
@@ -53,6 +73,7 @@ async function report($, state) {
 
 export function register(on) {
   on("session.state", async ($, e, next) => {
+    busy = e.status !== "idle";
     // A dialog is one you opened yourself.
     if (e.waitingFor !== "dialog open") await report($, { busy: "working", waiting: "waiting", idle: "idle" }[e.status]);
     return next(e);
@@ -65,6 +86,7 @@ export function register(on) {
   // Tells the Stop hook, which inherits it, that this session can take a reply (2: with pictures).
   on("session.start", async ($, e, next) => {
     await $.env.set("MOUSE_ALERTS_REPLY", "2");
+    void listen($);
     return next(e);
   });
 

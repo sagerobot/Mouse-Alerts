@@ -177,6 +177,26 @@ fn await_reply(session_id: String) {
     println!("{}", json!(answer));
 }
 
+/// Hold on until the user writes something to `session_id`, then print it for our Claude Code mod. The
+/// daemon may not be running yet, or stop meanwhile.
+fn listen(session_id: String) {
+    const RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+    /// Then the mod starts us again; Claude Code allows a process 10 minutes, and a line may be held for 9.
+    const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(30);
+    let started = std::time::Instant::now();
+    let mut answer = None;
+    while answer.is_none() && started.elapsed() < GIVE_UP {
+        answer = open_pipe().and_then(|mut pipe| {
+            write_frame(&mut pipe, &ModMessage::Listen { session_id: session_id.clone() })?;
+            read_frame::<_, ReplyAnswer>(&mut pipe)
+        }).ok();
+        if answer.is_none() {
+            std::thread::sleep(RETRY);
+        }
+    }
+    println!("{}", json!(answer.unwrap_or(ReplyAnswer { again: true, ..Default::default() })));
+}
+
 /// Whether a reply typed in the box can reach this session: our mod announces itself through the
 /// first variable (`2` if it takes pictures too), and a one-shot `claude -p` run ends without ever taking another prompt.
 fn can_reply(mod_flag: Option<&str>, entrypoint: Option<&str>) -> bool {
@@ -365,6 +385,7 @@ fn main() {
         }
         (Some("--status"), Some(session_id)) => return report_status(session_id, args),
         (Some("--await-reply"), Some(session)) => return await_reply(session),
+        (Some("--listen"), Some(session)) => return listen(session),
         (Some("--prompted"), Some(session_id)) => {
             return notify_daemon(&ModMessage::Prompted { session_id });
         }

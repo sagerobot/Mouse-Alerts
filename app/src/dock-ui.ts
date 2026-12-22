@@ -42,7 +42,7 @@ export function describe(a: Agent, now: number): string {
   }
 }
 
-function name(a: Agent): string {
+export function name(a: Agent): string {
   return a.title && a.title !== a.project ? `${a.project} · ${a.title}` : a.project;
 }
 
@@ -122,19 +122,19 @@ function step(s: Step | null | undefined, now: number): string {
 }
 
 /** The part of the list around what is being done now. */
-export function nearby(todos: Todo[]): { shown: Todo[]; more: number } {
+export function nearby(todos: Todo[], most = MOST_TODOS): { shown: Todo[]; more: number } {
   const at = todos.findIndex((t) => t.progress === "doing" || t.progress === "todo");
-  const from = Math.max(0, Math.min((at < 0 ? todos.length : at) - 1, todos.length - MOST_TODOS));
-  const shown = todos.slice(from, from + MOST_TODOS);
+  const from = Math.max(0, Math.min((at < 0 ? todos.length : at) - 1, todos.length - most));
+  const shown = todos.slice(from, from + most);
   return { shown, more: todos.length - from - shown.length };
 }
 
-function todoList(todos: Todo[]): HTMLElement {
+function todoList(todos: Todo[], most?: number): HTMLElement {
   const counted = todos.filter((t) => t.progress !== "dropped");
   const done = counted.filter((t) => t.progress === "done").length;
   const bar = element("div", "bar");
   bar.style.setProperty("--part", String(counted.length ? done / counted.length : 1));
-  const { shown, more } = nearby(todos);
+  const { shown, more } = nearby(todos, most);
   const rows = shown.map((t) => {
     const row = element("div", "todo", t.text);
     row.dataset.progress = t.progress;
@@ -144,8 +144,8 @@ function todoList(todos: Todo[]): HTMLElement {
     ...(more ? [element("div", "more", `and ${more} more`)] : []));
 }
 
-function helpers(g: Glimpse, now: number): HTMLElement {
-  const rows = g.agents.slice(0, MOST_HELPERS).map((a) =>
+function helpers(g: Glimpse, now: number, most = MOST_HELPERS): HTMLElement {
+  const rows = g.agents.slice(0, most).map((a) =>
     element("div", "helper", element("b", "", a.name), ` ${step(a.now, now)}`));
   const more = g.agents.length - rows.length;
   const count = [`${g.agents.length} at work`, g.agents_done && `${g.agents_done} done`].filter(Boolean).join(", ");
@@ -153,9 +153,10 @@ function helpers(g: Glimpse, now: number): HTMLElement {
     ...(more ? [element("div", "more", `and ${more} more`)] : []));
 }
 
-/** Its to-do list and helpers, as far as it has any. Everything goes in as text. */
-export function renderWork(g: Glimpse, now: number): HTMLElement[] {
-  return [...(g.todos.length ? [todoList(g.todos)] : []), ...(g.agents.length ? [helpers(g, now)] : [])];
+/** Its to-do list and helpers, as far as it has any: up to `most` of each, or else a few. Everything
+ *  goes in as text. */
+export function renderWork(g: Glimpse, now: number, most?: number): HTMLElement[] {
+  return [...(g.todos.length ? [todoList(g.todos, most)] : []), ...(g.agents.length ? [helpers(g, now, most)] : [])];
 }
 
 /** What `a` is doing at this moment. */

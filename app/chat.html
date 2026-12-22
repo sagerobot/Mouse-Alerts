@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agents</title>
+  </head>
+  <body>
+    <nav id="agents" aria-label="Agents"></nav>
+    <main>
+      <header>
+        <div><h1 id="name"></h1><div id="doing"></div></div>
+        <button id="terminal" title="Bring its terminal window to the front">Open terminal</button>
+      </header>
+      <details id="work" hidden><summary></summary><div class="work"></div></details>
+      <div id="talk" tabindex="-1"></div>
+      <form id="write">
+        <div id="thumbs" hidden></div>
+        <textarea rows="1" aria-label="Message"></textarea>
+        <div id="note" role="status"></div>
+      </form>
+    </main>
+    <button id="big" hidden aria-label="Close the picture"><img alt="" /></button>
+    <script type="module" src="/src/chat.ts"></script>
+  </body>
+</html>

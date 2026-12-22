@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "chat",
+  "description": "Capability for the window with an agent's conversation",
+  "windows": ["chat"],
+  "permissions": ["core:default"]
+}

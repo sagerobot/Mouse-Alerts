@@ -2,7 +2,8 @@
 //!
 //! Two connections meet here, matched by session id: the alert (which never
 //! waits) and the wait for a reply (from our add-on in the agent, which arrives a moment later and
-//! holds on until the alert ends).
+//! holds on until the alert ends). Newer add-ons also keep a line open all the time, for what the
+//! user writes in the chat window.
 
 use protocol::ReplyAnswer;
 use std::collections::HashMap;
@@ -24,6 +25,8 @@ struct State {
     /// How many alerts are queued or showing, per session.
     alerts: HashMap<String, u32>,
     waiting: HashMap<String, oneshot::Sender<Reply>>,
+    /// The lines that are always open.
+    listening: HashMap<String, oneshot::Sender<Reply>>,
     /// What the agent expects the user to answer its alert with.
     guesses: HashMap<String, String>,
 }
@@ -72,10 +75,6 @@ impl ReplyDesk {
         let (tx, mut rx) = oneshot::channel();
         // Dropping an earlier sender ends that wait: only a session's newest one counts.
         self.state.lock().unwrap().waiting.insert(session.to_string(), tx);
-        let answer = |r: Result<Reply, _>| match r {
-            Ok(Reply { text, pictures }) => ReplyAnswer { reply: Some(text), pictures, again: false },
-            Err(_) => ReplyAnswer::default(),
-        };
         if let Ok(r) = timeout(GRACE, &mut rx).await {
             return answer(r);
         }
@@ -88,12 +87,41 @@ impl ReplyDesk {
         }
     }
 
-    /// Hand `reply` to `session`. An error means it was NOT delivered.
-    pub async fn send(&self, session: &str, mut reply: Reply) -> Result<(), &'static str> {
+    /// Wait for whatever the user writes to `session`.
+    pub async fn listen(&self, session: &str) -> ReplyAnswer {
+        let (tx, rx) = oneshot::channel();
+        self.state.lock().unwrap().listening.insert(session.to_string(), tx);
+        match timeout(HOLD, rx).await {
+            Ok(r) => answer(r),
+            Err(_) => ReplyAnswer { again: true, ..Default::default() },
+        }
+    }
+
+    /// Whether what the user writes now would reach `session`.
+    pub fn can_reach(&self, session: &str) -> bool {
+        let st = self.state.lock().unwrap();
+        [&st.listening, &st.waiting].iter().any(|lines| lines.get(session).is_some_and(|tx| !tx.is_closed()))
+    }
+
+    /// Hand `reply` to `session` in answer to its alert. An error means it was NOT delivered.
+    pub async fn send(&self, session: &str, reply: Reply) -> Result<(), &'static str> {
+        self.deliver(reply, |st| st.waiting.remove(session)).await
+    }
+
+    /// Hand `reply` to `session`, whatever it is doing. An error means it was NOT delivered.
+    pub async fn write(&self, session: &str, reply: Reply) -> Result<(), &'static str> {
+        self.deliver(reply, |st| {
+            st.listening.remove(session).filter(|tx| !tx.is_closed()).or_else(|| st.waiting.remove(session))
+        }).await
+    }
+
+    async fn deliver(
+        &self, mut reply: Reply, line: impl Fn(&mut State) -> Option<oneshot::Sender<Reply>>,
+    ) -> Result<(), &'static str> {
         let deadline = Instant::now() + FIND_SESSION;
         loop {
-            let waiting = self.state.lock().unwrap().waiting.remove(session);
-            if let Some(tx) = waiting {
+            let open = line(&mut self.state.lock().unwrap());
+            if let Some(tx) = open {
                 match tx.send(reply) {
                     Ok(()) => return Ok(()),
                     Err(back) => reply = back, // that wait is gone; a new one may be on its way
@@ -104,6 +132,13 @@ impl ReplyDesk {
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
+    }
+}
+
+fn answer(reply: Result<Reply, oneshot::error::RecvError>) -> ReplyAnswer {
+    match reply {
+        Ok(Reply { text, pictures }) => ReplyAnswer { reply: Some(text), pictures, again: false },
+        Err(_) => ReplyAnswer::default(),
     }
 }
 
@@ -187,6 +222,40 @@ mod tests {
         wait.abort(); // the terminal was closed
         let _ = wait.await;
         assert!(desk.send("a", text("hello?")).await.is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_user_can_write_to_a_session_that_has_no_alert() {
+        let desk = Arc::new(ReplyDesk::default());
+        assert!(!desk.can_reach("a"));
+        let listen = |desk: &Arc<ReplyDesk>| {
+            let desk = desk.clone();
+            tokio::spawn(async move { desk.listen("a").await })
+        };
+        let line = listen(&desk);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(desk.can_reach("a") && !desk.can_reach("b"));
+        desk.write("a", text("also this")).await.unwrap();
+        assert_eq!(line.await.unwrap().reply.as_deref(), Some("also this"));
+        // A second message waits for the session to pick the line up again.
+        let desk2 = desk.clone();
+        let second = tokio::spawn(async move { desk2.write("a", text("and this")).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(desk.listen("a").await.reply.as_deref(), Some("and this"));
+        assert!(second.await.unwrap().is_ok());
+
+        let line = listen(&desk);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        line.abort();
+        let _ = line.await;
+        assert!(!desk.can_reach("a") && desk.write("a", text("hello?")).await.is_err());
+        // One with an older add-on listens only when it is done.
+        let _open = desk.alert("a");
+        let wait = wait_for(&desk, "a");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(desk.can_reach("a"));
+        desk.write("a", text("go")).await.unwrap();
+        assert_eq!(wait.await.unwrap().reply.as_deref(), Some("go"));
     }
 
     #[tokio::test(start_paused = true)]

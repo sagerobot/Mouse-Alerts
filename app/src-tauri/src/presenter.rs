@@ -390,6 +390,11 @@ impl Presenter for TauriPresenter {
         Box::pin(async move { replies.wait(&session).await })
     }
 
+    fn listen(&self, session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
+        let replies = self.app.state::<Pending>().replies.clone();
+        Box::pin(async move { replies.listen(&session).await })
+    }
+
     fn guessed(&self, session: &str, text: String) {
         let st = self.app.state::<crate::settings_window::AppState>();
         if !st.config.lock().unwrap().quick_reply.enabled {
@@ -455,23 +460,14 @@ impl Presenter for TauriPresenter {
                     return Decision::Ask.into(); // global mute: defer without showing
                 }
             }
-            alert(app, req, class, false).await
+            alert(app, req, class).await
         })
     }
 }
 
-/// Show a finished session's notification again: the user picked it in the dock.
-pub async fn reopen(app: AppHandle, req: Request) {
-    let class = {
-        let st = app.state::<crate::settings_window::AppState>();
-        let cfg = st.config.lock().unwrap();
-        classify::classify(&req.tool, &req.detail, &req.project_dir, &cfg)
-    };
-    alert(app, req, class, true).await;
-}
-
-/// Take an alert through the queue and the box to its answer. `asked_for`: the user wants to see it.
-async fn alert(app: AppHandle, req: Request, class: Classification, mut asked_for: bool) -> Response {
+/// Take an alert through the queue and the box to its answer.
+async fn alert(app: AppHandle, req: Request, class: Classification) -> Response {
+    let mut asked_for = false; // the user picked it in the dock
     let (queue, replies) = {
         let pending = app.state::<Pending>();
         (pending.queue.clone(), pending.replies.clone())

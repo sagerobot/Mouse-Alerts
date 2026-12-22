@@ -24,6 +24,8 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
   (SetForegroundWindow + Esc), SMTC media pause (`pause_active_media` +
   `is_spotify_app_id`), and the "matching VS Code window?" suppression logic. Pure
   predicates are always compiled & unit-tested; the Win32/WinRT glue is `#[cfg(windows)]`.
+- `crates/transcript` — reads OMP's and Claude Code's session files: the conversation, current step, to-do
+  list and sub-agents.
 - `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain), the alert queue, and
   `roster.rs` (which agents are running and what each is doing).
 - `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code or Codex runs; reads the
@@ -196,9 +198,16 @@ free. Finished turns still pop a box; the user wants to be told.
 - **Gone:** a session is dropped when it says so or when its process (`pid` + start time) is. The list
   survives a restart of the daemon in `agents.json`, without what agents said.
 - **Clicking** (`dock_open`): an approval or question that left the box unanswered is parked in
-  `presenter::alert` rather than answered with Ask (the agents show their own prompt meanwhile), and a
-  finished session's `OpenAlert` is kept, so its reply still arrives. `AlertQueue::prefer` puts the picked
-  one in the box at once. With nothing to show, its terminal comes to the front if its tab is active.
+  `presenter::alert` rather than answered with Ask (the agents show their own prompt meanwhile), and
+  `AlertQueue::prefer` puts the picked one in the box at once. Any other opens the chat window. A session
+  without a file brings its terminal to the front, if its tab is active.
+- **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with
+  `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The
+  page asks once a second; only what was added is read and sent. OMP's file is a tree (going back starts a
+  new branch): show the branch its last line is on. Its pictures are in `~/.omp/agent/blobs`.
+- **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
+  no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
+  the line of its alert, once it is done.
 - **Answered in the terminal:** a session that goes from waiting to working takes its approval or question
   off the screen.
 

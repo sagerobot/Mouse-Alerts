@@ -68,7 +68,7 @@ pub struct Item {
     pub at: String,
     /// Markdown when an agent said it; a few words for a step.
     pub text: String,
-    /// For [`Transcript::picture`].
+    /// For [`Transcript::picture`], or files on this PC.
     pub pictures: Vec<String>,
     /// A step that went wrong.
     pub failed: bool,
@@ -143,6 +143,8 @@ pub struct Transcript {
     todos: Vec<Todo>,
     /// Claude Code numbers its tasks; the place of each in `todos`.
     tasks: HashMap<String, usize>,
+    /// The ones it is making, by call.
+    making: HashMap<String, String>,
     /// The user has said something since the list last changed.
     todos_are_old: bool,
     cwd: String,
@@ -239,7 +241,7 @@ impl Transcript {
         Self {
             agent, path, is_sub: false, read: 0, check: Vec::new(), version: 0, rewritten: 0, entries: Vec::new(),
             ids: HashMap::new(), items: Vec::new(), open: Vec::new(), message: None, todos: Vec::new(),
-            tasks: HashMap::new(), todos_are_old: false, cwd: String::new(), subs: HashMap::new(),
+            tasks: HashMap::new(), making: HashMap::new(), todos_are_old: false, cwd: String::new(), subs: HashMap::new(),
         }
     }
 
@@ -386,8 +388,14 @@ impl Transcript {
         }
     }
 
-    fn user(&mut self, at: String, text: &str, pictures: Vec<String>) {
-        let text = typed(text);
+    fn user(&mut self, at: String, text: &str, mut pictures: Vec<String>) {
+        /// How `claude-mod` passes a picture on.
+        const ATTACHED: &str = "I attached a picture. Open it with the Read tool: ";
+        let mut text = typed(text);
+        while let Some((before, path)) = text.rsplit_once(ATTACHED).filter(|(_, path)| !path.contains('\n')) {
+            pictures.insert(0, path.into());
+            text = before.trim_end().into();
+        }
         if text.is_empty() && pictures.is_empty() {
             return;
         }
@@ -415,44 +423,40 @@ impl Transcript {
         self.todos_are_old = false;
     }
 
-    /// Claude Code's to-do lists: the old tool sends the whole list, the new ones a task at a time.
+    /// Claude Code makes and changes its to-do list a task at a time.
     fn plan(&mut self, call: &str, tool: &str, args: &Value) {
-        let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+        let text = |key: &str| args[key].as_str().map(str::to_string);
         match tool {
-            "TodoWrite" => {
-                self.todos = args["todos"].as_array().into_iter().flatten().map(|t| Todo {
-                    text: t["content"].as_str().unwrap_or_default().into(),
-                    progress: progress(t["status"].as_str().unwrap_or_default()),
-                }).collect();
-            }
             "TaskCreate" => {
-                if self.todos.iter().all(|t| matches!(t.progress, Progress::Done | Progress::Dropped)) {
-                    self.todos.clear(); // a new list
-                    self.tasks.clear();
-                }
-                self.tasks.insert(call.into(), self.todos.len()); // its number comes with the result
-                self.todos.push(Todo { text: text("subject"), progress: Progress::Todo });
+                self.making.insert(call.into(), text("subject").unwrap_or_default());
             }
             "TaskUpdate" => {
-                let Some(todo) = self.tasks.get(&text("taskId")).and_then(|i| self.todos.get_mut(*i)) else { return };
-                if let Some(status) = args["status"].as_str() {
-                    todo.progress = progress(status);
+                let place = text("taskId").and_then(|number| self.tasks.get(&number).copied());
+                let Some(todo) = place.and_then(|i| self.todos.get_mut(i)) else { return };
+                if let Some(status) = text("status") {
+                    todo.progress = progress(&status);
                 }
-                if let Some(subject) = args["subject"].as_str() {
-                    todo.text = subject.into();
+                if let Some(subject) = text("subject") {
+                    todo.text = subject;
                 }
+                self.todos_are_old = false;
             }
-            _ => return,
+            _ => {}
         }
-        self.todos_are_old = false;
     }
 
+    /// `call` may have made a task; its number comes with the result.
     fn task_made(&mut self, call: &str, result: Option<&RawValue>) {
-        let Some(place) = self.tasks.remove(call) else { return };
+        let Some(text) = self.making.remove(call) else { return };
         let result: Value = result.and_then(|r| serde_json::from_str(r.get()).ok()).unwrap_or_default();
-        if let Some(number) = result["task"]["id"].as_str() {
-            self.tasks.insert(number.into(), place);
+        let Some(number) = result["task"]["id"].as_str() else { return };
+        if self.todos.iter().all(|t| matches!(t.progress, Progress::Done | Progress::Dropped)) {
+            self.todos.clear(); // a new list
+            self.tasks.clear();
         }
+        self.tasks.insert(number.into(), self.todos.len());
+        self.todos.push(Todo { text, progress: Progress::Todo });
+        self.todos_are_old = false;
     }
 
     /// The conversation as it stands, oldest first: `None` for what is the same as at `since`, unless

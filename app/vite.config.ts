@@ -20,6 +20,7 @@ export default defineConfig(async () => ({
         enhance: "enhance.html",
         viewer: "viewer.html",
         dock: "dock.html",
+        chat: "chat.html",
       },
     },
   },
