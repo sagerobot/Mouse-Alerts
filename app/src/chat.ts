@@ -15,7 +15,7 @@ import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
 import { quickAnswers } from "./question";
 import { usageMeter } from "./usage";
 import { loadMeter } from "./load";
-import { readPicture, type Picture } from "./picture";
+import { pictureButton, readPicture, type Picture } from "./picture";
 import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
@@ -53,7 +53,7 @@ const EMOJIS = ["🚀", "🎮", "🎨", "🎵", "🎬", "📷", "📚", "📝", 
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const [talk, work, note, thumbs] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs")];
-const field = document.querySelector<HTMLTextAreaElement>("#write > textarea")!;
+const field = document.querySelector<HTMLTextAreaElement>("#write textarea")!;
 
 let agents: Agent[] = [];
 let session = "";
@@ -861,7 +861,11 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
   }
 }
 
-field.after(micButton(field, tell)); // first, for it takes some keys from the rest
+field.after(micButton(field, tell), pictureButton("attach", () => { isBusy = true; }, (files) => { // the microphone first, for it takes some keys from the rest
+  isBusy = false;
+  attach(files);
+  field.focus();
+}));
 const commands = commandMenu($("commands"), field, () => live?.commands ?? [], () => {
   draft.text = field.value;
   showDraft();

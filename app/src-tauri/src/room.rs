@@ -525,13 +525,22 @@ pub fn bubbles(app: &AppHandle, agents: &[Value]) -> Vec<Value> {
 }
 
 /// `Glimpse` in `dock-ui.ts`.
-pub fn glimpse(app: &AppHandle, project: &str) -> Value {
+pub fn glimpse(app: &AppHandle, project: &str, chat: bool) -> Value {
     app.state::<Rooms>().see(project, |r| {
         let all = |p: &Post| json!({ "id": id_of(project, p.id), "text": format!("**{}:** {}", p.name, p.text) });
         json!({
             "todos": [], "agents": [], "agents_done": 0, "writable": true,
             "said": r.posts.last().map(|p| format!("**{}:** {}", p.name, p.text)),
             "unread": r.posts.iter().filter(|p| r.unread.contains(&p.id)).map(all).collect::<Vec<_>>(),
+            "recent": chat.then(|| r.posts.iter().skip(r.posts.len().saturating_sub(crate::news::MOST_RECENT)).map(|p| {
+                let mut shown = all(p);
+                if p.from == From::User {
+                    shown["text"] = json!(p.text);
+                }
+                shown["mine"] = json!(p.from == From::User);
+                shown["seen"] = json!(!r.unread.contains(&p.id));
+                shown
+            }).collect::<Vec<_>>()),
         })
     })
 }

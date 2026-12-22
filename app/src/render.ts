@@ -1,6 +1,6 @@
 import { showMarkdown, type MessageHandlers } from "./markdown";
 import { answersFor, gist } from "./gist";
-import type { Picture } from "./picture";
+import { pictureButton, type Picture } from "./picture";
 import { questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
 
 export type Payload = {
@@ -103,7 +103,6 @@ const ICONS: Record<string, string> = {
   web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
   ask: '<path d="M9.1 9a3 3 0 1 1 4.5 2.6c-.9.5-1.6 1.2-1.6 2.4"/><line x1="12" y1="18" x2="12" y2="18.01"/>',
   wait: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
-  picture: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5L6 20"/>',
   tool: '<circle cx="12" cy="12" r="3"/>',
   media: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
 };
@@ -344,29 +343,14 @@ function replyForm(box: HTMLElement, p: Payload, reply: ReplyHandlers): HTMLButt
     }
   };
   if (reply.attach) {
-    const chooser = document.createElement("input");
-    chooser.type = "file";
-    chooser.accept = "image/*";
-    chooser.multiple = true;
-    const closed = () => {
-      choosing = false;
-      void add([...(chooser.files ?? [])]);
-      chooser.value = "";
-      drafted();
-    };
-    chooser.addEventListener("change", closed);
-    chooser.addEventListener("cancel", closed);
-    const attach = document.createElement("button");
-    attach.className = "ma-attach";
-    attach.title = "Attach a picture";
-    attach.setAttribute("aria-label", "Attach a picture");
-    attach.innerHTML = svgIcon("picture");
-    attach.addEventListener("click", () => {
+    compose.append(pictureButton("ma-attach", () => {
       choosing = true;
       drafted();
-      chooser.click();
-    });
-    compose.append(attach);
+    }, (files) => {
+      choosing = false;
+      void add(files);
+      drafted();
+    }));
     // Anywhere in the box, not only in the field.
     const paste = (e: ClipboardEvent) => {
       if (!box.isConnected) return document.removeEventListener("paste", paste);

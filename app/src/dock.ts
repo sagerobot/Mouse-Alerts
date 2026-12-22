@@ -6,7 +6,7 @@ import { showMarkdown } from "./markdown";
 import { fan } from "./fan";
 import { applyLook, applyPlace, dragOrClick, name, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
 import { icons, loadIcons, onIconChange } from "./icons";
-import { halfAt, inOrder, type Half, type Halves } from "./halves";
+import { halfAt, inOrder, onCard, shown as shownHalves, SHOWS_NAMES, type Half, type Halves, type Shows } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
 import { fanOut, renderStacks, stayInside } from "./stack";
@@ -14,7 +14,7 @@ import { feel, middleOf, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves,
 import { lookPicker } from "./look-picker";
 import { rightClickPastes } from "./paste";
 
-type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
+type State = Look & { agents: Agent[]; place: Place | null; halves: Halves; halfShows: [Shows, Shows] };
 
 /** How wide the window is when tucked away: enough to feel the mouse at the edge. */
 const EDGE_PX = 4;
@@ -73,7 +73,7 @@ const list = Object.assign(document.createElement("div"), { className: "notes" }
 const allRead = Object.assign(document.createElement("button"), { className: "all-read", type: "button", textContent: "Mark all read", hidden: true });
 const working = Object.assign(document.createElement("div"), { className: "card-work" });
 /** Which of the two the card shows. */
-const tabs = Object.assign(document.createElement("div"), { className: "halves", title: "Hold Shift to see both" });
+const tabs = Object.assign(document.createElement("div"), { className: "halves" });
 card.append(about, tabs, allRead, list, working, jot);
 /** What to drag the dock by. */
 const handle = Object.assign(document.createElement("div"), { className: "handle", title: "Drag it along the edge, to another edge, or into a corner" });
@@ -170,6 +170,7 @@ async function refresh(): Promise<void> {
   if (done && peek!.messages.at(-1)!.text.slice(0, done.message?.length) === done.message) endPeekIn(0); // the box has it now
   scale = state.textScale;
   halves = state.halves ?? "edge";
+  shows = state.halfShows ?? shows;
   applyLook(state);
   setCurves(state.curves);
   applyPlace(state.place);
@@ -209,7 +210,8 @@ let glimpse: Glimpse | undefined;
 let note: string | undefined;
 
 let halves: Halves = "edge";
-let half: Half = "work";
+let shows: [Shows, Shows] = ["work", "words"];
+let half: Half = "first";
 let shift = false;
 let switching: number | undefined;
 let drawnWork = "";
@@ -218,27 +220,30 @@ const edges = () => ({ flat: isIn("flat"), corner: isIn("corner"), right: isIn("
 
 /** What is on the card besides who it is. */
 function showHalves(agent: Agent): void {
-  const isBoth = halves === "both" || shift;
+  const has = onCard(halves, shows, half, shift);
   const unread = glimpse?.unread ?? [];
-  tabs.hidden = !!agent.resting || !!agent.room || halves === "both" || isPeeking() || jotting;
+  tabs.hidden = !!agent.resting || !!agent.room || halves === "both" || shows[0] === shows[1] || isPeeking() || jotting;
+  tabs.title = halves === "shift" ? "Hold Shift to switch" : "Hold Shift to see both";
   tabs.replaceChildren(...inOrder(halves, edges()).map((which) => {
-    const count = which === "words" && unread.length ? ` ${unread.length}` : "";
-    const tab = Object.assign(document.createElement("span"), { textContent: (which === "work" ? "To-do" : "Messages") + count });
-    tab.classList.toggle("on", isBoth || which === half);
+    const what = shows[which === "first" ? 0 : 1];
+    const count = what !== "work" && unread.length ? ` ${unread.length}` : "";
+    const tab = Object.assign(document.createElement("span"), { textContent: SHOWS_NAMES[what] + count });
+    tab.classList.toggle("on", shownHalves(halves, half, shift).includes(which));
     return tab;
   }));
-  const hasWork = !agent.room && !isPeeking() && (isBoth || half === "work");
+  const hasWork = !agent.room && !isPeeking() && has.work;
   const stamp = hasWork ? workStamp(agent.session, glimpse) : "";
   if (stamp !== drawnWork) {
     drawnWork = stamp;
     const at = working.scrollTop;
     const parts = hasWork && glimpse ? renderWorkPanel(glimpse, Date.now(), openedIn(agent.session, showCard)) : [];
-    if (hasWork && glimpse && !agent.resting && !parts.length && !isBoth) parts.push(Object.assign(document.createElement("div"), { className: "none", textContent: "No to-do list or helpers" }));
+    if (hasWork && glimpse && !agent.resting && !parts.length && !has.words) parts.push(Object.assign(document.createElement("div"), { className: "none", textContent: "No to-do list or helpers" }));
     working.replaceChildren(...parts);
     working.scrollTop = at;
   }
   if (isPeeking()) return showNotes(peek?.messages ?? []);
-  if (!agent.room && !isBoth && half === "work") return showNotes([]);
+  if (!agent.room && !has.words) return showNotes([]);
+  if (has.chat) return showNotes(glimpse?.recent ?? [], true);
   // With nothing new, the last thing it said. Not while one that was just read is still there: it is often the same.
   const said = glimpse?.said ?? agent.message;
   const isReading = isOver && [...notes.keys()].some((id) => read.has(id));
@@ -297,7 +302,7 @@ function showCard(): void {
 async function look(): Promise<void> {
   const session = looking;
   if (!session) return;
-  const found = await invoke<Glimpse>("glimpse", { session }).catch(() => undefined);
+  const found = await invoke<Glimpse>("glimpse", { session, chat: halves !== "both" && shows.includes("chat") }).catch(() => undefined);
   if (session !== looking) return;
   glimpse = found;
   showCard();
@@ -360,14 +365,17 @@ let waiting: Peek[] = [];
 const popped = new Set<string>();
 const read = new Set<string>();
 const notes = new Map<string, HTMLElement>();
+/** They are the last ones of the chat, read or not. */
+let isChat = false;
 let ending: number | undefined;
 let isOver = false;
 
 const isPeeking = () => document.body.classList.contains("peeking");
 
-function makeNote({ id, text, seen }: Message): HTMLElement {
+function makeNote({ id, text, seen, mine }: Message): HTMLElement {
   const note = document.createElement("div");
   note.className = "note ma-md";
+  note.classList.toggle("mine", !!mine);
   showMarkdown(note, text, { openLink: (url) => { invoke("open_link", { url }); } });
   if (seen) return note;
   let dwelling: number | undefined;
@@ -379,25 +387,33 @@ function makeNote({ id, text, seen }: Message): HTMLElement {
   return note;
 }
 
-/** The messages in the card. One that was read stays until the mouse leaves, so nothing moves under it. */
-function showNotes(messages: Message[]): void {
+/** The messages in the card. One that was read stays until the mouse leaves, so nothing moves under it.
+ *  In a `chat` all of them stay. */
+function showNotes(messages: Message[], chat = false): void {
   const now = new Set(messages.map((m) => m.id));
+  list.classList.toggle("chat", chat);
+  if (chat !== isChat) {
+    isChat = chat;
+    notes.clear();
+    list.replaceChildren();
+  }
   for (const [id, note] of notes) {
-    if (now.has(id) || (read.has(id) && isOver)) continue;
+    if (now.has(id) || (!chat && read.has(id) && isOver)) continue;
     note.remove();
     notes.delete(id);
   }
   const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 8;
   let isNew = false;
   for (const message of messages) {
-    if (notes.has(message.id) || read.has(message.id)) continue;
-    const note = makeNote(message);
+    if (notes.has(message.id) || (!chat && read.has(message.id))) continue;
+    const note = makeNote({ ...message, seen: message.seen || read.has(message.id) });
+    note.classList.toggle("new", chat && !message.seen && !read.has(message.id));
     notes.set(message.id, note);
     list.append(note);
     isNew = true;
   }
-  if (isNew && isPeeking() && isAtEnd) list.scrollTop = list.scrollHeight;
-  allRead.hidden = isPeeking() || messages.filter((m) => !read.has(m.id)).length < 3;
+  if (isNew && (chat || isPeeking()) && isAtEnd) list.scrollTop = list.scrollHeight;
+  allRead.hidden = isPeeking() || messages.filter((m) => !m.seen && !read.has(m.id)).length < 3;
 }
 
 function markRead(ids: string[]): void {
@@ -405,7 +421,7 @@ function markRead(ids: string[]): void {
   if (!fresh.length) return;
   for (const id of fresh) {
     read.add(id);
-    notes.get(id)?.classList.add("read");
+    notes.get(id)?.classList.replace("new", "read") || notes.get(id)?.classList.add("read");
   }
   invoke("dock_read", { session: looking, ids: fresh });
 }
@@ -510,10 +526,11 @@ function endPeek(): void {
 
 list.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(looking!); });
 allRead.addEventListener("click", () => {
-  markRead([...notes.keys()]);
+  markRead((glimpse?.unread ?? []).map((m) => m.id));
+  allRead.hidden = true;
+  if (isChat) return;
   notes.clear();
   list.replaceChildren();
-  allRead.hidden = true;
 });
 card.addEventListener("mouseenter", () => {
   isOver = true;

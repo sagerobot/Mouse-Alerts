@@ -4,9 +4,9 @@
 
 I let an agent work on one monitor and watch something on the other. Then I'd look over and find it had been waiting ten minutes for a yes. So now the question comes to me: approve it, answer it or write back, and never leave the video.
 
-**[Download](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** · **[Try it on the page](https://sagerobot.onrender.com/practical/mouse-alerts/)** (the real boxes, in your browser)
+**[Download](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** · **[Try it on the page](https://sagerobot.onrender.com/practical/mouse-alerts/)** (the real alerts, in your browser)
 
-![A curve for each chat at the edge of the screen, one agent telling what it did, and an approval box, all over a movie](docs/images/overview.webp)
+![A curve for each chat at the edge of the screen, one agent telling what it did, and an approval alert, all over a movie](docs/images/overview.webp)
 
 ---
 
@@ -16,8 +16,8 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 |---|---|---|---|
 | Approve or deny at your mouse | Yes | Yes | Yes |
 | Tells you when it's done | Yes | Yes | Yes |
-| Answer its questions in the box | Yes | Yes | In the terminal |
-| Reply from the box | Yes | Yes | In the terminal |
+| Answer its questions in the alert | Yes | Yes | In the terminal |
+| Reply from the alert | Yes | Yes | In the terminal |
 | Bubbles and chat at the edge | Yes | Yes | Not yet |
 | Run it without a terminal | Not yet | Yes | Not yet |
 
@@ -27,27 +27,27 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 - **Normal actions** get one line with **Approve** and **Deny**.
 - **Dangerous ones turn red**, show the whole command, and hold Approve for a moment so you read it first. That covers deleting files, rewriting git history, installing things or changing the system, and touching secrets or files outside the project. You can edit all four lists.
-- **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
+- **Your click answers the alert you clicked.** An alert ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
 - **It never approves anything by itself.** If the app isn't running or something breaks, the normal terminal prompt takes over.
-- **One box at a time**, approvals first. Sub-agents don't pop boxes, and an agent that finishes ten turns while you're away leaves one notice, not ten.
+- **One alert at a time**, approvals first. Sub-agents don't pop up alerts, and an agent that finishes ten turns while you're away leaves one notice, not ten.
 
-### Answer from the box
+### Answer from the alert
 
-![Replying from the box](docs/images/reply.webp)
+![Replying from the alert](docs/images/reply.webp)
 
-- **Reply** when an agent is done: the box shows what it said, with a field to answer in and one-click replies. You can attach pictures.
+- **Reply** when an agent is done: the alert shows what it said, with a field to answer in and one-click replies. You can attach pictures.
 - **Questions with options** show their options, and the pictures that go with them. Pick one, tick several, or type your own answer. When a message lists three or more choices, **Pick several** sends them together.
 - **Going back to the terminal?** Click **OK** and it can pause your video on the way, and drop it out of fullscreen if you turn that on. **Game mode** switches both off.
 
 ### All your agents at the edge
 
-![One agent's whole chat, popped out of the dock](docs/images/chat.webp)
+![One agent's whole chat, opened from its bubble](docs/images/chat.webp)
 
-- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve for each chat that has something for you, each in its own color; the bubble has a ring of the same color. When an agent says something, its bubble comes out of its curve and goes back into it. A chat that only said something breathes slowly. One that finished is bigger, one that needs you bigger still, and if you left its box it breathes more often and sends out a ripple. Bring the mouse near and the closest one reaches out to it, to show how many messages wait and whether the agent needs you (!) or is finished (✓). Click it to open that chat. How the curves move, their shape, their size and how strongly the mouse pulls are in the settings under **Bubbles and chat**, with a sample to try.
-- **Point at a bubble** to see what it is doing right now. The half by the screen edge shows its to-do list and what each helper is up to; the other half shows its messages. Hold **Shift** for both. In the settings you can keep the to-do list on the left half, or turn the halves off.
+- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve for each chat that has something for you, each in its own color; the bubble has a ring of the same color. When an agent says something, its bubble comes out of its curve and goes back into it. A chat that only said something breathes slowly. One that finished is bigger, one that needs you bigger still, and if you left its alert it breathes more often and sends out a ripple. Bring the mouse near and the closest one reaches out to it, to show how many messages wait and whether the agent needs you (!) or is finished (✓). Click it to open that chat. How the curves move, their shape, their size and how strongly the mouse pulls are in the settings under **Bubbles and chat**, with a sample to try.
+- **Point at a bubble** for a preview of what it is doing right now. The half by the screen edge shows its to-do list and what each helper is up to; the other half shows its messages. Hold **Shift** for both. In the settings you choose what each half shows: the to-do list, new messages, the chat so far, or everything. The halves can be left and right, wherever the bubbles are, or you can turn them off: then the whole bubble shows one thing, and the other while you hold Shift.
 - **The line above the message field** in the chat shows how far the agent is and who is helping. Click it for the whole plan, and for each helper its task, its current step and what it reported.
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send, and it tucks itself away once your mouse leaves, or pin it to keep it open. Drag its edges to resize it. Open a step to see the exact command, its output, or the lines it changed.
-- **Approve and answer right there.** While the bubbles or the chat are out, no box pops up at your mouse. An arrow points at the bubble that needs you instead. If you leave without looking at it, the box comes after a few seconds.
+- **Approve and answer right there.** While the bubbles or the chat are out, no alert pops up at your mouse. An arrow points at the bubble that needs you instead. If you leave without looking at it, the alert comes after a few seconds.
 - **Right-click it** for a quick message, without opening the chat, to give that chat a name and a color, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
 - **My PC** is an agent without a project, always first in the row. Ask it anything, have it find a file, look into your other chats or pass one of them a message. It can open a new chat in any of your projects, and knows how Mouse Alerts works. It may look at everything, but asks before it changes, runs or sends anything. It keeps a small notes file about how you like things. Needs OMP; you can take it out in the settings under **Bubbles and chat**.
 - **Several agents in one project** lie on top of each other in one spot. Point at it and they spread out, each with two letters of what it is about. The one that needs you is on top.
@@ -82,7 +82,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 ### And
 
 - **It stays on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Talking to an agent and having it read out is done on your PC too. Only the Codex Cloud watcher goes online, and it is off until you turn it on.
-- **It repairs itself.** If a box fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
+- **It repairs itself.** If an alert fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
 - **It starts with Windows** and sits in the tray.
 
 ---
@@ -90,7 +90,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 ## How it works
 
 Mouse Alerts has two pieces. In Claude Code and Codex it uses the built-in
-`PermissionRequest` hook (plus `Stop` for the waiting box):
+`PermissionRequest` hook (plus `Stop` for the waiting alert):
 
 ```
 Claude or Codex needs approval for a tool (Bash, Write, Edit, ...)
@@ -102,7 +102,7 @@ The agent runs  mouse-alerts-hook.exe     ← tiny, registered in its hook JSON
 The daemon (system-tray app)              ← always running
    • classifies risk
    • if you're already in that project's VS Code window → defers to terminal
-   • otherwise shows the box at your cursor
+   • otherwise shows the alert at your cursor
    │
    ▼
 You click Approve / Deny
@@ -111,9 +111,9 @@ You click Approve / Deny
 The decision flows back through the hook to the agent
 ```
 
-Your click **is** the decision — the terminal prompt does not also appear. The terminal only takes over in the two deliberate fallback cases: when the box is suppressed (you're in that project's window) or when something is wrong (fail-safe).
+Your click **is** the decision — the terminal prompt does not also appear. The terminal only takes over in the two deliberate fallback cases: when the alert is suppressed (you're in that project's window) or when something is wrong (fail-safe).
 
-For replies, the app also installs a small Claude Code plugin ([`claude-mod/`](claude-mod/hooks/register.js), under 100 lines). When a turn ends it waits for what you type in the box and submits it to that session as your prompt. If you answer in the terminal instead, it closes the box. Claude Code marks these prompts in the terminal as coming from the mouse-alerts plugin.
+For replies, the app also installs a small Claude Code plugin ([`claude-mod/`](claude-mod/hooks/register.js), under 100 lines). When a turn ends it waits for what you type in the alert and submits it to that session as your prompt. If you answer in the terminal instead, it closes the alert. Claude Code marks these prompts in the terminal as coming from the mouse-alerts plugin.
 
 Pictures you attach are saved in `%APPDATA%\mouse-alerts\pictures` and deleted after a week. OMP gets the picture in your message. A Claude Code plugin can't do that, so Claude is told where the file is and opens it; the plugin lets it open those files without asking you.
 
@@ -126,7 +126,7 @@ OMP needs only one small extension ([`omp-extension/`](omp-extension/index.js)),
 1. Download the installer from the **[latest release](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** and run it. It isn't signed, so Windows may show a warning: choose **More info → Run anyway**.
 2. Start **Mouse Alerts** from the Start menu. It sits in the system tray and starts at login from then on.
 3. The welcome window opens the first time. Set up your agents there, or later: left-click the tray icon → **General**, then set up the Claude Code, OMP and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each. For Claude Code it also adds the reply plugin in `~/.claude/skills/mouse-alerts`. For OMP it adds an extension in `~/.omp/agent/extensions/mouse-alerts`.
-4. Right-click the tray icon → **Test box** to see one.
+4. Right-click the tray icon → **Test alert** to see one.
 
 ### Building it yourself
 
@@ -160,13 +160,13 @@ written but still switched off ([docs/RELEASING.md](docs/RELEASING.md)).
 
 Once installed, just use your agent normally. When it needs you:
 
-- **Calm box** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
-- **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
-- **Question** — when Claude Code or OMP asks you something, the box shows it with its options. Click one, tick several, or type your own answer; the answer goes straight back to the agent. Or choose **In terminal** to answer there.
+- **Calm alert** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
+- **Red alert** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
+- **Question** — when Claude Code or OMP asks you something, the alert shows it with its options. Click one, tick several, or type your own answer; the answer goes straight back to the agent. Or choose **In terminal** to answer there.
 
-- **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. The buttons under the field come from the message itself: the choices it lists, the things it says you can say, or yes and no. The add-ons ask agents to end a question with a few replies to choose from; you can turn that off in Settings > Quick Replies. A dashed one is the agent's own guess at your next message (Claude Code and OMP make it anyway, so it costs nothing extra); press Tab to edit it first. To add pictures, paste them, drop them on the box, or click the picture button. Click any picture to pop it out bigger. Scroll to zoom, drag to move around, and click outside it or press Esc to put it back. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
+- **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. The buttons under the field come from the message itself: the choices it lists, the things it says you can say, or yes and no. The add-ons ask agents to end a question with a few replies to choose from; you can turn that off in Settings > Quick Replies. A dashed one is the agent's own guess at your next message (Claude Code and OMP make it anyway, so it costs nothing extra); press Tab to edit it first. To add pictures, paste them, drop them on the alert, or click the picture button. Click any picture to pop it out bigger. Scroll to zoom, drag to move around, and click outside it or press Esc to put it back. **OK** just closes the alert. If a reply can't be delivered, the alert stays open with your text and says so.
 
-The box appears wherever your mouse is, clamped to stay fully on one monitor. Drag it by its top bar to move it; a box you've moved doesn't close itself when your mouse leaves. If the agent stops waiting (you cancelled it, or answered in the terminal), the box goes away by itself.
+The alert appears wherever your mouse is, clamped to stay fully on one monitor. Drag it by its top bar to move it; an alert you've moved doesn't close itself when your mouse leaves. If the agent stops waiting (you cancelled it, or answered in the terminal), the alert goes away by itself.
 
 ![A question with its options](docs/images/question.webp)
 
@@ -189,8 +189,8 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 | `system_patterns` | Installs / network / system | package installs (npm, pnpm, yarn, bun, pip, uv, cargo, winget, choco, scoop), downloads (`curl `, `wget `, `iwr `, `irm `), `iex `, `sudo `, registry and service changes |
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
-| `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window, or that OMP session's terminal tab, is focused | `false` (always show the box) |
-| `subagent_alerts` | If `true`, permission requests from sub-agents pop a box too. If `false` they wait in the terminal, so a helper can sit there blocked without telling you | `false` |
+| `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window, or that OMP session's terminal tab, is focused | `false` (always show the alert) |
+| `subagent_alerts` | If `true`, permission requests from sub-agents pop an alert too. If `false` they wait in the terminal, so a helper can sit there blocked without telling you | `false` |
 | `codex_cloud_enabled` | Poll signed-in Codex Cloud tasks for attention-worthy changes | `false` |
 
 Matching ignores case. A pattern that starts with a letter must start a word (`rm ` doesn't match `docker run --rm `), and one that starts with a dot must be a whole file extension (`.key` doesn't match `Object.keys`).
@@ -212,8 +212,8 @@ git_patterns = ["push --force", "push -f", "reset --hard", "filter-branch"]
 Click the tray icon, or the gear under the bubbles. Changes apply right away and are saved in the same `config.toml`. The first page has the switches for alerts, sound, game mode, the bubbles, and staying hidden while you're in the agent's window. Under it:
 
 - **Appearance**: eight themes for every window, each with its own bubble shape; text size, less motion. *Classic* is the look from before 0.3.
-- **Bubbles and chat**: what pops up beside a bubble, and what each half of one shows.
-- **Alerts and sound**: when the box shows, the chime, and *Pause what's playing* (on) and *Leave fullscreen* (off). Those two only happen when you click **OK** on a *waiting* or *question* alert, and never in game mode.
+- **Bubbles and chat**: what pops up beside a bubble, and what its preview shows.
+- **Alerts and sound**: when the alert shows, the chime, and *Pause what's playing* (on) and *Leave fullscreen* (off). Those two only happen when you click **OK** on a *waiting* or *question* alert, and never in game mode.
 - **Quick replies**: your own replies, for under what an agent said.
 - **Voice**: the microphone and reading aloud, with a choice of voices. Needs OMP.
 - **Agents**: connect Claude Code, OMP and Codex.
@@ -232,16 +232,16 @@ crates/
   classify/    risk classifier + TOML config
   foreground/  "is the right VS Code window focused?" suppression
   turns/       whose heavy job may run now, and when the PC is about to freeze
-  transcript/  reads the chats the agents keep, for the dock and the chat
+  transcript/  reads the chats the agents keep, for the bubbles and the chat
   hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)
 claude-mod/    the Claude Code plugin that carries your replies back
 omp-extension/ the OMP extension: alerts, questions, approvals and replies
-app/           Tauri v2 tray daemon — the visible box (Rust + vanilla TS + CSS)
+app/           Tauri v2 tray daemon — the visible alert (Rust + vanilla TS + CSS)
 docs/          INSTALL.md, TROUBLESHOOTING.md, and the design spec + plan
 ```
 
-The headless crates are fully unit-tested; the box UI is tested with Vitest.
+The headless crates are fully unit-tested; the alert UI is tested with Vitest.
 
 ---
 
@@ -259,7 +259,7 @@ If the daemon isn't running, approvals safely fall back to the normal terminal p
 
 ```sh
 cargo test                 # all Rust crates
-cd app && npm test         # the box UI (Vitest)
+cd app && npm test         # the alert UI (Vitest)
 cd app && npm run tauri dev # run the daemon in dev mode (tray app)
 ```
 

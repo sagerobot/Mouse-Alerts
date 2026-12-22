@@ -39,6 +39,9 @@ const ICONS: Record<string, string> = {
   plug: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></svg>`,
 };
 
+/** What half a bubble shows: `HalfShows` in `classify`. */
+const SHOWS: [string, string][] = [["work", "To-do list"], ["words", "New messages"], ["chat", "Chat so far"], ["all", "To-do list and new messages"]];
+
 /** At most how many; 0 leaves it to the PC. */
 const MOST: [string, string][] = [["0", "As many as fit"], ...[1, 2, 3, 4, 6, 8, 12].map((n): [string, string] => [String(n), `At most ${n}`])];
 
@@ -53,12 +56,12 @@ const swatch = ([value, label]: [string, string]) =>
 const PAGES: { id: string; title: string; hint: string; icon: string; color: string; body: string }[] = [
   { id: "appearance", title: "Appearance", hint: "Theme, sizes, motion", icon: "palette", color: "sp-c-new", body:
       group("Theme, for every window", `<div class="sp-swatches" data-setting="theme" data-type="swatches">${THEMES.map(swatch).join("")}</div>`) +
-      group("", row("Text size", slider("text_scale", 0.9, 1.4), "In the box and the chat.") +
+      group("", row("Text size", slider("text_scale", 0.9, 1.4), "In alerts and the chat.") +
         row("Bubble size", slider("bubble_scale", 0.8, 1.6), "Your agents at the screen edge.") +
         row("Small button size", slider("button_scale", 0.8, 1.6), "New, history, settings, usage and what's playing.") +
         row("Reduce motion", toggle("reduce_motion"), "No pulsing, sliding or spinning.") +
         row("One color for every alert", toggle("theme_faithful"), "Off: each kind of alert has its own.")) +
-      button("test", "Show a test box"),
+      button("test", "Show a test alert"),
   },
   { id: "bubbles", title: "Bubbles and chat", hint: "Your agents at the screen edge", icon: "bubbles", color: "sp-c-accent", body:
       group("", row("Messages as they work", toggle("dock_messages"), "Off: only answers to what you wrote pop up beside a bubble.") +
@@ -68,12 +71,13 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
         row("Shape", select("curve_shape", [["soft", "Soft"], ["round", "Round"], ["sharp", "Pointed"]])) +
         row("Size", slider("curve_size", 0.6, 1.8)) +
         row("Pull of the mouse", slider("curve_pull", 0, 1.3), "How far one comes out to it. Click that one to open its chat.")) +
-      group("When you point at one", row("To-do list on", select("dock_halves", [["edge", "Edge half"], ["left", "Left half"], ["both", "All of it"]]), "The other half shows its messages. Hold Shift to see both.")) +
+      group("The preview, when you point at one", row("Split a bubble", select("dock_halves", [["left", "Left and right"], ["edge", "Edge and other side"], ["shift", "No, Shift switches"], ["both", "No, show everything"]]), `<span data-shift></span>`) +
+        `<div data-halves>${row(`<span data-half="0"></span>`, select("half_first", SHOWS))}${row(`<span data-half="1"></span>`, select("half_second", SHOWS))}</div>`) +
       group("How they work", `<ul class="sp-tips"><li><b>Point</b> at one to see what it is doing</li><li><b>Click</b> it for the whole chat</li><li><b>Right-click</b> to send a quick message, or change its name and color</li><li><b>Drag</b> the small bar beside them to another edge or a corner</li></ul>`),
   },
-  { id: "alerts", title: "Alerts and sound", hint: "When the box shows", icon: "bell", color: "sp-c-ask", body:
-      group("The box", row("Answer questions in it", toggle("answer_from_box"), "Off: it shows them, and you answer in the terminal.") +
-        row("Quiet during background work", toggle("suppress_on_background_tasks"), "No box while an agent only waits for something it started.") +
+  { id: "alerts", title: "Alerts and sound", hint: "When an alert shows", icon: "bell", color: "sp-c-ask", body:
+      group("Alerts at your mouse", row("Answer questions in them", toggle("answer_from_box"), "Off: they show the question, and you answer in the terminal.") +
+        row("Quiet during background work", toggle("suppress_on_background_tasks"), "No alert while an agent only waits for something it started.") +
         row("Alerts from helpers", toggle("subagent_alerts"), "Off: a helper that needs permission waits in the terminal.")) +
       group("Sound", row("Volume", slider("sound_volume", 0, 1)) +
         row("Chime", `${select("sound_chime", [["chime", "Chime"], ["soft", "Soft"], ["ping", "Ping"], ["marimba", "Marimba"]])}<button class="sp-action" data-action="preview_chime" aria-label="Play it">▶</button>`) +

@@ -45,7 +45,7 @@ fn version_parts(v: &str) -> Vec<u64> {
 /// "Install update" item is inserted just above Quit.
 pub fn tray_labels(update: Option<&UpdateInfo>) -> Vec<(&'static str, String)> {
     let mut v = vec![
-        ("test", "Test box".to_string()),
+        ("test", "Test alert".to_string()),
         ("reset_box", "Reset alert window".to_string()),
         ("game_mode", "Game mode".to_string()),
     ];

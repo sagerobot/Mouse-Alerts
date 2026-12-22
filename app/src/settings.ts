@@ -21,7 +21,7 @@ type Settings = {
   dock: boolean;
   dockMessages: boolean;
   pcAgent: boolean;
-  dockHalves: string;
+  dockHalves: string; halfFirst: string; halfSecond: string;
   curveStyle: Curves["style"]; curveShape: Curves["shape"]; curveSize: number; curvePull: number;
   suppressOnBackgroundTasks: boolean;
   subagentAlerts: boolean;
@@ -42,7 +42,7 @@ const CAMEL: Record<string, keyof Settings> = {
   dock: "dock",
   dock_messages: "dockMessages",
   pc_agent: "pcAgent",
-  dock_halves: "dockHalves",
+  dock_halves: "dockHalves", half_first: "halfFirst", half_second: "halfSecond",
   curve_style: "curveStyle", curve_shape: "curveShape", curve_size: "curveSize", curve_pull: "curvePull",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
   subagent_alerts: "subagentAlerts",
@@ -77,6 +77,17 @@ function reflect(s: Settings) {
   panel.dataset.paused = String(s.paused);
   syncPaused();
   drawSample();
+  nameHalves();
+}
+
+/** The two choices under how a bubble is split. */
+function nameHalves() {
+  const split = panel.querySelector<HTMLSelectElement>('[data-setting="dock_halves"]')!.value;
+  panel.querySelector<HTMLElement>("[data-halves]")!.hidden = split === "both";
+  const names = split === "left" ? ["Left half shows", "Right half shows"] : split === "shift" ? ["It shows", "While you hold Shift"] : ["Half by the screen edge shows", "Other half shows"];
+  panel.querySelector("[data-shift]")!.textContent = split === "both" ? "The to-do list and new messages together."
+    : split === "shift" ? "The whole bubble shows one thing. Hold Shift to see the other." : "Each half can show something else. Hold Shift to see both.";
+  names.forEach((name, i) => { panel.querySelector(`[data-half="${i}"]`)!.textContent = name; });
 }
 
 // ---- a sample of the curves ----
@@ -109,7 +120,7 @@ function showValue(slider: HTMLInputElement) {
 function syncPaused() {
   const isPaused = panel.dataset.paused === "true";
   panel.querySelector(".sp-hero")!.setAttribute("aria-checked", String(!isPaused));
-  panel.querySelector(".sp-hero-sub")!.textContent = isPaused ? "Paused. No box will show." : "On";
+  panel.querySelector(".sp-hero-sub")!.textContent = isPaused ? "Paused. No alerts will show." : "On";
 }
 
 invoke<Settings>("get_settings").then(reflect).catch(console.error);
@@ -377,6 +388,7 @@ panel.addEventListener("input", async (e) => {
 panel.addEventListener("change", async (e) => {
   const select = (e.target as HTMLElement).closest<HTMLSelectElement>(".sp-select");
   if (select?.dataset.setting!.startsWith("curve_")) drawSample();
+  if (select?.dataset.setting === "dock_halves") nameHalves();
   if (select) { await setSetting(select.dataset.setting!, select.value); return; }
   // Editing a trigger/response text field: persist on change (fires on blur/Enter).
   if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }

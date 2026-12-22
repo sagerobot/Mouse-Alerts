@@ -79,6 +79,8 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
         "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
+        "half_first"              => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.half_first = h; } }
+        "half_second"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.half_second = h; } }
         "curve_style" => { if let Ok(s) = serde_json::from_value(value.clone()) { cfg.curves.style = s; } }
         "curve_shape" => { if let Ok(s) = serde_json::from_value(value.clone()) { cfg.curves.shape = s; } }
         "curve_size"  => { if let Some(n) = value.as_f64() { cfg.curves.size = n; } }
@@ -140,6 +142,8 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "dockMessages": cfg.dock_messages,
         "pcAgent": cfg.pc_agent,
         "dockHalves": cfg.dock_halves,
+        "halfFirst": cfg.half_first,
+        "halfSecond": cfg.half_second,
         "curveStyle": cfg.curves.style,
         "curveShape": cfg.curves.shape,
         "curveSize": cfg.curves.size,
@@ -209,7 +213,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
+    if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "half_first" | "half_second" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" || key == "turns" {

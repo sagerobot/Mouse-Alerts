@@ -74,17 +74,19 @@ pub async fn read<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-/// What `session` is up to: `Glimpse` in `dock-ui.ts`.
+/// What `session` is up to: `Glimpse` in `dock-ui.ts`. With `chat`, also what was said last.
 #[tauri::command]
-pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
+pub async fn glimpse(app: AppHandle, session: String, chat: Option<bool>) -> Result<Value, String> {
+    let chat = chat.unwrap_or(false);
     if let Some(project) = crate::room::project_of(&session) {
-        return Ok(crate::room::glimpse(&app, project));
+        return Ok(crate::room::glimpse(&app, project, chat));
     }
     let started = crate::dock::started(&app, &session);
     let writable = app.state::<Pending>().replies.can_reach(&session) || crate::omp::has(&app, &session);
     let (this, more) = (session.clone(), app.clone());
-    let (mut glimpse, unread, cache) = read(&app, session, move |t, _| {
-        (t.glimpse(started), more.state::<News>().messages(&this, t), t.cache().cloned())
+    let (mut glimpse, unread, recent, cache) = read(&app, session, move |t, _| {
+        let news = more.state::<News>();
+        (t.glimpse(started), news.messages(&this, t), chat.then(|| news.recent(&this, t)), t.cache().cloned())
     }).await?;
     if let Some(said) = &mut glimpse.said {
         *said = said.chars().take(SAID_CHARS).collect();
@@ -93,6 +95,7 @@ pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
     glimpse["writable"] = json!(writable);
     glimpse["cache"] = json!(cache);
     glimpse["unread"] = json!(unread);
+    glimpse["recent"] = json!(recent);
     Ok(glimpse)
 }
 

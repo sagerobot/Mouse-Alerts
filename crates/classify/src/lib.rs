@@ -100,9 +100,13 @@ pub struct Config {
     /// Show the agent that is there for the whole PC.
     #[serde(default = "default_dock")]
     pub pc_agent: bool,
-    /// What each half of a bubble shows.
+    /// How a bubble is split in two halves, and what each of them shows.
     #[serde(default)]
     pub dock_halves: DockHalves,
+    #[serde(default = "default_half_first")]
+    pub half_first: HalfShows,
+    #[serde(default = "default_half_second")]
+    pub half_second: HalfShows,
     /// Where the user put that dock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dock_place: Option<DockPlace>,
@@ -196,7 +200,7 @@ impl Turns {
     }
 }
 
-/// Which half of a bubble shows the to-do list. The other one shows the messages.
+/// Which half of a bubble is the first one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DockHalves {
@@ -204,9 +208,27 @@ pub enum DockHalves {
     #[default]
     Edge,
     Left,
+    /// No halves: all of it is the first one, and the second one while Shift is held.
+    Shift,
     /// No halves: all of it shows everything.
     Both,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HalfShows {
+    /// The to-do list and the helpers.
+    Work,
+    /// The messages the user hasn't seen, or the last one.
+    Words,
+    /// The last few messages, also the user's own.
+    Chat,
+    /// `Work` and `Words`.
+    All,
+}
+
+fn default_half_first() -> HalfShows { HalfShows::Work }
+fn default_half_second() -> HalfShows { HalfShows::Words }
 
 /// How the curves look that say at the edge of the screen who waits for the user: `swell.ts`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -413,6 +435,8 @@ impl Default for Config {
             dock_messages: default_dock(),
             pc_agent: default_dock(),
             dock_halves: DockHalves::Edge,
+            half_first: default_half_first(),
+            half_second: default_half_second(),
             dock_place: None,
             chat_size: None,
             icons: Default::default(),

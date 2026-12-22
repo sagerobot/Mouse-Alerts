@@ -7,7 +7,7 @@ question: **is the daemon running?** Start there.
 
 ## Is the daemon running?
 
-The daemon (the system-tray app) must be running for the box to appear. Check it:
+The daemon (the system-tray app) must be running for the alert to appear. Check it:
 
 ```powershell
 Get-Process app -ErrorAction SilentlyContinue | Select-Object Id, Path
@@ -42,41 +42,41 @@ Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "Mo
 
 ---
 
-## The box doesn't appear when Claude asks for approval
+## The alert doesn't appear when Claude asks for approval
 
 Work through these in order:
 
 1. **Daemon not running.** The most common cause — see above. When the daemon is down the
-   hook *fails safe*: approvals just fall back to the normal terminal prompt. So "no box +
+   hook *fails safe*: approvals just fall back to the normal terminal prompt. So "no alert +
    terminal prompt still works" almost always means "daemon is down."
 
 2. **You enabled `suppress_in_vscode` and you're in that project's VS Code window.**
    Suppression is **off by default**, so this only applies if you set
-   `suppress_in_vscode = true` in `config.toml`. With it on, the box stays silent while the
+   `suppress_in_vscode = true` in `config.toml`. With it on, the alert stays silent while the
    focused window is VS Code for the same project, or that OMP session's terminal tab — click onto another window / your video
    monitor and trigger again to see it. If you didn't set this, skip to the next item.
 
 3. **Hook not registered (or session too old).** The hook lives in
-   `C:\Users\<you>\.claude\settings.json` under `hooks.PermissionRequest` (the box) and
+   `C:\Users\<you>\.claude\settings.json` under `hooks.PermissionRequest` (the alert) and
    `hooks.Stop` (the "waiting" nudge). Hook changes only apply to **new or resumed** sessions —
    a session that was already running when you added the hook keeps its old config. Restart
    Claude Code (or `/resume`) and try again.
 
-   > Registered under `PreToolUse` instead of `PermissionRequest`? Then no box ever appears —
+   > Registered under `PreToolUse` instead of `PermissionRequest`? Then no alert ever appears —
    > the hook's `decision.behavior` output is only honored for `PermissionRequest`. This is the
    > single most common setup mistake; check the event name first.
 
 4. **The tool was auto-allowed, so no prompt was needed.** `PermissionRequest` only fires when
    Claude Code *would* show a permission prompt. If a tool is already allowed by your
    `permissions` rules (allowlist), or you're in a bypass/accept-edits mode, the hook never
-   runs and no box appears — by design. To force a box, trigger a tool that isn't pre-approved.
+   runs and no alert appears — by design. To force an alert, trigger a tool that isn't pre-approved.
 
 5. **Tool isn't in the matcher.** The hook only fires for tools listed in the matcher
    (`Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion`). A tool outside that list won't
-   trigger a box. Add it to the matcher in `settings.json` if you want coverage.
+   trigger an alert. Add it to the matcher in `settings.json` if you want coverage.
 
-6. **The box itself failed.** `%APPDATA%\mouse-alerts\box.log` has a `present:` line for every
-   alert and a `show:` line when it reached the screen. If the box doesn't come up within 5 seconds
+6. **The alert itself failed.** `%APPDATA%\mouse-alerts\box.log` has a `present:` line for every
+   alert and a `show:` line when it reached the screen. If the alert doesn't come up within 5 seconds
    the app rebuilds it (`rebuild:` lines), and if that fails it restarts itself and the prompt
    falls back to the terminal. You can force a rebuild with tray → **Reset alert windows**.
 
@@ -84,15 +84,15 @@ Work through these in order:
    nothing, the process is wedged — quit it from the tray (or `Stop-Process -Name app`) and
    start it again.
 
-## A "waiting for you" box didn't appear for every turn
+## A "waiting for you" alert didn't appear for every turn
 
-By design, each project gets one: further finished turns update the box that is already up, and
+By design, each project gets one: further finished turns update the alert that is already up, and
 for 10 seconds after you dismiss it that project stays quiet. Approvals and questions are never
 skipped.
 
 ---
 
-## The box appeared but Claude still shows the terminal prompt too
+## The alert appeared but Claude still shows the terminal prompt too
 
 It shouldn't — your click *is* the decision and the terminal prompt should not also appear.
 If you see both, the hook returned `ask` rather than `allow`/`deny`, which happens only in the
@@ -101,7 +101,7 @@ two deliberate fallback cases:
 - **Suppression** (you were in that project's VS Code window), or
 - **Fail-safe** (the daemon was unreachable, timed out, or errored).
 
-If neither applies, the daemon may have restarted between the box showing and your click
+If neither applies, the daemon may have restarted between the alert showing and your click
 landing. Re-trigger; if it's reproducible, check the daemon's stderr (run `app.exe` from a
 terminal once to watch its log output).
 
@@ -150,14 +150,14 @@ the defaults), plus a built-in check for risky git commands
 - Add your own pattern to the relevant category and restart the daemon.
 
 Over-flagging works the same way in reverse — narrow or remove the offending pattern. The tool
-**never auto-approves either way**; classification only changes how the box *looks* (calm vs.
+**never auto-approves either way**; classification only changes how the alert *looks* (calm vs.
 red + expanded + briefly-held Approve), never whether you must click.
 
 ---
 
-## The box opened on the wrong monitor / off-screen
+## The alert opened on the wrong monitor / off-screen
 
-The box appears at your cursor, offset by a few pixels, and is **clamped to stay fully on the
+The alert appears at your cursor, offset by a few pixels, and is **clamped to stay fully on the
 monitor under the cursor**. If it ever lands partly off-screen, move your mouse onto the
 target monitor before the action triggers. (Earlier spill-onto-second-monitor and
 scroll-to-see-buttons issues are fixed; if you see them again, you may be running an old
@@ -178,16 +178,16 @@ scroll-to-see-buttons issues are fixed; if you see them again, you may be runnin
 - **Two daemons** — only one process can own `\\.\pipe\mouse-alerts`; the first claims it and
   later instances won't serve. Make sure you don't have both a dev build and the release
   daemon running.
-- **Box window is blank / never appears after a rebuild** — always rebuild the daemon with
+- **Alert window is blank / never appears after a rebuild** — always rebuild the daemon with
   `npm run tauri build` (optionally `-- --no-bundle` to skip installers), **not** a bare
   `cargo build -p app`. A direct cargo build can produce a binary whose WebView2 never loads
-  the frontend, so the box window stays empty and no decision is ever returned.
+  the frontend, so the alert window stays empty and no decision is ever returned.
 
 ---
 
 ## Turning it off
 
-- **Pause approvals via the box:** remove the `"hooks"` block from
+- **Pause approvals via the alert:** remove the `"hooks"` block from
   `C:\Users\<you>\.claude\settings.json` (approvals return to the terminal). Takes effect in
   new/resumed sessions.
 - **Stop the daemon now:** right-click the tray icon → **Quit**, or `Stop-Process -Name app`.

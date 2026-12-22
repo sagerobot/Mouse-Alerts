@@ -35,3 +35,25 @@ export async function readPicture(file: Blob): Promise<{ bytes: Uint8Array; thum
     bitmap.close();
   }
 }
+
+const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5L6 20"/></svg>';
+
+/** Opens the window to choose pictures in. `closed` gets none if the user changed their mind. */
+export function pictureButton(className: string, opened: () => void, closed: (files: File[]) => void): HTMLButtonElement {
+  const chooser = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", multiple: true });
+  const done = () => {
+    const files = [...(chooser.files ?? [])];
+    chooser.value = "";
+    closed(files);
+  };
+  chooser.addEventListener("change", done);
+  chooser.addEventListener("cancel", done);
+  const button = Object.assign(document.createElement("button"), { type: "button", className, title: "Attach a picture" });
+  button.setAttribute("aria-label", "Attach a picture");
+  button.innerHTML = ICON;
+  button.addEventListener("click", () => {
+    opened();
+    chooser.click();
+  });
+  return button;
+}

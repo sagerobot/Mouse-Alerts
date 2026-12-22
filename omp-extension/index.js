@@ -431,7 +431,7 @@ function addPcTools(pi) {
 	pi.registerTool({
 		name: "open_chat",
 		label: "Open a chat",
-		description: "Open a chat with an agent in a folder: its bubble appears in the dock. It says hello, and then does nothing until someone writes to it. With `session`, go on with an earlier chat of that folder.",
+		description: "Open a chat with an agent in a folder: its bubble appears at the screen edge. It says hello, and then does nothing until someone writes to it. With `session`, go on with an earlier chat of that folder.",
 		parameters: z.object({
 			folder: z.string().describe("Full path of the project's folder"),
 			program: z.enum(["omp", "claude", "codex"]).optional().describe("omp unless the user names another; the others open in a terminal"),

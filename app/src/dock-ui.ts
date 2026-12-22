@@ -224,7 +224,7 @@ export function cacheLeft(cache: Cache | null | undefined, now: number): { text:
 export type Todo = { text: string; progress: "todo" | "doing" | "done" | "dropped" };
 export type Step = { text: string; at: string };
 /** Something an agent said. */
-export type Message = { id: string; text: string; seen?: boolean };
+export type Message = { id: string; text: string; seen?: boolean; /** The user wrote it. */ mine?: boolean };
 
 /** A helper at work: `SubAgent` in `transcript`. */
 export type Helper = {
@@ -253,6 +253,8 @@ export type Glimpse = {
   writable?: boolean;
   /** The messages the user hasn't seen, oldest first. */
   unread?: Message[];
+  /** What both said last, oldest first, if it was asked for. */
+  recent?: Message[] | null;
   cache?: Cache | null;
 };
 

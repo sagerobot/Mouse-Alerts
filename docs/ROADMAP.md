@@ -7,21 +7,21 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 
 ## Shipped
 
-- At-cursor approval box, visible over fullscreen video (driven by the `PermissionRequest` hook).
-- Adaptive box: calm one-liner normally; **red + expanded + briefly-held Approve** for dangerous
+- At-cursor approval alert, visible over fullscreen video (driven by the `PermissionRequest` hook).
+- Adaptive alert: calm one-liner normally; **red + expanded + briefly-held Approve** for dangerous
   actions. Four danger categories (destructive, git/remote, system/install/network, secrets/outside-project).
-- **Question box** (`AskUserQuestion`): shows the actual questions and options; never auto-answered.
+- **Question alert** (`AskUserQuestion`): shows the actual questions and options; never auto-answered.
 - **"Claude is waiting for you"** alert when a turn ends (`Stop` hook) — covers plain-text questions
   and "done, your turn" moments, not just tool approvals.
 - **Smart dismiss**: suppressed when you're focused on the project's VS Code window; auto-closes on
-  mouse-away (5s past the box + buffer), on focus-into-VS-Code, or via an × button. Never jams the queue.
-- **Answer questions from the box** (2026-07-01, any terminal since 2026-12): several questions at once,
+  mouse-away (5s past the alert + buffer), on focus-into-VS-Code, or via an × button. Never jams the queue.
+- **Answer questions from the alert** (2026-07-01, any terminal since 2026-12): several questions at once,
   pick-many and typed answers, for Claude Code and OMP.
-- **Media controls on the box** (2026-07-01): auto-pause media when a *question* appears and
+- **Media controls on the alert** (2026-07-01): auto-pause media when a *question* appears and
   resume once it's resolved — staying paused only when you head to the terminal (OK / click into
   VS Code); plus a manual pause/play button. "Waiting" notifications pause only on the OK click.
-- **Formatted messages and picture attachments in the box** (2026-12).
-- **Reply to Claude from the box** (2026-12): the "waiting for you" box shows what Claude said and
+- **Formatted messages and picture attachments in the alert** (2026-12).
+- **Reply to Claude from the alert** (2026-12): the "waiting for you" alert shows what Claude said and
   takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
 - **Dock** (2026-12): every running Claude Code and OMP session at the screen edge, and what it is doing.
   Point at one for its current step, to-do list and sub-agents; click it for its whole chat, and write to it.
@@ -30,10 +30,10 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Messages beside the bubble** (2026-12): the answer to you and progress updates pop up; pointing at one marks it as read.
 - **What's playing** (2026-12), with a pause button, in the corner of the chat.
 - **Welcome window** (2026-12) on the first start, to set up the agents.
-- **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
+- **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the alert.
 - **OMP without a terminal** (2026-12): start one from the "+" bubble; live text, stop, model, thinking and `/` commands in the chat.
 - **Earlier chats** (2026-12): searchable by folder; read them, and go on with OMP ones in the background.
-- **Answering in the chat** (2026-12), with no box at the mouse while the bubbles are out.
+- **Answering in the chat** (2026-12), with no alert at the mouse while the bubbles are out.
 - **End, restart or remove a session** (2026-12) from its chat or bubble.
 - **Cache timer, plan usage and project icons** (2026-12).
 - **Eight themes for every window** (2026-12), each with its own bubble shape. The settings moved into the dock's window.
@@ -54,7 +54,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Claude Code without a terminal**, as OMP can.
 
 ### 2. Peacock color-coding
-- Tint each box/bubble by the project's **Peacock** color (read `peacock.color` from the project's
+- Tint each alert/bubble by the project's **Peacock** color (read `peacock.color` from the project's
   `.vscode/settings.json`) so you can tell at a glance which repo is asking.
 - **Stretch**: drive/pulse the VS Code window color in real time (mirror or animate Peacock).
 
@@ -67,7 +67,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 
 ### 5. Cross-project direction
 - With two or more project windows open, a stronger "go to project X" cue when an alert comes from a
-  different window than the one you're in. (The box already shows the project name; this makes the
+  different window than the one you're in. (The alert already shows the project name; this makes the
   hand-off more directed.)
 
 ---
@@ -76,7 +76,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 
 - **Subdirectory cwd → wrong project name.** When a command runs from a subfolder (e.g.
   `.../Mouse Alerts/app`), `basename(cwd)` makes the project `app`, so VS Code-title suppression may
-  not match and the box shows when it should be suppressed. Fix: derive the project from the git root
+  not match and the alert shows when it should be suppressed. Fix: derive the project from the git root
   rather than the raw cwd.
 - **Diagnostic leftovers.** `scripts/notify-log.ps1` and the hook's `%TEMP%\mouse-alerts-hook.log`
   logging are still in place — handy for troubleshooting, trim when no longer needed.

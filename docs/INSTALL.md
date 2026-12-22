@@ -5,7 +5,7 @@ Mouse Alerts is a two-part tool:
 1. **Hook client** (`mouse-alerts-hook.exe`) — a small stdin/stdout binary that Claude Code or
    Codex calls before each tool use.
 2. **Daemon** (the Tauri tray app) — receives hook payloads over a named pipe, shows a
-   decision box near the cursor, and returns the user's choice to the hook.
+   alert near the cursor, and returns the user's choice to the hook.
 
 ---
 
@@ -90,7 +90,7 @@ where you built the hook:
 Two events drive the tool:
 
 - **`PermissionRequest`** — fires when Claude Code would otherwise show a permission prompt;
-  this is what pops the approve/deny box. The matcher covers every tool that can modify files,
+  this is what pops the approve/deny alert. The matcher covers every tool that can modify files,
   run shell commands, fetch the network, or prompt you directly. Adjust the path if you built
   to a different location.
 - **`Stop`** — fires when Claude finishes a turn; the hook uses it to show the *"Claude is
@@ -99,24 +99,24 @@ Two events drive the tool:
 
 > **Important — use `PermissionRequest`, not `PreToolUse`.** The hook emits
 > `PermissionRequest`-shaped decision JSON (`decision.behavior` = `allow`/`deny`). Registered
-> under `PreToolUse` the decision is ignored and **no box appears**. `PermissionRequest` only
+> under `PreToolUse` the decision is ignored and **no alert appears**. `PermissionRequest` only
 > fires when a tool would actually prompt you — tools already auto-allowed by your
-> `permissions` rules never reach the hook (and so never show a box), which is by design.
+> `permissions` rules never reach the hook (and so never show an alert), which is by design.
 
 > **Critical on Windows — keep `"args": []`.** Without it, Claude Code runs the command in
 > *shell form* through Git Bash (`git-bash.exe -c "<command>"`). Git Bash mangles the backslashes
 > (and any space) in the path into something like `C:UsersyouGit: command not
 > found` and the hook exits 127 — Claude Code then shows a **hook error** (most visible on the
-> `Stop` hook, which fires every turn) and **no box ever appears**. Adding `"args": []` switches
+> `Stop` hook, which fires every turn) and **no alert ever appears**. Adding `"args": []` switches
 > to *exec form*, spawning the `.exe` directly with no shell, which handles the spaced path
 > correctly. (Equivalent alternative: wrap the whole path in escaped quotes inside `command`.)
 
-**Replies from the box** need the plugin in `claude-mod/` as well. The **General** button installs it
+**Replies from the alert** need the plugin in `claude-mod/` as well. The **General** button installs it
 to `~/.claude/skills/mouse-alerts`; by hand, copy the folder there and replace
 `__MOUSE_ALERTS_HOOK__` in `hooks/register.js` with the path of the hook exe (double the
 backslashes). It needs Claude Code 2.1.287 or newer; older versions still get every alert.
 
-**The daemon (tray app) must be running** for the approval box to appear. If the daemon is
+**The daemon (tray app) must be running** for the approval alert to appear. If the daemon is
 not reachable the hook fails safe: it exits with the `ask` decision so Claude Code shows its
 own built-in prompt rather than silently auto-approving.
 
@@ -195,7 +195,7 @@ destructive_patterns = [
 
 ## 4. Suppression (opt-in, off by default)
 
-By default the box shows for **every** approval — this is the safest behavior and means you
+By default the alert shows for **every** approval — this is the safest behavior and means you
 never miss a prompt.
 
 If you set `suppress_in_vscode = true` in `config.toml`, the daemon will instead stay silent
@@ -207,7 +207,7 @@ falling through to Claude Code's built-in prompt.
 > and VS Code frequently holds OS focus in the gaps of normal use (right after you send a
 > message, before you've turned back to your video). With suppression on, those moments
 > silently route approvals to the terminal and you can miss them. Leave it off unless the
-> redundant box while you're heads-down in the editor genuinely bothers you.
+> redundant alert while you're heads-down in the editor genuinely bothers you.
 
 The tool **never auto-approves**, regardless of this setting. Every decision requires an
-explicit click (Allow / Deny) in the box.
+explicit click (Allow / Deny) in the alert.

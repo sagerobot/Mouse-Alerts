@@ -8,6 +8,9 @@ and behavior reference for an agent working in the repo.
 
 ## Architecture
 
+**Names.** What the user reads says *alert* (the pop-up at the mouse), *bubbles* (at the screen edge), *preview* (what
+pointing at one shows) and *chat* (its window). The code calls the first three box, dock and card.
+
 Cargo workspace + a Tauri app. One alert is shown at a time (`server::queue::AlertQueue`:
 approvals and questions go ahead of notifications and take the box over from one; at most one
 notification per agent session, or per project when the session is unknown). The daemon never auto-decides — on any failure it falls back to the
@@ -246,8 +249,8 @@ free. Finished turns still pop a box; the user wants to be told.
   Dragging an edge resizes it around the dock (`chat_resize`); the size is kept in `chat_size`.
 - **Where it is** (`classify::DockPlace`): a side, the top, the bottom, or a corner, where the bubbles fan out
   (`fan.ts`). Dragging snaps it live (`dock_drag`). The page gets it as body classes: `flat`, `corner`, `right`, `bottom`.
-- **Each half of a bubble has its own card** (`halves.ts`, setting `dock_halves`): the to-do list by the screen
-  edge, the messages on the other half, both with Shift. Shift is polled (`shift_held`), as the dock never has the
+- **Each half of a bubble has its own card** (`halves.ts`): `dock_halves` says which half is the first (by the
+  screen edge, or the left one), `half_first` and `half_second` what they show, both with Shift. With `shift` there are no halves and Shift switches. "Chat so far" is `Glimpse.recent`, read only when asked for. Shift is polled (`shift_held`), as the dock never has the
   keyboard. The half only changes once the mouse rests on it, since the way to the card leads over it.
 - **The plan and the helpers** (`work.ts`) are the same in that card and above the chat's message field. What a
   helper was asked is read once from the start of its file, its report from OMP's `<Name>.md`.

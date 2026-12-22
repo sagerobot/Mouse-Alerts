@@ -469,6 +469,7 @@ pub fn dock_state(app: AppHandle) -> Value {
         "voice": crate::voice::is_on(&cfg),
         "reduceMotion": cfg.reduce_motion,
         "halves": cfg.dock_halves,
+        "halfShows": [cfg.half_first, cfg.half_second],
         "curves": cfg.curves,
     })
 }

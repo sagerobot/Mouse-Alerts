@@ -70,6 +70,7 @@
 .sp-card > * + * { border-top: 1px solid var(--sp-card-border); }
 .sp-row { display: flex; align-items: center; gap: 10px; min-height: 26px; padding: 9px 0; }
 .sp-row-label { flex: 1; min-width: 0; }
+[data-halves] > * + * { border-top: 1px solid var(--sp-card-border); }
 .sp-row-disabled { opacity: .45; }
 .sp-row-disabled :is(.sp-toggle, .sp-slider) { pointer-events: none; }
 .sp-slider { flex: none; width: 108px; accent-color: var(--sp-accent); }

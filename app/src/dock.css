@@ -106,6 +106,9 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .note { margin-top: 6px; padding: 7px 10px; border: 1px solid var(--hair); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 5%, transparent); cursor: pointer; transition: border-color 150ms, box-shadow 150ms, opacity 300ms; }
 .note.read { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .note.done { opacity: .45; }
+.chat .note:is(.read, .done) { border-color: var(--hair); box-shadow: none; opacity: 1; }
+.chat .note.new { border-color: var(--accent); }
+.note.mine { margin-left: 24px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
 .all-read { align-self: flex-start; margin-top: 5px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .all-read:hover { text-decoration: underline; }
 .all-read[hidden] { display: none; }

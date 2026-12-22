@@ -15,6 +15,9 @@ use tauri::{AppHandle, Manager};
 
 use crate::settings_window::AppState;
 
+/// How much of a conversation the card beside a bubble shows.
+pub const MOST_RECENT: usize = 12;
+
 /// How often to look for new messages, and while the user waits for an answer.
 const TICK: Duration = Duration::from_secs(1);
 const SOON: Duration = Duration::from_millis(300);
@@ -104,6 +107,20 @@ impl News {
     pub fn messages(&self, session: &str, t: &Transcript) -> Vec<Value> {
         let (places, live) = (self.places(session, t), t.live());
         places[places.len().saturating_sub(MOST)..].iter().map(|at| message(live[*at])).collect()
+    }
+
+    /// What both said last, the newest at the end.
+    pub fn recent(&self, session: &str, t: &Transcript) -> Vec<Value> {
+        let all = self.unread.lock().unwrap();
+        let unread = all.get(session).map_or(&[][..], |u| &u.messages);
+        let mut last: Vec<Value> = t.live().iter().rev().filter(|i| i.who != Who::Step && !i.text.is_empty()).take(MOST_RECENT).map(|i| {
+            let mut shown = message(i);
+            shown["mine"] = json!(i.who == Who::User);
+            shown["seen"] = json!(!unread.contains(&mark(i)));
+            shown
+        }).collect();
+        last.reverse();
+        last
     }
 
     /// What it said since the last look, and then went on with its work. What it ends on is for the box.
