@@ -52,7 +52,7 @@ pub struct Config {
     /// so the at-cursor box is redundant. Set to false to always show the box.
     #[serde(default = "default_suppress_in_vscode")]
     pub suppress_in_vscode: bool,
-    /// Alert theme name: one of "default", "glass", "brutal", "terminal", "panel".
+    /// The theme of every window: a `[data-theme]` in `theme.css`.
     #[serde(default = "default_theme")]
     pub theme: String,
     #[serde(default = "default_reduce_motion")]
@@ -84,12 +84,18 @@ pub struct Config {
     /// Show what agents say beside their bubble as they work, not only their answer to the user.
     #[serde(default = "default_dock")]
     pub dock_messages: bool,
+    /// What each half of a bubble shows.
+    #[serde(default)]
+    pub dock_halves: DockHalves,
     /// Where the user put that dock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dock_place: Option<DockPlace>,
     /// How big the user made the chat that pops out of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_size: Option<ChatSize>,
+    /// What the user put on the bubbles of a project, by its folder: an emoji, or the path of a picture.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub icons: std::collections::BTreeMap<String, String>,
     /// The welcome window has been offered, so it doesn't open by itself again.
     #[serde(default)]
     pub welcomed: bool,
@@ -117,12 +123,39 @@ pub struct Config {
     pub quick_reply: QuickReplyConfig,
 }
 
-/// An edge of a monitor, and how far down it the middle of the dock is (0 to 1).
+/// Which half of a bubble shows the to-do list. The other one shows the messages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DockHalves {
+    /// The one by the edge of the screen.
+    #[default]
+    Edge,
+    Left,
+    /// No halves: all of it shows everything.
+    Both,
+}
+
+/// Where on a monitor the dock is.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct DockPlace {
     pub monitor: String,
+    #[serde(default)]
+    pub shape: DockShape,
+    /// Of the two sides, or of the corners.
     pub right: bool,
+    /// How far along its edge the middle is: 0 to 1, from the top or the left. A corner is at 0 or 1.
     pub y: f64,
+}
+
+/// A row along an edge, or a fan in a corner.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DockShape {
+    #[default]
+    Side,
+    Top,
+    Bottom,
+    Corner,
 }
 
 /// In CSS px, so it looks the same on every monitor.
@@ -348,8 +381,10 @@ impl Default for Config {
             answer_from_box: default_answer_from_box(),
             dock: default_dock(),
             dock_messages: default_dock(),
+            dock_halves: DockHalves::Edge,
             dock_place: None,
             chat_size: None,
+            icons: Default::default(),
             welcomed: false,
             agent_choices: default_agent_choices(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
@@ -785,11 +820,14 @@ mod tests {
     fn dock_place_round_trips_and_old_files_get_the_dock() {
         let old: Config = toml::from_str("").unwrap();
         assert!(old.dock && old.dock_place.is_none());
-        let place = DockPlace { monitor: r"\\.\DISPLAY1".into(), right: true, y: 0.25 };
+        let place = DockPlace { monitor: r"\\.\DISPLAY1".into(), shape: DockShape::Corner, right: true, y: 1.0 };
+        let old: DockPlace = toml::from_str("monitor = 'm'\nright = true\ny = 0.25").unwrap();
+        assert_eq!(old.shape, DockShape::Side);
         let size = Some(ChatSize { width: 900.0, height: 612.5 });
-        let c = Config { dock_place: Some(place.clone()), chat_size: size, ..Default::default() };
+        let icons = std::collections::BTreeMap::from([(r"C:\Git Repos\P".to_string(), "🚗".to_string())]);
+        let c = Config { dock_place: Some(place.clone()), chat_size: size, icons: icons.clone(), ..Default::default() };
         let back = Config::from_toml(&c.to_toml().unwrap()).unwrap();
-        assert_eq!((back.dock_place, back.chat_size), (Some(place), size));
+        assert_eq!((back.dock_place, back.chat_size, back.icons), (Some(place), size, icons));
     }
 
     fn qr() -> QuickReplyConfig {

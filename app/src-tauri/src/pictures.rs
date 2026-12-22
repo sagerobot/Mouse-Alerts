@@ -23,7 +23,7 @@ fn extension(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn save(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+pub fn save(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     static SAVED: AtomicU32 = AtomicU32::new(0);
     let extension = extension(bytes).ok_or("That is not a picture.")?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();

@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use protocol::{AgentStatus, Request, RequestKind};
+use classify::{Classification, DockPlace, DockShape};
+use protocol::{AgentStatus, Decision, Request, RequestKind, Response};
 use serde_json::{json, Value};
 use server::reply::OpenAlert;
 use server::roster::{Agent, Change, Doing, Roster};
@@ -24,6 +25,8 @@ use crate::settings_window::AppState;
 pub const LABEL: &str = "dock";
 /// How often to look for a full-screen window and for agents that are gone.
 const TICK: Duration = Duration::from_secs(1);
+/// How long after the user leaves the bubbles a box may come for what they didn't look at there.
+const SNOOZE: Duration = Duration::from_secs(6);
 /// The dock only needs the gist of what an agent said.
 const MESSAGE_CHARS: usize = 1500;
 
@@ -33,7 +36,11 @@ struct Ask {
     session: String,
     kind: RequestKind,
     about: String,
+    /// All of it, for the chat: `Ask` in `ask.ts`.
+    whole: Value,
     parked: Option<oneshot::Sender<Unpark>>,
+    /// Takes an answer given in the chat.
+    answer: Option<oneshot::Sender<Response>>,
 }
 
 /// Why a parked alert is no longer parked.
@@ -44,14 +51,12 @@ pub enum Unpark {
     Withdraw,
 }
 
-/// The dock's size, in CSS px, and what is moving it.
+/// The dock's size, in CSS px.
 #[derive(Default)]
 struct Window {
     size: (f64, f64),
-    /// Its height at the tallest: it stays far enough from the corners to grow in place.
+    /// How long it is along its edge at the most: it stays far enough from the corners to grow in place.
     room: f64,
-    /// Where the user is holding it, while dragging.
-    grabbed: Option<(f64, f64)>,
 }
 
 #[derive(Default)]
@@ -66,6 +71,8 @@ pub struct Dock {
     before: Mutex<Option<isize>>,
     /// The chat window is out, with the bubbles in it, so the dock isn't.
     popped: AtomicBool,
+    /// The bubbles are out.
+    out: AtomicBool,
     /// Counts the calls of [`dock_clicks`]: only the last one is still at work.
     clicks: AtomicU64,
     changed: Notify,
@@ -98,6 +105,61 @@ pub fn status(app: &AppHandle, status: AgentStatus) -> bool {
     }
     changed(app);
     change == Change::Answered
+}
+
+/// List `session`, which was started in the background.
+pub fn add(app: &AppHandle, session: &str, project: &str, pid: u32) {
+    let started = foreground::process_started(pid).unwrap_or(0);
+    if app.state::<Dock>().roster.lock().unwrap().add(session, project, pid, started, now()) {
+        changed(app);
+    }
+}
+
+/// Take the bubble of `session` away, or bring it back.
+pub fn hide(app: &AppHandle, session: &str, hidden: bool) {
+    if app.state::<Dock>().roster.lock().unwrap().hide(session, hidden) {
+        changed(app);
+    }
+}
+
+#[tauri::command]
+pub fn dock_hide(app: AppHandle, session: String) {
+    hide(&app, &session, true);
+}
+
+/// End `session`, wherever it runs. It stays in the history.
+#[tauri::command]
+pub async fn session_end(app: AppHandle, session: String) -> Result<(), String> {
+    /// How long it may take to close by itself, and then to be gone.
+    const ASKED: Duration = Duration::from_secs(8);
+    const FORCED: Duration = Duration::from_secs(5);
+    if crate::omp::has(&app, &session) {
+        return crate::omp::end(&app, &session).await;
+    }
+    let gone = |within: Duration| {
+        let (app, session) = (app.clone(), session.clone());
+        async move {
+            let gone = async {
+                while is_listed(&app, &session) {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            };
+            tokio::time::timeout(within, gone).await.is_ok()
+        }
+    };
+    let asked = app.state::<Pending>().replies.end(&session);
+    if asked && gone(ASKED).await {
+        return Ok(());
+    }
+    // It is busy, or its add-on is older, or it is Claude Code, which can't be asked.
+    let Some((pid, started)) = app.state::<Dock>().roster.lock().unwrap().get(&session).map(|a| (a.pid, a.started)) else { return Ok(()) };
+    if started == 0 || foreground::process_started(pid) != Some(started) {
+        return Err("Close it in its terminal.".into());
+    }
+    let mut kill = tokio::process::Command::new("taskkill");
+    kill.args(["/T", "/F", "/PID", &pid.to_string()]).creation_flags(crate::omp::CREATE_NO_WINDOW);
+    kill.output().await.map_err(|e| e.to_string())?;
+    if gone(FORCED).await { Ok(()) } else { Err("It doesn't want to stop.".into()) }
 }
 
 /// A session finished its turn with notification `req`.
@@ -140,17 +202,42 @@ impl Drop for Asking {
     }
 }
 
-pub fn ask(app: &AppHandle, alert: u64, req: &Request) -> Asking {
+/// List `req`. The receiver gets the answer if the user gives it in the chat.
+pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -> (Asking, oneshot::Receiver<Response>) {
+    hide(app, &req.session_id, false); // it can't go on without the user
+    let (answer, answered) = oneshot::channel();
     let about = match req.kind {
         RequestKind::Question => req.questions.first().map_or(req.summary.as_str(), |q| &q.question),
         _ if req.detail.is_empty() => &req.summary,
         _ => &req.detail,
     };
+    let whole = json!({
+        "alert": alert, "kind": req.kind, "tool": req.tool, "summary": req.summary, "detail": req.detail,
+        "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session,
+    });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
-        alert, session: req.session_id.clone(), kind: req.kind, about: about.chars().take(200).collect(), parked: None,
+        alert, session: req.session_id.clone(), kind: req.kind, about: about.chars().take(200).collect(), whole,
+        parked: None, answer: Some(answer),
     });
     changed(app);
-    Asking { app: app.clone(), alert }
+    (Asking { app: app.clone(), alert }, answered)
+}
+
+/// What `session` asks the user, oldest first.
+pub fn asked(app: &AppHandle, session: &str) -> Vec<Value> {
+    app.state::<Dock>().asks.lock().unwrap().iter().filter(|a| a.session == session).map(|a| a.whole.clone()).collect()
+}
+
+/// Whether `session` waits for an approval that is listed.
+pub fn asks_approval(app: &AppHandle, session: &str) -> bool {
+    app.state::<Dock>().asks.lock().unwrap().iter().any(|a| a.session == session && a.kind == RequestKind::Approval)
+}
+
+/// The user answered `alert` in the chat.
+#[tauri::command]
+pub fn chat_answer(app: AppHandle, alert: u64, decision: Decision, answers: Vec<String>) -> Result<(), String> {
+    let answer = app.state::<Dock>().asks.lock().unwrap().iter_mut().find(|a| a.alert == alert).and_then(|a| a.answer.take());
+    answer.and_then(|tx| tx.send(Response { decision, answers }).ok()).ok_or_else(|| "That was already answered.".into())
 }
 
 /// Alert `alert` left the box without an answer: wait until the user wants it back. `None` when the
@@ -186,6 +273,62 @@ impl Dock {
             .filter(|a| a.session == session)
             .find_map(|a| a.parked.take())
             .is_some_and(|tx| tx.send(Unpark::Reopen).is_ok())
+    }
+}
+
+// ---- no boxes while the user looks at the bubbles ----
+
+/// The page has its bubbles out, or tucked them away.
+#[tauri::command]
+pub fn dock_out(app: AppHandle, out: bool) {
+    app.state::<Dock>().out.store(out, Ordering::Relaxed);
+}
+
+pub fn is_popped(app: &AppHandle) -> bool {
+    app.state::<Dock>().popped.load(Ordering::Relaxed)
+}
+
+/// The user has the bubbles or the chat in front of them.
+pub fn is_open(app: &AppHandle) -> bool {
+    is_popped(app) || app.state::<Dock>().out.load(Ordering::Relaxed)
+}
+
+/// Wait until they are gone, and don't come right back.
+pub async fn closed(app: &AppHandle) {
+    let mut since = None;
+    loop {
+        if is_open(app) {
+            since = None;
+        } else if since.get_or_insert_with(std::time::Instant::now).elapsed() >= SNOOZE {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// What `session` just finished with shows on its bubble. True once the user has left the bubbles without
+/// looking at it; false as soon as it needs no box any more.
+pub async fn is_unseen_later(app: &AppHandle, session: &str) -> bool {
+    if app.state::<Dock>().roster.lock().unwrap().get(session).is_some_and(|a| a.hidden) {
+        return true;
+    }
+    let finished = || app.state::<Dock>().roster.lock().unwrap().get(session)
+        .filter(|a| a.doing == Doing::Done && !a.seen).map(|a| a.since);
+    let Some(this) = finished() else { return false };
+    let moved_on = async {
+        while finished() == Some(this) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    tokio::select! {
+        () = moved_on => false,
+        () = closed(app) => {
+            let was_read = app.state::<crate::news::News>().has_read(session);
+            if was_read {
+                seen(app, session);
+            }
+            !was_read
+        }
     }
 }
 
@@ -245,11 +388,16 @@ impl Dock {
     }
 }
 
+/// `Place` in `dock-ui.ts`.
+fn shown(place: &DockPlace) -> Value {
+    json!({ "shape": place.shape, "right": place.right, "low": place.y >= 0.5 })
+}
+
 #[tauri::command]
 pub fn dock_state(app: AppHandle) -> Value {
     let (dock, news) = (app.state::<Dock>(), app.state::<crate::news::News>());
     let asks = dock.asks.lock().unwrap();
-    let agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().map(|a| {
+    let agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().filter(|a| !a.hidden).map(|a| {
         let ask = asks.iter().find(|ask| ask.session == a.session);
         let said = a.turn.as_ref().map(|t| t.last_message.chars().take(MESSAGE_CHARS).collect::<String>());
         json!({
@@ -262,20 +410,27 @@ pub fn dock_state(app: AppHandle) -> Value {
             "message": said,
             "about": ask.map(|a| &a.about),
             "unread": news.count(&a.session),
+            "background": crate::omp::has(&app, &a.session),
         })
     }).collect();
     let st = app.state::<AppState>();
     let cfg = st.config.lock().unwrap();
     json!({
         "agents": agents,
-        "right": cfg.dock_place.as_ref().is_some_and(|p| p.right),
+        "place": cfg.dock_place.as_ref().map(shown),
         "theme": cfg.theme,
         "textScale": cfg.text_scale,
         "reduceMotion": cfg.reduce_motion,
+        "halves": cfg.dock_halves,
     })
 }
 
-/// The page is `width` by `height` CSS px now, and never taller than `room`.
+#[tauri::command]
+pub fn shift_held() -> bool {
+    foreground::shift_held()
+}
+
+/// The page is `width` by `height` CSS px now, and never longer along its edge than `room`.
 #[tauri::command]
 pub fn dock_fit(app: AppHandle, width: f64, height: f64, room: f64) {
     {
@@ -287,70 +442,85 @@ pub fn dock_fit(app: AppHandle, width: f64, height: f64, room: f64) {
     refresh_visibility(&app);
 }
 
-/// The user is dragging the dock; they hold it at (`x`, `y`), in CSS px.
+/// How near a corner the mouse has to be for the dock to go in it, in CSS px.
+const CORNER_PX: f64 = 130.0;
+
+/// The user is dragging the dock, and holds it `off` CSS px from its middle: move it to the edge or corner
+/// nearest to the mouse. Returns the new place.
 #[tauri::command]
-pub fn dock_drag(app: AppHandle, x: f64, y: f64) {
-    app.state::<Dock>().window.lock().unwrap().grabbed = Some((x, y));
-    let Some(win) = app.get_webview_window(LABEL) else { return };
-    if let (Ok(cursor), Ok(scale)) = (app.cursor_position(), win.scale_factor()) {
-        let _ = win.set_position(PhysicalPosition::new((cursor.x - x * scale) as i32, (cursor.y - y * scale) as i32));
-    }
+pub fn dock_drag(app: AppHandle, off: f64) -> Option<Value> {
+    let cursor = app.cursor_position().ok()?;
+    let monitor = crate::monitor_at(&app, Some(cursor))?;
+    let (area, scale) = (monitor.work_area(), monitor.scale_factor());
+    let whole = (area.size.width as f64, area.size.height as f64);
+    let at = (cursor.x - area.position.x as f64, cursor.y - area.position.y as f64);
+    let (shape, right, y) = nearest(whole, at, off * scale, CORNER_PX * scale);
+    let place = DockPlace { monitor: monitor.name().cloned().unwrap_or_default(), shape, right, y };
+    let now = shown(&place);
+    app.state::<AppState>().config.lock().unwrap().dock_place = Some(place);
+    self::place(&app);
+    Some(now)
 }
 
-/// They let go: stick to the nearest side of the monitor the mouse is on, and remember it.
+/// They let go: remember where.
 #[tauri::command]
 pub fn dock_drop(app: AppHandle) {
-    let grabbed = app.state::<Dock>().window.lock().unwrap().grabbed.take();
-    let (Some(_), Some(win), Ok(cursor)) = (grabbed, app.get_webview_window(LABEL), app.cursor_position()) else { return };
-    let Some(monitor) = crate::monitor_at(&app, Some(cursor)) else { return };
-    let middle = match (win.outer_position(), win.outer_size()) {
-        (Ok(p), Ok(s)) => p.y as f64 + s.height as f64 / 2.0,
-        _ => cursor.y,
-    };
-    let area = monitor.work_area();
-    {
-        let st = app.state::<AppState>();
-        let mut cfg = st.config.lock().unwrap();
-        cfg.dock_place = Some(classify::DockPlace {
-            monitor: monitor.name().cloned().unwrap_or_default(),
-            right: cursor.x > area.position.x as f64 + area.size.width as f64 / 2.0,
-            y: ((middle - area.position.y as f64) / area.size.height as f64).clamp(0.0, 1.0),
-        });
-        crate::settings_window::persist(&cfg);
-    }
-    place(&app);
-    let _ = app.emit_to(LABEL, "ma://dock", ());
+    crate::settings_window::persist(&app.state::<AppState>().config.lock().unwrap());
+    let _ = app.emit("ma://dock", ());
 }
 
-/// Where the dock goes: the monitor and side the user chose, else the left of the main one.
-pub fn home(app: &AppHandle) -> Option<(tauri::Monitor, bool, f64)> {
+/// The edge or corner of an area of size `whole` that the dock belongs to when the mouse is `at`.
+fn nearest(whole: (f64, f64), at: (f64, f64), off: f64, corner: f64) -> (DockShape, bool, f64) {
+    let (right, low) = (at.0 > whole.0 / 2.0, at.1 > whole.1 / 2.0);
+    let across = if right { whole.0 - at.0 } else { at.0 };
+    let down = if low { whole.1 - at.1 } else { at.1 };
+    let along = |at: f64, whole: f64| ((at - off) / whole).clamp(0.0, 1.0);
+    if across < corner && down < corner {
+        (DockShape::Corner, right, if low { 1.0 } else { 0.0 })
+    } else if across <= down {
+        (DockShape::Side, right, along(at.1, whole.1))
+    } else {
+        (if low { DockShape::Bottom } else { DockShape::Top }, false, along(at.0, whole.0))
+    }
+}
+
+/// Where the dock goes: the monitor and edge the user chose, else the left of the main one.
+pub fn home(app: &AppHandle) -> Option<(tauri::Monitor, DockPlace)> {
     let place = app.state::<AppState>().config.lock().unwrap().dock_place.clone();
-    let chosen = place.as_ref().and_then(|place| {
-        app.available_monitors().ok()?.into_iter().find(|m| m.name() == Some(&place.monitor))
+    let chosen = place.and_then(|place| {
+        let monitor = app.available_monitors().ok()?.into_iter().find(|m| m.name() == Some(&place.monitor))?;
+        Some((monitor, place))
     });
-    match (chosen, place) {
-        (Some(monitor), Some(place)) => Some((monitor, place.right, place.y)),
-        _ => Some((app.primary_monitor().ok()??, false, 0.5)),
-    }
+    chosen.or_else(|| {
+        let place = DockPlace { monitor: String::new(), shape: DockShape::Side, right: false, y: 0.5 };
+        Some((app.primary_monitor().ok()??, place))
+    })
 }
 
-/// The top left corner of a `size` window on the side of `area`, its middle `y` (0 to 1) of the way
-/// down. One of `tallest` in the same place also fits.
-pub fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), right: bool, y: f64, size: PhysicalSize<u32>, tallest: u32) -> PhysicalPosition<i32> {
+/// The top left corner of a `size` window at `place` in `area`. One of `longest` along that edge also fits
+/// around the same middle.
+pub fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), place: &DockPlace, size: PhysicalSize<u32>, longest: u32) -> PhysicalPosition<i32> {
     let (at, whole) = area;
-    let half = tallest.max(size.height).min(whole.height) as i32 / 2;
-    let middle = ((whole.height as f64 * y) as i32).clamp(half, whole.height as i32 - half);
-    let left = if right { whole.width as i32 - size.width as i32 } else { 0 };
-    PhysicalPosition::new(at.x + left, at.y + (middle - size.height as i32 / 2).max(0))
+    let along = |size: u32, whole: u32| {
+        let half = longest.max(size).min(whole) as i32 / 2;
+        let middle = ((whole as f64 * place.y) as i32).clamp(half, whole as i32 - half);
+        (middle - size as i32 / 2).max(0)
+    };
+    let side = if place.right { whole.width as i32 - size.width as i32 } else { 0 };
+    let lowest = whole.height as i32 - size.height as i32;
+    let (x, y) = match place.shape {
+        DockShape::Side => (side, along(size.height, whole.height)),
+        DockShape::Top => (along(size.width, whole.width), 0),
+        DockShape::Bottom => (along(size.width, whole.width), lowest),
+        DockShape::Corner => (side, if place.y < 0.5 { 0 } else { lowest }),
+    };
+    PhysicalPosition::new(at.x + x, at.y + y)
 }
 
 fn place(app: &AppHandle) {
     let ((width, height), room) = {
         let dock = app.state::<Dock>();
         let window = dock.window.lock().unwrap();
-        if window.grabbed.is_some() {
-            return;
-        }
         (window.size, window.room)
     };
     let Some(win) = app.get_webview_window(LABEL) else { return };
@@ -359,12 +529,12 @@ fn place(app: &AppHandle) {
 
 /// Where a window belongs that sits where the dock does. `size` gets that of the monitor; all in CSS px.
 pub fn spot(app: &AppHandle, size: impl Fn((f64, f64)) -> (f64, f64), room: f64) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
-    let (monitor, right, y) = home(app)?;
+    let (monitor, place) = home(app)?;
     let scale = monitor.scale_factor();
     let area = monitor.work_area();
     let (width, height) = size((area.size.width as f64 / scale, area.size.height as f64 / scale));
     let size = PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32);
-    Some((beside((area.position, area.size), right, y, size, (room * scale) as u32), size))
+    Some((beside((area.position, area.size), &place, size, (room * scale) as u32), size))
 }
 
 /// Put `win` in its [`spot`].
@@ -385,7 +555,7 @@ pub fn set_popped(app: &AppHandle, popped: bool) {
 
 fn refresh_visibility(app: &AppHandle) {
     let dock = app.state::<Dock>();
-    let wanted = is_on(app) && !dock.popped.load(Ordering::Relaxed) && !dock.roster.lock().unwrap().agents.is_empty();
+    let wanted = is_on(app) && !dock.popped.load(Ordering::Relaxed);
     let Some(win) = app.get_webview_window(LABEL) else {
         if wanted && !dock.creating.swap(true, Ordering::Relaxed) {
             create(app);
@@ -450,7 +620,7 @@ fn create(app: &AppHandle) {
     });
 }
 
-/// Keep the dock up to date for as long as the app runs. Sleeps while there are no agents.
+/// Keep the dock up to date for as long as the app runs. Sleeps while it is switched off.
 pub async fn run(app: AppHandle) {
     load(&app);
     // A window made while the app is still starting up deadlocks with it.
@@ -469,7 +639,7 @@ pub async fn run(app: AppHandle) {
             changed(&app);
         }
         refresh_visibility(&app);
-        if listed.len() > gone.len() {
+        if is_on(&app) || listed.len() > gone.len() {
             let _ = tokio::time::timeout(TICK, dock.changed.notified()).await;
         } else {
             dock.changed.notified().await;
@@ -570,9 +740,13 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>) {
 
 // ---- clicking an agent ----
 
-/// Show what `session` asks the user, or else its conversation, or else its terminal.
+/// Show the conversation of `session`, with what it asks the user, or else its box, or else its terminal.
 #[tauri::command]
 pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
+    if crate::chat::open(&app, &session).await? {
+        seen(&app, &session);
+        return Ok(());
+    }
     let pending = app.state::<Pending>();
     let dock = app.state::<Dock>();
     if dock.asks.lock().unwrap().iter().any(|a| a.session == session) {
@@ -580,10 +754,6 @@ pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
             pending.queue.prefer(&session);
             dock.unpark(&session);
         }
-        return Ok(());
-    }
-    if crate::chat::open(&app, &session).await? {
-        seen(&app, &session);
         return Ok(());
     }
     dock_terminal(app.clone(), session)
@@ -607,17 +777,39 @@ pub fn dock_terminal(app: AppHandle, session: String) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    fn at(shape: DockShape, right: bool, y: f64) -> DockPlace {
+        DockPlace { monitor: String::new(), shape, right, y }
+    }
+
     #[test]
-    fn the_dock_sticks_to_its_side_and_stays_on_the_monitor() {
+    fn the_dock_sticks_to_its_edge_and_stays_on_the_monitor() {
         let area = (PhysicalPosition::new(3440, -200), PhysicalSize::new(2160, 3840));
         let size = PhysicalSize::new(60, 400);
-        assert_eq!(beside(area, false, 0.5, size, 0), PhysicalPosition::new(3440, 1520));
-        assert_eq!(beside(area, true, 0.5, size, 0), PhysicalPosition::new(5540, 1520));
-        assert_eq!(beside(area, false, 0.0, size, 0).y, -200);
-        assert_eq!(beside(area, false, 1.0, size, 0).y, 3240);
-        assert_eq!(beside(area, false, 0.5, PhysicalSize::new(60, 9000), 0).y, -200);
-        // Opened, it grows around the same middle, also in a corner.
+        let side = |right, y| at(DockShape::Side, right, y);
+        assert_eq!(beside(area, &side(false, 0.5), size, 0), PhysicalPosition::new(3440, 1520));
+        assert_eq!(beside(area, &side(true, 0.5), size, 0), PhysicalPosition::new(5540, 1520));
+        assert_eq!(beside(area, &side(false, 0.0), size, 0).y, -200);
+        assert_eq!(beside(area, &side(false, 1.0), size, 0).y, 3240);
+        assert_eq!(beside(area, &side(false, 0.5), PhysicalSize::new(60, 9000), 0).y, -200);
+        // Opened, it grows around the same middle, also near a corner.
         let open = PhysicalSize::new(400, 1000);
-        assert_eq!(beside(area, false, 1.0, size, 1000).y + 200, beside(area, false, 1.0, open, 1000).y + 500);
+        assert_eq!(beside(area, &side(false, 1.0), size, 1000).y + 200, beside(area, &side(false, 1.0), open, 1000).y + 500);
+
+        let row = PhysicalSize::new(400, 60);
+        assert_eq!(beside(area, &at(DockShape::Top, false, 0.5), row, 0), PhysicalPosition::new(4320, -200));
+        assert_eq!(beside(area, &at(DockShape::Bottom, false, 1.0), row, 0), PhysicalPosition::new(5200, 3580));
+        assert_eq!(beside(area, &at(DockShape::Corner, true, 1.0), row, 900), PhysicalPosition::new(5200, 3580));
+    }
+
+    #[test]
+    fn it_goes_to_the_edge_or_corner_nearest_to_the_mouse() {
+        let to = |x, y, off| nearest((1000.0, 800.0), (x, y), off, 100.0);
+        assert_eq!(to(5.0, 400.0, 0.0), (DockShape::Side, false, 0.5));
+        assert_eq!(to(990.0, 400.0, 80.0), (DockShape::Side, true, 0.4)); // held below its middle
+        assert_eq!(to(500.0, 20.0, 0.0), (DockShape::Top, false, 0.5));
+        assert_eq!(to(750.0, 790.0, 0.0), (DockShape::Bottom, false, 0.75));
+        assert_eq!(to(60.0, 90.0, 0.0), (DockShape::Corner, false, 0.0));
+        assert_eq!(to(950.0, 760.0, 0.0), (DockShape::Corner, true, 1.0));
+        assert_eq!(to(0.0, 120.0, 300.0), (DockShape::Side, false, 0.0));
     }
 }

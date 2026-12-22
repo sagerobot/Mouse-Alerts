@@ -11,6 +11,31 @@ const PIPE = "\\\\.\\pipe\\mouse-alerts";
 const BUSY_RETRIES = 20;
 /** How often to look whether the app is there, to be able to write to this session from it. */
 const LISTEN_AGAIN_MS = 10_000;
+/** OMP runs without a terminal, so the app is the only place to answer in. */
+const IN_BACKGROUND = process.env.MOUSE_ALERTS_BACKGROUND === "1";
+/** Then a question the app lost, because it was restarted, is asked again. */
+const ASK_AGAIN_MS = 3000;
+
+/** Like `send`, for something the agent can't go on without. */
+function insist(message, answer) {
+	if (!IN_BACKGROUND) return send(message, answer);
+	let stopped = false;
+	let hangUp = () => {};
+	let later;
+	const ask = () => {
+		hangUp = send({ ...message, patient: true }, reply => {
+			if (stopped) return;
+			if (reply && (reply.answers?.length || reply.decision !== "ask")) return answer(reply);
+			later = setTimeout(ask, ASK_AGAIN_MS);
+		});
+	};
+	ask();
+	return () => {
+		stopped = true;
+		clearTimeout(later);
+		hangUp();
+	};
+}
 
 /**
  * Send one message; `answer` gets the app's reply, or undefined if there is none. Returns a function
@@ -107,6 +132,12 @@ function attribute(attributes, name) {
 	return null;
 }
 
+/** An inline drawing as a picture, which can't run anything. */
+function drawing(svg) {
+	const named = /^<svg\b[^>]*\bxmlns=/i.test(svg) ? svg : svg.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+	return `data:image/svg+xml;base64,${Buffer.from(named).toString("base64")}`;
+}
+
 const BLOCKS = /^(p|div|br|hr|li|ul|ol|h\d|pre|table|tr|dt|dd|blockquote|section|details|summary)$/;
 
 /**
@@ -116,6 +147,7 @@ const BLOCKS = /^(p|div|br|hr|li|ul|ol|h\d|pre|table|tr|dt|dd|blockquote|section
 export function readForm(html) {
 	const about = [];
 	const fields = new Map();
+	let pictures = []; // those that came before the control they are about
 	let said = []; // lines not yet known to belong to a question
 	let line = "";
 	let legend;
@@ -137,7 +169,8 @@ export function readForm(html) {
 		if (!inGroup) about.push(...said);
 		said = [];
 		if (inGroup) legend = "";
-		known = { question: [...lines, own].filter(Boolean).join("\n"), options: [], multi_select: false, selected: [], value: "" };
+		known = { question: [...lines, own].filter(Boolean).join("\n"), options: [], multi_select: false, selected: [], value: "", pictures };
+		pictures = [];
 		fields.set(name, known);
 		return known;
 	};
@@ -155,7 +188,7 @@ export function readForm(html) {
 
 	const source = html
 		.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, "")
-		.replace(/<svg\b[\s\S]*?<\/svg>/gi, "<p>[picture, shown in the terminal]</p>")
+		.replace(/<svg\b[\s\S]*?<\/svg>/gi, svg => `<img src="${drawing(svg)}">`)
 		.replace(/<pre\b[^>]*\bmermaid\b[\s\S]*?<\/pre>/gi, "<p>[diagram, shown in the terminal]</p>");
 	const token = /<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi;
 	for (const [text, close, tagName, at] of source.matchAll(token)) {
@@ -198,6 +231,9 @@ export function readForm(html) {
 				else if (words) said.push(words);
 				label = undefined;
 			}
+		} else if (tag === "img" && !label) {
+			const from = attribute(at, "src");
+			if (from) pictures.push(from);
 		} else if (tag === "input") {
 			const name = attribute(at, "name");
 			const type = attribute(at, "type")?.toLowerCase() || "text";
@@ -242,7 +278,8 @@ export function readForm(html) {
 				card = attribute(at, "name");
 			} else if (card) {
 				const options = (sides ?? ["Yes", "No"]).map(side => ({ label: side, description: "" }));
-				fields.set(card, { question: said.join("\n"), options, multi_select: false, selected: [], value: "" });
+				fields.set(card, { question: said.join("\n"), options, multi_select: false, selected: [], value: "", pictures });
+				pictures = [];
 			}
 			said = [];
 		}
@@ -262,8 +299,9 @@ export function readForm(html) {
 		return known;
 	});
 	if (!questions.length) {
-		questions.push({ question: "Your answer", options: [], multi_select: false, selected: [], value: "" });
+		questions.push({ question: "Your answer", options: [], multi_select: false, selected: [], value: "", pictures: [] });
 	}
+	questions.at(-1).pictures.push(...pictures); // some came after the last control
 	return { about: about.join("\n"), questions };
 }
 
@@ -393,6 +431,12 @@ export default function mouseAlerts(pi) {
 		const ask = () => {
 			mine.stop = send({ mod: "listen", session_id }, answer => {
 				if (line !== mine) return;
+				if (answer?.end) {
+					// The app waits for it to be gone, and helps if it isn't.
+					ctx.abort();
+					ctx.shutdown();
+					return;
+				}
 				if (answer?.reply || answer?.pictures) say(ctx, answer.reply, answer.pictures);
 				if (answer) return ask();
 				const later = setTimeout(ask, LISTEN_AGAIN_MS); // the app isn't running, or older
@@ -501,7 +545,7 @@ export default function mouseAlerts(pi) {
 		try {
 			asks(ctx, event.toolCallId);
 			const form = readForm(String(event.input?.html ?? ""));
-			open.set(event.toolCallId, send({
+			open.set(event.toolCallId, insist({
 				...from(ctx),
 				kind: "question",
 				tool: "AskUserQuestion",
@@ -529,14 +573,15 @@ export default function mouseAlerts(pi) {
 			tool: shellCommand ? "Bash" : event.toolName,
 			summary: `${event.toolName} needs your OK`,
 			detail: shellCommand ?? full,
+			for_session: event.prompt.session ?? "",
 		};
 		if (!ctx.hasUI) return;
 		asks(ctx, event.approvalId);
 		// Some approvals OMP only takes in its own window: say so, without buttons that can't work.
-		if (!event.answerable) return void send({ ...request, kind: "notification" });
-		open.set(event.approvalId, send({ ...request, kind: "approval" }, answer => {
+		if (!event.answerable) return IN_BACKGROUND ? undefined : void send({ ...request, kind: "notification" }); // the app asks it itself
+		open.set(event.approvalId, insist({ ...request, kind: "approval" }, answer => {
 			open.delete(event.approvalId);
-			if (answer?.decision === "allow") ctx.resolveToolApproval(event.approvalId, "once");
+			if (answer?.decision === "allow") ctx.resolveToolApproval(event.approvalId, answer.answers?.[0] === "session" ? "session" : "once");
 			else if (answer?.decision === "deny") ctx.resolveToolApproval(event.approvalId, "deny");
 		}));
 	});

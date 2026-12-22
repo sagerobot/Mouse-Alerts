@@ -75,7 +75,7 @@ by-hand process for cutting a release. Automate later if desired.
    "user" copy; it lives in `%LOCALAPPDATA%`, separate from your repo build.
 2. Publish vX.Y.Z as above.
 3. Launch the installed copy. Within a few seconds the tray menu should gain
-   "Install update (vX.Y.Z)", and the panel's Updates drawer should show it.
+   "Install update (vX.Y.Z)", and General → Updates in the settings should show it.
 4. Click Install -> watch the % -> click Restart now -> the daemon relaunches on vX.Y.Z
    (confirm via the panel's Current version).
 

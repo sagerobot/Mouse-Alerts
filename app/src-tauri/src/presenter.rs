@@ -454,8 +454,7 @@ impl Presenter for TauriPresenter {
         Box::pin(async move {
             {
                 let st = app.state::<crate::settings_window::AppState>();
-                crate::settings_window::record_session(&st, &req.project_dir);
-                if crate::settings_window::should_defer(st.paused.load(Ordering::Relaxed)) {
+                if crate::settings_window::should_defer(st.paused.load(Ordering::Relaxed)) && !req.patient {
                     return Decision::Ask.into(); // global mute: defer without showing
                 }
             }
@@ -464,9 +463,31 @@ impl Presenter for TauriPresenter {
     }
 }
 
-/// Take an alert through the queue and the box to its answer.
+/// Get the user's answer to an alert, from the box or the chat.
 async fn alert(app: AppHandle, req: Request, class: Classification) -> Response {
+    // Survives being bumped off the box by an approval, so a half-written reply does too.
+    static ALERTS: AtomicU64 = AtomicU64::new(0);
+    let alert = ALERTS.fetch_add(1, Ordering::Relaxed);
+    if req.kind == RequestKind::Notification {
+        return in_box(app, req, class, alert).await;
+    }
+    let (_asking, answered) = crate::dock::ask(&app, alert, &req, &class);
+    tokio::select! {
+        biased;
+        Ok(response) = answered => response,
+        response = in_box(app, req, class, alert) => response,
+    }
+}
+
+/// Take an alert through the queue and the box to its answer.
+async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64) -> Response {
     let mut asked_for = false; // the user picked it in the dock
+    // The user wants no boxes now.
+    let mut is_parked = req.kind != RequestKind::Notification
+        && app.state::<crate::settings_window::AppState>().paused.load(Ordering::Relaxed);
+    // While the bubbles are out, one of them shows it instead. The box comes later, if it is still needed.
+    let mut is_held = crate::dock::is_open(&app) && crate::dock::is_listed(&app, &req.session_id)
+        && (req.kind != RequestKind::Notification || req.can_reply);
     let (queue, replies) = {
         let pending = app.state::<Pending>();
         (pending.queue.clone(), pending.replies.clone())
@@ -475,11 +496,32 @@ async fn alert(app: AppHandle, req: Request, class: Classification) -> Response 
     let started = tokio::time::Instant::now();
     // While this exists, the session's mod holds on for a reply.
     let _open = req.can_reply.then(|| replies.alert(&req.session_id));
-    // Survives being bumped off the box by an approval, so a half-written reply does too.
-    static ALERTS: AtomicU64 = AtomicU64::new(0);
-    let alert = ALERTS.fetch_add(1, Ordering::Relaxed);
-    let _asking = (req.kind != RequestKind::Notification).then(|| crate::dock::ask(&app, alert, &req));
+    let park = || async {
+        let back = crate::dock::park(&app, alert);
+        if req.patient { back.await } else { tokio::time::timeout_at(started + BACKSTOP, back).await.ok().flatten() }
+    };
     loop {
+        if std::mem::take(&mut is_held) && !is_parked {
+            if req.kind == RequestKind::Notification {
+                if !crate::dock::is_unseen_later(&app, &req.session_id).await {
+                    return Decision::Ask.into();
+                }
+            } else {
+                tokio::select! {
+                    back = park() => match back {
+                        Some(crate::dock::Unpark::Reopen) => asked_for = true,
+                        _ => return Decision::Ask.into(),
+                    },
+                    () = crate::dock::closed(&app) => {}
+                }
+            }
+        }
+        if std::mem::take(&mut is_parked) {
+            match park().await {
+                Some(crate::dock::Unpark::Reopen) => asked_for = true,
+                _ => return Decision::Ask.into(),
+            }
+        }
         let Some(permit) = queue.admit(req.kind, source).await else {
             // This session's notification is already up: point it at the newer turn, so
             // it shows that turn's summary instead of a stale one.
@@ -507,10 +549,7 @@ async fn alert(app: AppHandle, req: Request, class: Classification) -> Response 
             Outcome::Decided(Decision::Ask) | Outcome::Deferred if req.kind != RequestKind::Notification => {
                 // Not answered here, so far. It may be in the terminal; until then the dock
                 // can bring it back.
-                match tokio::time::timeout_at(started + BACKSTOP, crate::dock::park(&app, alert)).await {
-                    Ok(Some(crate::dock::Unpark::Reopen)) => asked_for = true,
-                    _ => return Decision::Ask.into(),
-                }
+                is_parked = true;
             }
             Outcome::Decided(d) => return d.into(),
             Outcome::Answered(answers) => return Response { decision: Decision::Allow, answers },
@@ -689,7 +728,8 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "themeFaithful": cfg.theme_faithful,
         "soundChime":    cfg.sound_chime,
         "soundVolume":   cfg.sound_volume,
-        "answerable":    cfg.answer_from_box && !req.questions.is_empty(),
+        "answerable":    (cfg.answer_from_box || req.patient) && !req.questions.is_empty(),
+        "background":    req.patient,
         "summaryPending": summary_expected && cached_summary.is_none(),
         "aiSummary":      if summary_expected { cached_summary } else { None },
         "turn":           turn,
@@ -984,9 +1024,9 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
     let (written, from) = (text.clone(), crate::news::extent(&app, &waiting.session).await);
     // A session started before its add-on took pictures would drop them without a word.
     let reply = if waiting.can_attach {
-        Reply { text, pictures }
+        Reply { text, pictures, end: false }
     } else {
-        Reply { text: name_pictures(text, &pictures), pictures: Vec::new() }
+        Reply { text: name_pictures(text, &pictures), ..Default::default() }
     };
     replies.send(&waiting.session, reply).await?;
     crate::news::wrote(&app, &waiting.session, written, from);

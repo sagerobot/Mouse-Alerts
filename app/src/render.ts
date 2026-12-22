@@ -1,7 +1,7 @@
 import { showMarkdown, type MessageHandlers } from "./markdown";
 import { answersFor, gist } from "./gist";
 import type { Picture } from "./picture";
-import { questionForm, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
+import { questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
 
 export type Payload = {
   /** Which alert this is; every click reports it back. 0 = the "Test box" preview. */
@@ -23,6 +23,8 @@ export type Payload = {
   soundChime?: string;
   soundVolume?: number;
   questions?: Question[];
+  /** The agent has no terminal to answer in. */
+  background?: boolean;
   /** The questions can be answered here, rather than only in the terminal. */
   answerable?: boolean;
   summaryPending?: boolean;
@@ -214,9 +216,9 @@ export function renderBox(
   if (p.kind === "notification" || p.kind === "question") {
     const answer = p.kind === "question" && p.questions?.length
       ? questionForm(box, p.questions, p.answerable && onAnswer
-        ? { send: onAnswer, started: () => reply?.draft?.({ text: "", pictures: [] }, true) } : undefined)
+        ? { send: onAnswer, started: () => reply?.draft?.({ text: "", pictures: [] }, true) } : undefined, reply)
       : p.canReply && reply ? replyForm(box, p, reply) : null;
-    const ok = button("ask", p.kind !== "question" ? "OK" : answer ? "In terminal" : "Answer in terminal");
+    const ok = button("ask", p.kind !== "question" ? "OK" : p.background ? "Later" : answer ? "In terminal" : "Answer in terminal");
     ok.addEventListener("click", async () => {
       // Engage (pause / exit-fullscreen) is best-effort: if it rejects, swallow it so the
       // deferral below always runs. The user's decision must never hang on a side-effect.
@@ -412,24 +414,17 @@ function replyForm(box: HTMLElement, p: Payload, reply: ReplyHandlers): HTMLButt
     void submit(field.value);
   });
   send.addEventListener("click", () => submit(field.value));
-  const chipFor = (text: string) => {
-    const chip = document.createElement("button");
-    chip.className = "ma-quick";
-    chip.textContent = text;
-    chip.title = `Send: ${text}`;
-    chip.addEventListener("click", () => submit(text));
-    return chip;
-  };
+  const pick = (text: string) => { void submit(text); };
   // The agent's guess at what you will say. It can arrive while you are about to click, so it goes
   // above the other answers, which then stay where they are, and ignores clicks at first.
   const guessed = document.createElement("div");
   guessed.className = "ma-replies";
   let guess = "";
   const live: LiveReplies = {
-    answers: (list) => chips.replaceChildren(...list.map(chipFor)),
+    answers: (list) => chips.replaceChildren(...quickAnswers(list, pick)),
     guess: (text, isLate) => {
       guess = text;
-      const chip = chipFor(text);
+      const [chip] = quickAnswers([text], pick);
       chip.classList.add("ma-guess");
       if (isLate) {
         chip.disabled = true;

@@ -4,6 +4,8 @@
 }
 #media[hidden] { display: none; }
 .right #media { left: auto; right: 0; }
+.flat #media { left: auto; right: 14px; top: 0; bottom: auto; width: auto; height: calc(62px * var(--s)); flex-direction: row; }
+.flat.bottom #media { top: auto; bottom: 0; }
 #media .logo { width: calc(32px * var(--s)); height: calc(32px * var(--s)); border-radius: 9px; overflow: hidden; filter: grayscale(.7); opacity: .7; transition: filter 200ms, opacity 200ms; }
 #media.playing .logo { filter: none; opacity: 1; }
 #media img { display: block; width: 100%; height: 100%; object-fit: cover; }

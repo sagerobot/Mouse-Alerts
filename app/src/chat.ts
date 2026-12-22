@@ -2,13 +2,22 @@ import "./theme.css";
 import "./chat.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { groups, isRead, merge, replies, show, unread, type ChatHandlers, type Item, type News, type Replies, type Shown } from "./chat-ui";
-import { describe, doingNow, name, renderAgents, renderWork, type Agent } from "./dock-ui";
+import { renderAsk } from "./ask";
+import { groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
+import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
+import { cacheLeft, doingNow, name, applyPlace, renderAgents, renderTools, type Place as DockPlace, type Agent, type View } from "./dock-ui";
+import { folderName, recentFolders, renderPast, titleOf, type Past } from "./home";
+import { Starter } from "./start";
+import { panel, refreshSettings } from "./settings";
+import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
+import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
+import { quickAnswers } from "./question";
+import { usageMeter } from "./usage";
 import { readPicture, type Picture } from "./picture";
 import { mediaButton } from "./media";
 import { popFrom } from "./zoom";
 
-type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
+type State = { agents: Agent[]; place: DockPlace | null; theme: string; textScale: number; reduceMotion: boolean };
 type Draft = { text: string; pictures: Picture[] };
 
 const LOOK_MS = 1000;
@@ -22,10 +31,15 @@ const PAGE = 60;
 const NEAR_END_PX = 80;
 /** Long enough to stop a click that was on its way to whatever was there before. */
 const GUARD_MS = 600;
+/** The mouse can slip out for a moment without the chat going away. */
+const LEAVE_MS = 350;
+/** A chat smaller than this costs little to read again. */
+const LARGE_TOKENS = 30_000;
+const EMOJIS = ["🚀", "🎮", "🎨", "🎵", "🎬", "📷", "📚", "📝", "📅", "📦", "🔧", "🧪", "🐛", "🤖", "🧠", "💡", "⚡", "🔥", "🌙", "⭐", "🌍", "🏠", "🛏️", "🚗", "✈️", "💬", "📱", "🖥️", "🖱️", "🔔", "🔒", "💰", "🛒", "🍕", "🐱", "🐶", "🦊", "👻", "🎯", "❤️"];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const [talk, work, note, thumbs] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs")];
-const field = document.querySelector("textarea")!;
+const field = document.querySelector<HTMLTextAreaElement>("#write > textarea")!;
 
 let agents: Agent[] = [];
 let session = "";
@@ -41,7 +55,9 @@ const handlers: ChatHandlers = {
   openLink: (url) => { invoke("open_link", { url }); },
   picture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })])),
   enlarge: (name, from) => { invoke("chat_view_picture", { session, name, opening: popFrom(from, talk) }).catch(console.error); },
+  step: (number) => invoke<Detail>("chat_step", { session, number }),
 };
+const inMessage = { openLink: handlers.openLink, loadPicture: handlers.picture, viewPicture: handlers.enlarge };
 
 // ---- the agents ----
 
@@ -52,33 +68,333 @@ async function refresh(): Promise<void> {
   root.dataset.theme = state.theme || "default";
   root.style.setProperty("--ma-text-scale", String(state.textScale));
   root.toggleAttribute("data-still", state.reduceMotion);
-  document.body.classList.toggle("right", state.right);
-  const bubbles = renderAgents(agents, Date.now(), (which) => (which === session ? tuck(true) : pick(which)));
+  applyPlace(state.place);
+  document.body.classList.remove("corner"); // here they are in the strip at that side
+  const bubbles = renderAgents(agents, Date.now(), (which) => (which === session ? tuck(true) : pick(which)), icons);
+  loadIcons(agents.map((a) => a.session), refresh);
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
     b.classList.toggle("picked", b.dataset.session === session);
     b.addEventListener("contextmenu", () => { pick(b.dataset.session!).then(() => field.focus()); });
   }
-  $("agents").replaceChildren(...bubbles);
-  document.body.style.setProperty("--count", String(bubbles.length));
+  const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
+  tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
+  $("agents").replaceChildren(...bubbles, tools);
+  document.body.style.setProperty("--count", String(bubbles.length + 1.3));
 }
 
 /** Show the conversation of `which`; resolves once it is there. */
 async function pick(which: string): Promise<void> {
   if (which === session) return look();
-  drafts.set(session, draft);
+  if (session) drafts.set(session, draft);
   session = which;
+  setView("");
   [version, items, shown, writable, sent] = [0, [], PAGE, undefined, []];
+  [live, last, asking] = [undefined, undefined, ""];
+  openSteps.clear();
+  $("asking").replaceChildren();
   draft = drafts.get(session) ?? { text: "", pictures: [] };
   field.value = draft.text;
   note.textContent = "";
-  talk.replaceChildren();
+  for (const part of [list, waiting, liveBlock, notes, talk]) part.replaceChildren();
   work.hidden = true;
   arrive();
   showDraft();
   refresh();
+  invoke<Live | null>("omp_live", { session: which }).then((now) => {
+    if (which !== session || !now) return;
+    notesFrom = now.notes.at(-1)?.id ?? 0; // older ones were about something else
+    takeLive(now);
+  });
   await look();
 }
+
+// ---- starting an agent, and the chats of before ----
+
+let view: View | "" = "";
+let pasts: Past[] = [];
+const unfolded = new Set<string>();
+const search = $<HTMLInputElement>("search");
+$("settings").append(panel);
+
+function setView(which: View | ""): void {
+  view = which;
+  closeSheet();
+  $("home").hidden = !which || which === "settings";
+  $("settings").hidden = which !== "settings";
+  talk.hidden = !!which;
+  $("write").hidden = $("guide").hidden = !!which;
+  if (!which) return;
+  for (const id of ["asking", "ended", "terminal", "more", "cache"]) $(id).hidden = true;
+  work.hidden = true;
+}
+
+async function goHome(which: View): Promise<void> {
+  if (session) drafts.set(session, draft);
+  session = "";
+  setView(which);
+  refresh();
+  $("name").textContent = { new: "Start an agent", past: "Earlier chats", settings: "Settings" }[which];
+  $("doing").textContent = { new: "In three steps", past: "", settings: "Mouse Alerts" }[which];
+  $("doing").dataset.doing = "";
+  if (which === "settings") return refreshSettings();
+  $("home-note").textContent = "";
+  search.hidden = which === "new";
+  search.value = "";
+  if (which === "new") starter.begin();
+  else drawHome();
+  if (!search.hidden) search.focus();
+  await loadPasts();
+  if (view === which) drawHome();
+}
+
+async function loadPasts(): Promise<void> {
+  pasts = await invoke<Past[]>("past_chats").catch(() => pasts);
+}
+
+function drawHome(): void {
+  if (view === "past") renderPast($("home-list"), pasts, search.value, unfolded, openPast);
+  else starter.draw();
+}
+
+const starter = new Starter($("home-list"), {
+  folders: () => recentFolders(pasts),
+  icon: (folder) => folderIcon(folder, () => { if (view === "new") starter.draw(); }),
+  async choose() {
+    isBusy = true; // the window to choose in takes the keyboard, which is not leaving
+    return await invoke<string | null>("pick_folder").finally(() => { isBusy = false; });
+  },
+  note: homeNote,
+  start(folder, program, role) {
+    const as = role ? ` as ${role.name}` : "";
+    if (program === "omp") return void start(folder, () => invoke<string>("start_agent", { folder, program, role: role?.id ?? "" }), `Starting OMP${as} in ${folderName(folder)}…`);
+    invoke("start_agent", { folder, program, role: role?.id ?? "" })
+      .then(() => homeNote(program === "claude" ? "Claude Code opened in a terminal. Its bubble comes once it starts to work." : "Codex opened in a terminal."), (error) => homeNote(String(error), true));
+  },
+});
+
+function homeNote(text: string, failed = false): void {
+  $("home-note").textContent = text;
+  $("home-note").classList.toggle("failed", failed);
+}
+
+/** One that runs gets its bubble back. */
+function openPast(past: Past): void {
+  if (past.open) invoke("dock_open", { session: past.session }).catch((error) => { $("home-note").textContent = String(error); });
+  else pick(past.session);
+}
+
+/** Start an agent, or go on with an old chat. `run` starts it and gives its session. */
+async function start(folder: string, run: () => Promise<string>, saying = `Starting OMP in ${folderName(folder)}…`): Promise<void> {
+  if (isBusy) return;
+  isBusy = true;
+  const note = (text: string, failed = false) => view ? homeNote(text, failed) : tell(text, failed);
+  note(saying);
+  try {
+    const started = await run();
+    note("");
+    await refresh();
+    if (started === session) {
+      drafts.set(session, draft);
+      session = ""; // it has more to show now
+    }
+    await pick(started);
+    field.focus();
+  } catch (error) {
+    note(String(error), true);
+  } finally {
+    isBusy = false;
+  }
+}
+
+/** OMP in `folder`, going on with `before` if there is one. */
+const startOmp = (folder: string, before?: string) => start(folder, () => invoke<string>("omp_start", { folder, session: before ?? null }));
+
+search.addEventListener("input", drawHome);
+
+// ---- one that runs without a terminal ----
+
+let live: Live | undefined;
+let notesFrom = 0;
+const liveBlock = document.createElement("div");
+const notes = document.createElement("div");
+const MOST_SAID = 8;
+
+function takeLive(now: Live): void {
+  const isMore = !live || live.done !== now.done || live.working !== now.working;
+  live = now;
+  drawLive();
+  if (isMore) look();
+}
+
+function drawLive(): void {
+  const follow = isAtEnd();
+  const said = items.slice(-MOST_SAID).filter((i) => i.who === "agent").map((i) => i.text);
+  renderLive(liveBlock, live, said, inMessage);
+  notes.replaceChildren(...(live?.notes ?? []).filter((n) => n.id > notesFrom).map(({ text, failed }) =>
+    Object.assign(document.createElement("div"), { className: failed ? "notice failed" : "notice", textContent: text })));
+  $("controls").hidden = !live;
+  if (live) {
+    $("model").textContent = live.modelName || "Choose a model";
+    const level = $<HTMLSelectElement>("level");
+    level.hidden = !live.levels.length;
+    if (document.activeElement !== level) {
+      const all = [...new Set(["auto", ...live.levels, live.level])].filter(Boolean);
+      level.replaceChildren(...all.map((l) => new Option(l === "auto" ? "Thinks: automatic" : `Thinks: ${l}`, l, false, l === live!.level)));
+    }
+    $("context").textContent = live.context ? `${Math.round(live.context)}% full` : "";
+    $("stop").hidden = !live.working;
+  }
+  if (follow) talk.scrollTop = talk.scrollHeight;
+}
+
+/** Do something with the agent; what goes wrong is told. */
+async function ask<T>(what: string, args: Record<string, unknown> = {}): Promise<T | undefined> {
+  try {
+    return await invoke<T>("omp_do", { session, what, with: args });
+  } catch (error) {
+    tell(String(error), true);
+  }
+}
+
+listen<Live>("ma://live", ({ payload }) => { if (payload.session === session) takeLive(payload); });
+$("stop").addEventListener("click", async () => {
+  type Queued = { text: string }[];
+  const back = await ask<{ steering?: Queued; followUp?: Queued }>("abort_and_restore_queue");
+  // What it hadn't read yet comes back to change.
+  const texts = [...(back?.steering ?? []), ...(back?.followUp ?? [])].map((m) => m.text);
+  if (!texts.length) return;
+  sent = [];
+  field.value = draft.text = [...texts, field.value].filter(Boolean).join("\n");
+  showDraft();
+  draw();
+});
+$("level").addEventListener("change", (e) => {
+  ask("set_thinking_level", { level: (e.target as HTMLSelectElement).value });
+  field.focus();
+});
+$("model").addEventListener("click", async () => {
+  const query = Object.assign(document.createElement("input"), { type: "search", placeholder: "Search models…" });
+  const models = document.createElement("div");
+  openSheet("Model", query, models);
+  query.focus();
+  const all = (await ask<{ rows: Model[] }>("get_model_picker"))?.rows ?? [];
+  const drawModels = () => renderModels(models, all, query.value, (m) => {
+    closeSheet();
+    ask("set_model", { provider: m.provider, modelId: m.id });
+    field.focus();
+  });
+  query.addEventListener("input", drawModels);
+  drawModels();
+});
+
+// ---- what else can be done with a session ----
+
+const sheet = $("sheet");
+
+function openSheet(title: string, ...content: HTMLElement[]): void {
+  sheet.replaceChildren(Object.assign(document.createElement("h2"), { textContent: title }), ...content);
+  sheet.hidden = false;
+}
+function closeSheet(): void {
+  sheet.hidden = true;
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!sheet.contains(e.target as Node) && !$("more").contains(e.target as Node)) closeSheet();
+});
+
+function choice(label: string, about: string, act: () => void, sure = ""): HTMLElement {
+  const row = Object.assign(document.createElement("button"), { className: "past" });
+  const title = Object.assign(document.createElement("span"), { className: "past-title", textContent: label });
+  row.append(title, Object.assign(document.createElement("span"), { className: "past-about", textContent: about }));
+  row.addEventListener("click", () => {
+    if (sure && title.textContent !== sure) {
+      title.textContent = sure;
+      return;
+    }
+    closeSheet();
+    act();
+  });
+  return row;
+}
+
+$("more").addEventListener("click", () => {
+  const agent = agents.find((a) => a.session === session);
+  if (!sheet.hidden || !agent || !last) return closeSheet();
+  const busy = agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "";
+  const isClaude = last.agent === "claude";
+  const all = [
+    choice("Change icon…", "for all chats of this project", chooseIcon),
+    choice("Remove bubble", "it goes on; you find it under earlier chats", async () => {
+      await invoke("dock_hide", { session });
+      tuck(true);
+    }),
+  ];
+  if (!isClaude) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
+  if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
+  if (isClaude || agent.background) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
+  all.push(choice("End session", "you find it under earlier chats", end, busy || "Sure? End it"));
+  openSheet(name(agent), ...all);
+});
+
+async function end(): Promise<boolean> {
+  tell("Ending it…");
+  try {
+    await invoke("session_end", { session });
+    tell("");
+    live = undefined;
+    drawLive();
+    await refresh();
+    await look();
+    return true;
+  } catch (error) {
+    tell(String(error), true);
+    return false;
+  }
+}
+
+async function restart(inTerminal: boolean): Promise<void> {
+  const [which, folder] = [session, last?.folder];
+  if (!folder || !await end() || session !== which) return;
+  if (inTerminal) openInTerminal();
+  else await startOmp(folder, which);
+}
+
+function openInTerminal(): void {
+  invoke("open_in_terminal", { session, folder: last?.folder ?? "", agent: last?.agent ?? "omp" })
+    .catch((error) => tell(String(error), true));
+}
+
+function chooseIcon(): void {
+  const set = (icon: string) => invoke("set_agent_icon", { session, icon }).then(closeSheet, (error) => tell(String(error), true));
+  const grid = Object.assign(document.createElement("div"), { className: "emojis" });
+  grid.append(...EMOJIS.map((emoji) => {
+    const button = Object.assign(document.createElement("button"), { textContent: emoji });
+    button.addEventListener("click", () => { set(emoji); });
+    return button;
+  }));
+  const own = Object.assign(document.createElement("input"), { placeholder: "Another emoji, then Enter", maxLength: 12 });
+  own.addEventListener("keydown", (e) => { if (e.key === "Enter" && own.value.trim()) set(own.value.trim()); });
+  const file = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", hidden: true });
+  file.addEventListener("cancel", () => { isBusy = false; });
+  file.addEventListener("change", async () => {
+    isBusy = false;
+    try {
+      const { bytes } = await readPicture(file.files![0]);
+      await set(await invoke<string>("save_icon", bytes));
+    } catch {
+      tell("That isn't a picture this can use.", true);
+    }
+  });
+  openSheet("Icon", grid, own, file, choice("Choose a picture…", "", () => {
+    isBusy = true;
+    file.click();
+  }), choice("Automatic", "the project's own icon, or its initials", () => { set(""); }));
+}
+
+$("continue").addEventListener("click", () => { if (last?.folder) startOmp(last.folder, session); });
+$("in-terminal").addEventListener("click", openInTerminal);
+$("stale").querySelector("button")!.addEventListener("click", () => { if (last?.folder) startOmp(last.folder); });
 
 // ---- the conversation ----
 
@@ -99,6 +415,7 @@ function draw(): void {
     you.append(bubble, time);
     return you;
   }));
+  drawLive();
   if (follow) talk.scrollTop = talk.scrollHeight;
 }
 
@@ -191,7 +508,7 @@ async function look(): Promise<void> {
   const now = await invoke<News>("chat_read", { session, since: version }).catch(() => undefined);
   looking = false;
   if (from !== session) return look();
-  if (!talk.contains(list)) talk.replaceChildren(earlier, list, waiting);
+  if (!talk.contains(list)) talk.replaceChildren(earlier, list, liveBlock, waiting, notes);
   if (!now) return tell("This conversation can't be read any more.", true);
   const first = !version;
   const isChanged = now.version !== version;
@@ -212,28 +529,75 @@ async function look(): Promise<void> {
   if (start && start.getBoundingClientRect().top < talk.getBoundingClientRect().top) goTo(start);
 }
 
+let last: News | undefined;
+/** The alerts that are up to answer. */
+let asking = "";
+
 function about(news: News): void {
+  last = news;
   const agent = agents.find((a) => a.session === session);
-  $("name").textContent = agent ? name(agent) : "This session has ended";
-  $("doing").textContent = agent ? doingNow(agent, news.work, Date.now()) : "";
+  const past = pasts.find((p) => p.session === session);
+  if (!agent && !past && !pasts.length) loadPasts(); // for its title
+  $("name").textContent = agent ? name(agent) : past ? `${folderName(past.cwd)} · ${titleOf(past)}` : folderName(news.folder ?? "");
+  $("doing").textContent = agent ? doingNow(agent, news.work, Date.now()) : "Not running";
   $("doing").dataset.doing = agent?.doing ?? "";
-  $("terminal").hidden = !agent;
-  const parts = agent ? renderWork(news.work, Date.now(), Infinity) : [];
-  work.hidden = !parts.length;
-  work.querySelector("summary")!.textContent = parts.map((p) => p.querySelector("h3")!.textContent).join("   ");
-  const panel = work.querySelector(".work")!;
-  const at = panel.scrollTop;
-  panel.replaceChildren(...parts);
-  panel.scrollTop = at;
+  $("terminal").hidden = !agent || !!news.background;
+  $("more").hidden = !agent;
+  $("ended").hidden = !!agent;
+  $("continue").hidden = news.agent !== "omp";
+  $("write").hidden = !agent;
+  aboutCache(news, agent);
+  const questions = news.asks ?? [];
+  const now = questions.map((a) => a.alert).join();
+  if (now !== asking) {
+    asking = now;
+    $("asking").replaceChildren(...questions.map((a) => renderAsk(a, async (decision, answers) => {
+      await invoke("chat_answer", { alert: a.alert, decision, answers });
+      window.setTimeout(look, SEE_MS);
+    }, inMessage)));
+  }
+  $("asking").hidden = !questions.length;
+  drawWork();
   if (writable !== news.writable) {
     writable = news.writable;
     field.disabled = !writable;
     field.placeholder = writable ? "Write to this agent, or paste a picture…"
       : agent ? "To write to this agent from here, restart its session once" : "";
   }
-  $("asking").hidden = agent?.doing !== "asking";
-  if (agent?.doing === "asking") $("asking").querySelector("span")!.textContent = describe(agent, Date.now());
   offer(sent.length ? NOTHING : replies(agent, items, news));
+}
+
+let drawnWork = "";
+function drawWork(): void {
+  const g = agents.some((a) => a.session === session) ? last?.work : undefined;
+  const state = workStamp(session, g) + work.open;
+  if (state === drawnWork) return;
+  drawnWork = state;
+  const bar = g ? renderWorkBar(g) : [];
+  work.hidden = !bar.length;
+  work.querySelector("summary")!.replaceChildren(...bar);
+  const body = work.querySelector(".work")!;
+  const at = body.scrollTop;
+  body.replaceChildren(...(g && work.open ? renderWorkPanel(g, Date.now(), openedIn(session, drawWork)) : []));
+  body.scrollTop = at;
+}
+work.addEventListener("toggle", drawWork);
+
+/** How long the AI still remembers this chat, and a way out once it doesn't. */
+function aboutCache({ cache, agent: kind }: News, agent: Agent | undefined): void {
+  const left = cacheLeft(cache, Date.now());
+  const size = `${Math.round((cache?.tokens ?? 0) / 1000)}k tokens`;
+  const isGone = left?.level === "full" && agent?.doing !== "working";
+  $("cache").hidden = !left;
+  if (left) {
+    $("cache").textContent = `Cache ${left.text}`;
+    $("cache").dataset.level = left.level;
+    $("cache").title = isGone ? `Your next message has this whole chat read again: ${size}`
+      : `Until then the AI remembers this chat (${size}). After that, your next message has all of it read again, at full price.`;
+  }
+  $("stale").hidden = !isGone || (cache?.tokens ?? 0) < LARGE_TOKENS || !agent;
+  $("stale").querySelector("span")!.textContent = `The cache ran out: your next message has ${size} read again, at full price.`;
+  $("stale").querySelector("button")!.hidden = kind !== "omp";
 }
 
 const NOTHING: Replies = { answers: [], guess: "", question: "" };
@@ -247,14 +611,11 @@ function offer(now: Replies): void {
   $("still").textContent = now.question;
   const follow = isAtEnd();
   const all = [...now.answers, ...(guess ? [guess] : [])];
-  $("answers").replaceChildren(...all.map((text) => {
-    const button = Object.assign(document.createElement("button"), { type: "button", className: "ma-quick", textContent: text });
-    button.classList.toggle("ma-guess", text === guess);
-    button.addEventListener("click", () => send(text));
-    button.disabled = true;
-    window.setTimeout(() => { button.disabled = false; }, GUARD_MS);
-    return button;
-  }));
+  const buttons = quickAnswers(all, (text) => { send(text); });
+  if (guess) buttons[all.length - 1].classList.add("ma-guess");
+  $("answers").replaceChildren(...buttons);
+  $("answers").inert = true;
+  window.setTimeout(() => { $("answers").inert = false; }, GUARD_MS);
   if (follow) talk.scrollTop = talk.scrollHeight;
 }
 
@@ -309,12 +670,13 @@ async function send(quick?: string): Promise<void> {
       draft = { text: kept, pictures: [] };
       field.value = kept;
       offer(NOTHING);
-      if (text) sent.push({ text, after: items.length });
+      notesFrom = live?.notes.at(-1)?.id ?? 0;
+      if (text && !(live && text.startsWith("/"))) sent.push({ text, after: items.length });
       tell("");
       showDraft();
       draw();
       talk.scrollTop = talk.scrollHeight;
-      if (!isPinned) tuck(true);
+      leaveWithMouse();
     }
   } catch (error) {
     tell(`Not sent. ${error}`, true);
@@ -323,11 +685,21 @@ async function send(quick?: string): Promise<void> {
   }
 }
 
-field.addEventListener("input", () => {
+const commands = commandMenu($("commands"), field, () => live?.commands ?? [], () => {
   draft.text = field.value;
   showDraft();
 });
+field.addEventListener("input", () => {
+  isLeaving = false;
+  draft.text = field.value;
+  showDraft();
+  commands.update();
+});
 field.addEventListener("keydown", (e) => {
+  if (commands.key(e)) {
+    e.preventDefault();
+    return e.stopPropagation(); // Escape only closes the list
+  }
   if (e.key === "Tab" && !e.shiftKey && guess && !field.value) {
     e.preventDefault();
     field.value = draft.text = guess;
@@ -351,34 +723,57 @@ document.addEventListener("drop", (e) => {
 
 // ---- the rest ----
 
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") tuck(true); });
-// The box knows how to ask it: with its options, or what is dangerous about it.
-$("asking").querySelector("button")!.addEventListener("click", () => {
-  invoke("dock_open", { session }).then(() => tuck(false), (error) => tell(String(error), true));
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (sheet.hidden) tuck(true);
+  else closeSheet();
 });
 $("terminal").addEventListener("click", () => {
   invoke("dock_terminal", { session }).catch(() => tell("Its terminal tab is in the background. Open it there.", true));
 });
 document.addEventListener("contextmenu", (e) => {
-  if (!getSelection()?.toString() && e.target !== field) e.preventDefault();
+  if (!getSelection()?.toString() && !(e.target as Element).closest("textarea, input")) e.preventDefault();
 });
 
 // ---- out of the dock and back ----
 
 let isOut = false;
 let isPinned = false;
+/** A window to choose something in is open, or an agent is starting. */
+let isBusy = false;
 let tucking: number | undefined;
+
+// Something was sent: the chat goes away, but not from under the mouse.
+let isLeaving = false;
+let isMouseIn = false;
+let leaving: number | undefined;
+function leaveWithMouse(): void {
+  if (isPinned) return;
+  if (isMouseIn) isLeaving = true;
+  else tuck(true);
+}
+document.addEventListener("mousemove", () => {
+  isMouseIn = true;
+  window.clearTimeout(leaving);
+});
+document.documentElement.addEventListener("mouseleave", () => {
+  isMouseIn = false;
+  if (isLeaving) leaving = window.setTimeout(() => { if (isLeaving && !isPinned && !isBusy) tuck(true); }, LEAVE_MS);
+});
 
 /** The bubbles stay where the dock had them; the chat slides out from behind them. */
 async function pop(): Promise<void> {
   window.clearTimeout(tucking);
   isOut = true;
+  isLeaving = false;
   arrive();
   showMedia();
+  showUsage();
   document.body.classList.add("out", "instant");
-  await Promise.race([pick(await invoke<string>("chat_session")), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
+  const { session: which, view: home } = await invoke<Place>("chat_session");
+  await Promise.race([home ? goHome(home) : pick(which), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
   level(await invoke<number>("chat_pop"));
-  field.focus();
+  (view === "past" ? search : field).focus();
   // A hidden window has drawn nothing yet: start from a frame that is on the screen.
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.toggle("popped", isOut)));
 }
@@ -396,10 +791,10 @@ for (const edge of document.querySelectorAll<HTMLElement>(".edge")) {
     if (e.button !== 0) return;
     edge.setPointerCapture(e.pointerId); // now: the first move can already be off this narrow strip
     isHeld = true;
-    held = {
-      x: document.body.classList.contains("right") ? e.clientX : innerWidth - e.clientX,
-      y: end < 0 ? e.clientY : innerHeight - e.clientY,
-    };
+    const [flat, low, right] = ["flat", "bottom", "right"].map((c) => document.body.classList.contains(c));
+    const [fromLeft, fromTop] = [end < 0 ? e.clientX : innerWidth - e.clientX, end < 0 ? e.clientY : innerHeight - e.clientY];
+    held = flat ? { x: low ? e.clientY : innerHeight - e.clientY, y: fromLeft }
+      : { x: right ? e.clientX : innerWidth - e.clientX, y: fromTop };
   });
   edge.addEventListener("mousedown", (e) => e.preventDefault()); // or it selects text, and then drags that
   edge.addEventListener("pointermove", () => {
@@ -414,7 +809,8 @@ for (const edge of document.querySelectorAll<HTMLElement>(".edge")) {
 /** Back into the edge. What was being written stays. */
 function tuck(refocus: boolean): void {
   if (!isOut) return;
-  isOut = false;
+  isOut = isLeaving = false;
+  closeSheet();
   document.body.classList.remove("popped", "out", "instant");
   tucking = window.setTimeout(() => { invoke("chat_tuck", { refocus }); }, SLIDE_MS);
 }
@@ -424,11 +820,20 @@ $("pin").addEventListener("click", () => {
   isPinned = !isPinned;
   $("pin").setAttribute("aria-pressed", String(isPinned));
 });
-listen("ma://chat-away", () => { if (!isPinned) tuck(false); });
+type Place = { session: string; view: View | "" };
+listen("ma://chat-away", () => { if (!isPinned && !isBusy) tuck(false); });
+listen("ma://chat-tuck", () => tuck(true));
 listen("ma://chat", pop);
+onIconChange(refresh);
 listen("ma://dock", refresh).then(refresh).then(async () => {
-  if (await invoke<string>("chat_session")) pop(); // clicked before this page was there
+  const place = await invoke<Place>("chat_session");
+  if (place.session || place.view) pop(); // clicked before this page was there
 });
 window.setInterval(look, LOOK_MS);
 const showMedia = mediaButton($<HTMLButtonElement>("media"));
-window.setInterval(() => { if (isOut) showMedia(); }, LOOK_MS);
+const showUsage = usageMeter($<HTMLButtonElement>("usage"), $("limits"));
+window.setInterval(() => {
+  if (!isOut) return;
+  showMedia();
+  showUsage();
+}, LOOK_MS);

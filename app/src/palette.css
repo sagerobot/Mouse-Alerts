@@ -3,24 +3,20 @@ html, body { margin: 0; background: transparent; overflow: hidden; }
 body { padding: 10px; box-sizing: border-box; }
 .qr-palette {
   display: inline-flex; flex-direction: column; gap: 6px; padding: 8px;
-  font-family: system-ui, sans-serif;
+  font-family: var(--ma-font);
 }
 .qr-item {
-  appearance: none; border: 1px solid rgba(255,255,255,0.18);
-  background: #23262e; color: #f0f0f2; border-radius: 8px;
+  appearance: none; border: 1px solid var(--line);
+  background: var(--ma-bg-solid); color: var(--ma-fg); border-radius: var(--r-s);
   padding: 8px 14px; font-size: 14px; text-align: left; white-space: nowrap;
   cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.35);
 }
-.qr-item:hover { background: #2f333d; border-color: rgba(255,255,255,0.32); }
+.qr-item:hover { background: color-mix(in srgb, var(--ma-fg) 10%, var(--ma-bg-solid)); border-color: var(--accent); }
 .qr-ai-head {
-  font-size: 0.72rem;
-  opacity: 0.65;
-  margin: 6px 2px 2px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  align-self: flex-start; margin: 4px 0 0; padding: 2px 9px; border-radius: 99px;
+  background: var(--ma-bg-solid); color: var(--accent); font-size: 0.75rem; font-weight: 600;
 }
 .qr-item.qr-ai {
-  border-left: 2px solid var(--accent, #d97757);
+  border-left: 3px solid var(--accent);
 }
-.qr-enhance, .qr-undo { border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 4px;
-  color: var(--accent, #7adce8); }
+.qr-enhance, .qr-undo { margin-top: 4px; color: var(--accent); }

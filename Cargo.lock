@@ -51,11 +51,13 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 name = "app"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "classify",
  "dirs 5.0.1",
  "foreground",
  "open",
  "protocol",
+ "rfd",
  "serde",
  "serde_json",
  "server",
@@ -65,6 +67,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-updater",
  "tokio",
+ "uuid",
  "windows 0.58.0",
 ]
 
@@ -2922,6 +2925,27 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
+]
+
+[[package]]
+name = "rfd"
+version = "0.15.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef2bee61e6cffa4635c72d7d81a84294e28f0930db0ddcb0f66d10244674ebed"
+dependencies = [
+ "block2",
+ "dispatch2",
+ "js-sys",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

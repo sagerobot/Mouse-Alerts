@@ -3,14 +3,25 @@ import "./dock.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showMarkdown } from "./markdown";
-import { dragOrClick, name, news, type Message, renderAgents, renderCard, type Agent, type Glimpse } from "./dock-ui";
+import { fan } from "./fan";
+import { applyPlace, dragOrClick, name, news, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse } from "./dock-ui";
+import { icons, loadIcons, onIconChange } from "./icons";
+import { halfAt, inOrder, type Half, type Halves } from "./halves";
+import { openedIn, renderWorkPanel, workStamp } from "./work";
 
-type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
+type State = { agents: Agent[]; place: Place | null; theme: string; textScale: number; reduceMotion: boolean; halves: Halves };
 
 /** How wide the window is when tucked away: enough to feel the mouse at the edge. */
 const EDGE_PX = 4;
 /** And with the curve that says someone waits for the user. */
 const CURVE_PX = 12;
+/** The same in a corner, where only part of the window counts. */
+const EDGE_CORNER_PX = 7;
+const CURVE_CORNER_PX = 24;
+/** From the middle of a bubble to its far side, and a bit. */
+const HALF_PX = 30;
+/** From the end of the card to its tail, in a corner: it stays clear of the bubbles next to its own. */
+const TAIL_PX = 17;
 /** Room for the card next to the bubbles. */
 const CARD_PX = 340;
 const CARD_MAX_PX = 560;
@@ -31,6 +42,9 @@ const STALE_MS = 45_000;
 const DWELL_MS = 200;
 /** A click on its way to what was there before the answer came still gets there. */
 const GUARD_MS = 500;
+/** The mouse rests on the other half of a bubble this long to switch: on its way to the card it only passes. */
+const HALF_MS = 140;
+const SHIFT_MS = 120;
 
 const dock = document.createElement("div");
 dock.className = "dock";
@@ -49,13 +63,21 @@ field.rows = 1;
 field.setAttribute("aria-label", "Quick message");
 const status = document.createElement("div");
 status.setAttribute("role", "status");
-jot.append(field, status);
+const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "Remove bubble", title: "It goes on working. You find it again under earlier chats." });
+const end = Object.assign(document.createElement("button"), { type: "button" });
+const jotTools = Object.assign(document.createElement("div"), { className: "jot-tools" });
+jotTools.append(remove, end);
+jot.append(field, status, jotTools);
 /** The messages the user hasn't seen, and under them the to-do list and helpers. */
 const list = Object.assign(document.createElement("div"), { className: "notes" });
 const allRead = Object.assign(document.createElement("button"), { className: "all-read", type: "button", textContent: "Mark all read", hidden: true });
-const working = document.createElement("div");
-card.append(about, allRead, list, working, jot);
-dock.append(card);
+const working = Object.assign(document.createElement("div"), { className: "card-work" });
+/** Which of the two the card shows. */
+const tabs = Object.assign(document.createElement("div"), { className: "halves", title: "Hold Shift to see both" });
+card.append(about, tabs, allRead, list, working, jot);
+/** What to drag the dock by. */
+const handle = Object.assign(document.createElement("div"), { className: "handle", title: "Drag it along the edge, to another edge, or into a corner" });
+dock.append(card, handle);
 document.body.append(curve, dock);
 
 let agents: Agent[] = [];
@@ -64,13 +86,36 @@ let leaving: number | undefined;
 /** The window has room for the bubbles. */
 let roomy = false;
 
+const isIn = (name: string) => document.body.classList.contains(name);
+
 /** Make the window fit what the page shows, or is about to show. */
 function fit(): Promise<unknown> {
-  const tucked = news(agents) ? CURVE_PX : EDGE_PX;
-  const room = Math.max(dock.offsetHeight, CARD_MAX_PX * scale);
-  return invoke("dock_fit", {
-    width: roomy ? dock.offsetWidth + CARD_PX * scale : tucked, height: roomy ? room : dock.offsetHeight, room,
+  const hasNews = !!news(agents);
+  const [width, height] = [dock.offsetWidth, dock.offsetHeight];
+  const [beside, tall] = [CARD_PX * scale, CARD_MAX_PX * scale];
+  const tucked = hasNews ? CURVE_PX : EDGE_PX;
+  if (isIn("corner")) {
+    const small = hasNews ? CURVE_CORNER_PX : EDGE_CORNER_PX;
+    return invoke("dock_fit", roomy ? { width: width + beside, height: Math.max(height, tall), room: 0 } : { width: small, height: small, room: 0 });
+  }
+  if (isIn("flat")) {
+    const room = Math.max(width, beside);
+    return invoke("dock_fit", { width: roomy ? room : width, height: roomy ? height + tall : tucked, room });
+  }
+  const room = Math.max(height, tall);
+  return invoke("dock_fit", { width: roomy ? width + beside : tucked, height: roomy ? room : height, room });
+}
+
+/** In a corner the bubbles fan out around it. */
+function arrange(): void {
+  const bubbles = [...dock.querySelectorAll<HTMLElement>(".agent")];
+  const spots = isIn("corner") ? fan(bubbles.length) : [];
+  bubbles.forEach((b, i) => {
+    b.style.setProperty("--x", `${spots[i]?.x ?? 0}px`);
+    b.style.setProperty("--y", `${spots[i]?.y ?? 0}px`);
   });
+  const reach = Math.max(100, ...spots.map((s) => Math.max(s.x, s.y))) + HALF_PX;
+  dock.style.setProperty("--reach", `${reach}px`);
 }
 
 async function refresh(): Promise<void> {
@@ -79,13 +124,17 @@ async function refresh(): Promise<void> {
   const done = isPeeking() && agents.find((a) => a.session === peek!.session && a.doing === "done");
   if (done && peek!.messages.at(-1)!.text.slice(0, done.message?.length) === done.message) endPeekIn(0); // the box has it now
   scale = state.textScale;
+  halves = state.halves ?? "edge";
   const root = document.documentElement;
   root.dataset.theme = state.theme || "default";
   root.style.setProperty("--ma-text-scale", String(scale));
   root.toggleAttribute("data-still", state.reduceMotion);
-  document.body.classList.toggle("right", state.right);
-  for (const old of dock.querySelectorAll(".agent")) old.remove();
-  card.before(...renderAgents(agents, Date.now(), open)); // the card stays put, or its field would lose the keyboard
+  applyPlace(state.place);
+  for (const old of dock.querySelectorAll(".agent, .tools")) old.remove();
+  // The card stays put, or its field would lose the keyboard.
+  card.before(...renderAgents(agents, Date.now(), open, icons), renderTools((view) => { invoke("chat_home", { view }); }));
+  loadIcons(agents.map((a) => a.session), refresh);
+  arrange();
   showCard();
   await fit();
   const what = news(agents);
@@ -113,6 +162,51 @@ let glimpse: Glimpse | undefined;
 /** Why clicking did nothing. */
 let note: string | undefined;
 
+let halves: Halves = "edge";
+let half: Half = "work";
+let shift = false;
+let switching: number | undefined;
+let drawnWork = "";
+
+const edges = () => ({ flat: isIn("flat"), corner: isIn("corner"), right: isIn("right"), bottom: isIn("bottom") });
+
+/** What is on the card besides who it is. */
+function showHalves(agent: Agent): void {
+  const isBoth = halves === "both" || shift;
+  const unread = glimpse?.unread ?? [];
+  tabs.hidden = halves === "both" || isPeeking() || jotting;
+  tabs.replaceChildren(...inOrder(halves, edges()).map((which) => {
+    const count = which === "words" && unread.length ? ` ${unread.length}` : "";
+    const tab = Object.assign(document.createElement("span"), { textContent: (which === "work" ? "To-do" : "Messages") + count });
+    tab.classList.toggle("on", isBoth || which === half);
+    return tab;
+  }));
+  const hasWork = !isPeeking() && (isBoth || half === "work");
+  const stamp = hasWork ? workStamp(agent.session, glimpse) : "";
+  if (stamp !== drawnWork) {
+    drawnWork = stamp;
+    const at = working.scrollTop;
+    const parts = hasWork && glimpse ? renderWorkPanel(glimpse, Date.now(), openedIn(agent.session, showCard)) : [];
+    if (hasWork && glimpse && !parts.length && !isBoth) parts.push(Object.assign(document.createElement("div"), { className: "none", textContent: "No to-do list or helpers" }));
+    working.replaceChildren(...parts);
+    working.scrollTop = at;
+  }
+  if (isPeeking()) return showNotes(peek?.messages ?? []);
+  if (!isBoth && half === "work") return showNotes([]);
+  // With nothing new, the last thing it said. Not while one that was just read is still there: it is often the same.
+  const said = glimpse?.said ?? agent.message;
+  const isReading = isOver && [...notes.keys()].some((id) => read.has(id));
+  showNotes(unread.length || !said || isReading ? unread : [{ id: `said ${said}`, text: said, seen: true }]);
+}
+
+function turnTo(to: Half): void {
+  window.clearTimeout(switching);
+  switching = undefined;
+  if (to === half) return;
+  half = to;
+  showCard();
+}
+
 function showCard(): void {
   const agent = agents.find((a) => a.session === looking);
   const bubble = [...dock.querySelectorAll<HTMLElement>(".agent")].find((b) => b.dataset.session === looking);
@@ -120,11 +214,9 @@ function showCard(): void {
   card.classList.toggle("shown", !!agent);
   if (!agent || !bubble) return stopJotting(true);
   const parts = isPeeking() ? [] : renderCard(agent, glimpse, Date.now());
-  const isWork = (e: HTMLElement) => e.tagName === "SECTION";
   if (isPeeking()) about.replaceChildren(Object.assign(document.createElement("div"), { className: "who", textContent: name(agent) }));
-  else about.replaceChildren(...parts.filter((e) => !isWork(e)));
-  working.replaceChildren(...parts.filter(isWork));
-  showNotes((isPeeking() ? peek?.messages : glimpse?.unread) ?? []);
+  else about.replaceChildren(...parts.filter((e) => e.tagName !== "SECTION" && e.className !== "said")); // both are under it
+  showHalves(agent);
   if (jotting) {
     // It stays on: right after a message, the line to the agent is gone for a moment.
     field.placeholder = glimpse?.writable === false ? "To write to this agent from here, restart its session once" : "Quick message, Enter to send";
@@ -132,13 +224,22 @@ function showCard(): void {
     field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
   }
   if (note) card.querySelector(".what")!.textContent = note;
-  // Beside its bubble, as far as the window reaches.
-  const above = dock.getBoundingClientRect().top;
-  const middle = above + bubble.offsetTop + bubble.offsetHeight / 2;
-  const top = Math.max(0, Math.min(middle - card.offsetHeight / 2, window.innerHeight - card.offsetHeight));
-  // Not from under the mouse, unless it no longer fits.
-  const at = isOver ? Math.min(parseFloat(card.style.top) + above, window.innerHeight - card.offsetHeight) : top;
-  card.style.top = `${at - above}px`;
+  // Beside its bubble, as far as the window reaches. In a row "beside" is under or over it.
+  const home = dock.getBoundingClientRect();
+  const flat = isIn("flat");
+  const start = flat ? home.left : home.top;
+  const middle = start + (flat ? bubble.offsetLeft + bubble.offsetWidth / 2 : bubble.offsetTop + bubble.offsetHeight / 2);
+  const long = flat ? card.offsetWidth : card.offsetHeight;
+  const most = (flat ? window.innerWidth : window.innerHeight) - long;
+  // In a corner, on the side of its bubble where the arc has no others.
+  const before = isIn("corner") ? (isIn("bottom") ? long - TAIL_PX : TAIL_PX) : long / 2;
+  const edge = flat ? "left" : "top";
+  const at = Math.max(0, Math.min(isOver ? parseFloat(card.style[edge]) + start : middle - before, most)); // not from under the mouse, unless it no longer fits
+  Object.assign(card.style, { left: "", right: "", top: "", [edge]: `${at - start}px` });
+  if (isIn("corner")) {
+    const far = isIn("right") ? dock.offsetWidth - bubble.offsetLeft : bubble.offsetLeft + bubble.offsetWidth;
+    Object.assign(card.style, isIn("right") ? { right: `${far}px` } : { left: `${far}px` });
+  }
   card.style.setProperty("--tail", `${middle - at}px`);
   if (isPeeking() && aimed) aim();
 }
@@ -167,11 +268,29 @@ function lookAt(session: string | undefined): void {
 window.setInterval(look, LOOK_MS);
 window.addEventListener("resize", showCard);
 dock.addEventListener("mouseover", (e) => {
+  if ((e.target as Element).closest(".tools") && !jotting && !isPeeking()) return lookAt(undefined);
   const bubble = (e.target as Element).closest<HTMLElement>(".agent");
   if (!bubble || jotting) return;
   if (isPeeking()) comeOut();
+  if (bubble.dataset.session !== looking) turnTo(halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY) ?? half);
   lookAt(bubble.dataset.session);
 });
+dock.addEventListener("mousemove", (e) => {
+  const bubble = (e.target as Element).closest<HTMLElement>(".agent");
+  const to = bubble && !jotting && !isPeeking() ? halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY) : half;
+  if (!to) return;
+  if (to === half) {
+    window.clearTimeout(switching);
+    switching = undefined;
+  } else switching ??= window.setTimeout(turnTo, HALF_MS, to);
+});
+// The dock never has the keyboard, so it has to ask.
+window.setInterval(async () => {
+  const held = !!looking && halves !== "both" && !jotting && !isPeeking() && await invoke<boolean>("shift_held").catch(() => false);
+  if (held === shift) return;
+  shift = held;
+  showCard();
+}, SHIFT_MS);
 
 // ---- what agents say as they work ----
 
@@ -189,10 +308,11 @@ let isOver = false;
 
 const isPeeking = () => document.body.classList.contains("peeking");
 
-function makeNote({ id, text }: Message): HTMLElement {
+function makeNote({ id, text, seen }: Message): HTMLElement {
   const note = document.createElement("div");
   note.className = "note ma-md";
   showMarkdown(note, text, { openLink: (url) => { invoke("open_link", { url }); } });
+  if (seen) return note;
   let dwelling: number | undefined;
   note.addEventListener("mouseenter", () => { dwelling = window.setTimeout(() => markRead([id]), DWELL_MS); });
   note.addEventListener("mouseleave", () => {
@@ -237,7 +357,10 @@ function markRead(ids: string[]): void {
 let aimed = "";
 function aim(): void {
   const all = dock.getBoundingClientRect();
-  const edge = new DOMRect(document.body.classList.contains("right") ? innerWidth - EDGE_PX : 0, all.y, EDGE_PX, all.height);
+  const [low, right, thin] = [isIn("bottom"), isIn("right"), isIn("corner") ? EDGE_CORNER_PX : EDGE_PX];
+  const edge = isIn("corner") ? new DOMRect(right ? innerWidth - thin : 0, low ? innerHeight - thin : 0, thin, thin)
+    : isIn("flat") ? new DOMRect(all.x, low ? innerHeight - thin : 0, all.width, thin)
+    : new DOMRect(right ? innerWidth - thin : 0, all.y, thin, all.height);
   const only = [card, dock.querySelector(".looking")!].map((e) => e.getBoundingClientRect()).concat(edge)
     .map(({ x, y, width, height }) => ({ x, y, width, height }));
   if (aimed === (aimed = JSON.stringify(only))) return;
@@ -342,6 +465,7 @@ async function startJotting(session: string): Promise<void> {
   jotting = true;
   document.body.classList.add("jotting");
   field.value = drafts.get(session) ?? "";
+  end.textContent = "End session";
   say("");
   await invoke("dock_type", { on: true, refocus: false });
   field.focus();
@@ -377,6 +501,18 @@ async function send(): Promise<void> {
   }
 }
 
+remove.addEventListener("click", () => {
+  invoke("dock_hide", { session: looking });
+  stopJotting(true);
+});
+end.addEventListener("click", async () => {
+  if (end.textContent !== "Sure? End it") {
+    end.textContent = "Sure? End it";
+    return;
+  }
+  say("Ending it…");
+  await invoke("session_end", { session: looking }).then(() => stopJotting(true), (error) => say(String(error), true));
+});
 dock.addEventListener("contextmenu", (e) => {
   const session = (e.target as Element).closest<HTMLElement>(".agent")?.dataset.session;
   if (!session) return;
@@ -398,6 +534,7 @@ listen("ma://dock-away", () => stopJotting(false));
 
 function away(): void {
   stopJotting(false);
+  invoke("dock_out", { out: false });
   document.body.classList.remove("out");
   lookAt(undefined);
 }
@@ -414,6 +551,7 @@ async function comeOut(): Promise<void> {
     showCard();
     look();
   }
+  invoke("dock_out", { out: true });
   if (!roomy) {
     roomy = true;
     await fit(); // or they would slide out of a window that can't show them yet
@@ -422,7 +560,7 @@ async function comeOut(): Promise<void> {
 }
 dock.addEventListener("mouseleave", leave);
 function leave(): void {
-  if (jotting || isPeeking()) return;
+  if (jotting || isPeeking() || off !== undefined) return;
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
     const fresh = peek?.messages.filter((m) => !read.has(m.id));
@@ -439,7 +577,40 @@ function tuckIn(): void {
     fit();
   }, SLIDE_MS);
 }
-dragOrClick(dock, (x, y) => { invoke("dock_drag", { x, y }); }, () => { invoke("dock_drop"); });
+
+// ---- dragging it to another edge or a corner ----
+
+/** How far from its middle it is held; undefined between drags. */
+let off: number | undefined;
+let isMoving = false;
+/** It is already where it would go when let go, so that shows. */
+async function drag(x: number, y: number): Promise<void> {
+  if (isMoving) return;
+  isMoving = true;
+  if (off === undefined) {
+    const all = dock.getBoundingClientRect();
+    off = isIn("corner") ? 0 : isIn("flat") ? x - all.x - all.width / 2 : y - all.y - all.height / 2;
+    document.body.classList.add("dragging");
+    lookAt(undefined);
+  }
+  const place = await invoke<Place | null>("dock_drag", { off });
+  if (place) {
+    const was = [isIn("flat"), isIn("corner"), isIn("right"), isIn("bottom")].join();
+    applyPlace(place);
+    if (was !== [isIn("flat"), isIn("corner"), isIn("right"), isIn("bottom")].join()) {
+      off = 0; // the spot they hold is somewhere else now
+      arrange();
+      await fit();
+    }
+  }
+  isMoving = false;
+}
+dragOrClick(dock, drag, () => {
+  off = undefined;
+  document.body.classList.remove("dragging");
+  invoke("dock_drop");
+  if (!dock.matches(":hover")) leave();
+});
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // The chat took its place.
@@ -449,4 +620,5 @@ listen("ma://tuck", () => {
   roomy = false;
   fit();
 });
+onIconChange(refresh);
 listen("ma://dock", refresh).then(refresh);

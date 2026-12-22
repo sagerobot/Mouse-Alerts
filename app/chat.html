@@ -9,20 +9,31 @@
     <main>
       <header>
         <div><h1 id="name"></h1><div id="doing"></div></div>
+        <span id="cache" hidden></span>
         <button id="terminal" title="Bring its terminal window to the front">Terminal</button>
+        <button id="more" aria-label="More" title="End, restart, remove its bubble…" hidden><svg viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/></svg></button>
         <button id="pin" aria-pressed="false" title="Keep it open when you click somewhere else"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M7.5 3h5l-.7 5 2.7 3h-9l2.7-3zM10 11v6"/></svg></button>
         <button id="tuck" title="Tuck away (Esc, or click somewhere else)"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 5l-5 5 5 5"/></svg></button>
       </header>
-      <details id="work" hidden><summary></summary><div class="work"></div></details>
+      <div id="sheet" hidden></div>
+      <div id="home" hidden><input id="search" type="search" placeholder="Search your chats…" aria-label="Search your chats" hidden /><div id="home-note" role="status"></div><div id="home-list"></div></div>
+      <div id="settings" hidden></div>
       <div id="talk" tabindex="-1"></div>
       <div id="guide"><button id="up" type="button" hidden></button><button id="seen" type="button" hidden>Mark all read</button><button id="down" type="button" hidden></button></div>
+      <details id="work" hidden><summary></summary><div class="work"></div></details>
+      <button id="usage" type="button" hidden></button>
+      <div id="limits" hidden></div>
       <button id="media" type="button" hidden></button>
+      <div id="asking" hidden></div>
+      <div id="ended" hidden><span>This chat isn't running.</span><button id="continue" type="button">Continue here</button><button id="in-terminal" type="button">Open in terminal</button></div>
       <form id="write">
-        <div id="asking" hidden><span></span><button type="button">Answer it</button></div>
+        <div id="stale" hidden><span></span><button type="button">Start fresh</button></div>
         <div id="still"></div>
         <div id="answers"></div>
         <div id="thumbs" hidden></div>
+        <div id="commands" hidden></div>
         <textarea rows="1" aria-label="Message"></textarea>
+        <div id="controls" hidden><button id="model" type="button" title="Choose another model"></button><select id="level" title="How hard it thinks" aria-label="How hard it thinks"></select><span id="context" title="How full its memory of this chat is"></span><button id="stop" type="button" hidden>Stop</button></div>
         <div id="note" role="status"></div>
       </form>
     </main>

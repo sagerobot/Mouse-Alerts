@@ -80,3 +80,10 @@ test("the rule is sent once, and again after a compaction", () => {
   expect(knowsRule([rule, said, { type: "compaction" }, said])).toBe(false);
   expect(knowsRule([rule, { type: "compaction" }, rule, said])).toBe(true);
 });
+
+test("reads the pictures of a question", () => {
+  const form = readForm(`<form><fieldset><legend>Pick</legend><img src="a.png"><svg viewBox="0 0 1 1"></svg>
+    <label><input type="radio" name="x" value="1"> One</label><label><input type="radio" name="x" value="2"> Two</label></fieldset></form>`);
+  expect(form.questions[0].pictures[0]).toBe("a.png");
+  expect(atob(form.questions[0].pictures[1].split(",")[1])).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>`);
+});

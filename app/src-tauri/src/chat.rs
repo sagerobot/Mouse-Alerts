@@ -4,8 +4,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use classify::ChatSize;
+use classify::{ChatSize, DockShape};
 use serde_json::{json, Value};
 use server::reply::Reply;
 use server::transcript::{Homes, Transcript};
@@ -20,14 +21,18 @@ const LABEL: &str = "chat";
 /// The dock only needs the gist of what an agent said.
 const SAID_CHARS: usize = 600;
 /// Without touching the mouse or keyboard for this long, the user may not be there to read.
-const AWAY: std::time::Duration = std::time::Duration::from_secs(120);
+const AWAY: Duration = Duration::from_secs(120);
 
 #[derive(Default)]
 pub struct Chats {
     /// The sessions that were looked at.
     known: Mutex<HashMap<String, Arc<Mutex<Transcript>>>>,
-    /// The one in the window.
+    /// The one in the window; empty while that shows something else.
     shown: Mutex<String>,
+    /// When it last went back into the edge.
+    tucked: Mutex<Option<Instant>>,
+    /// What else the user wants to see when it comes out: `new` or `past`.
+    view: Mutex<String>,
     making: tokio::sync::Mutex<()>,
     /// The window the user was in when it popped out.
     before: Mutex<Option<isize>>,
@@ -35,7 +40,7 @@ pub struct Chats {
     level: Mutex<f64>,
 }
 
-fn homes() -> Option<Homes> {
+pub fn homes() -> Option<Homes> {
     let home = dirs::home_dir()?;
     let at = |variable: &str, usual: &str| std::env::var_os(variable).map_or_else(|| home.join(usual), PathBuf::from);
     Some(Homes { omp: at("PI_CODING_AGENT_DIR", ".omp/agent"), claude: at("CLAUDE_CONFIG_DIR", ".claude") })
@@ -71,14 +76,17 @@ pub async fn read<T: Send + 'static>(
 #[tauri::command]
 pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
     let started = crate::dock::started(&app, &session);
-    let writable = app.state::<Pending>().replies.can_reach(&session);
+    let writable = app.state::<Pending>().replies.can_reach(&session) || crate::omp::has(&app, &session);
     let (this, more) = (session.clone(), app.clone());
-    let (mut glimpse, unread) = read(&app, session, move |t, _| (t.glimpse(started), more.state::<News>().messages(&this, t))).await?;
+    let (mut glimpse, unread, cache) = read(&app, session, move |t, _| {
+        (t.glimpse(started), more.state::<News>().messages(&this, t), t.cache().cloned())
+    }).await?;
     if let Some(said) = &mut glimpse.said {
         *said = said.chars().take(SAID_CHARS).collect();
     }
     let mut glimpse = json!(glimpse);
     glimpse["writable"] = json!(writable);
+    glimpse["cache"] = json!(cache);
     glimpse["unread"] = json!(unread);
     Ok(glimpse)
 }
@@ -87,14 +95,57 @@ pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
 
 /// Show the conversation of `session`. False if there is none on this PC.
 pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
-    if read(app, session.to_string(), |_, _| ()).await.is_err() {
+    if !crate::omp::has(app, session) && read(app, session.to_string(), |_, _| ()).await.is_err() {
         return Ok(false);
     }
-    *app.state::<Chats>().shown.lock().unwrap() = session.to_string();
+    crate::dock::hide(app, session, false);
+    come_out(app, session, "").await?;
+    Ok(true)
+}
+
+async fn come_out(app: &AppHandle, session: &str, view: &str) -> Result<(), String> {
+    {
+        let chats = app.state::<Chats>();
+        *chats.shown.lock().unwrap() = session.to_string();
+        *chats.view.lock().unwrap() = view.to_string();
+    }
     if !make(app).await? {
         let _ = app.emit_to(LABEL, "ma://chat", ());
     } // a new page looks for itself
-    Ok(true)
+    Ok(())
+}
+
+/// Show where to start an agent (`new`), or the chats of before (`past`).
+#[tauri::command]
+pub async fn chat_home(app: AppHandle, view: String) -> Result<(), String> {
+    come_out(&app, "", &view).await
+}
+
+pub fn show_settings(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = come_out(&app, "", "settings").await {
+            crate::boxlog::log(&format!("settings: no window: {e}"));
+        }
+    });
+}
+
+/// The user clicked the tray icon.
+pub fn toggle_settings(app: &AppHandle) {
+    /// That click took the focus from the window already, which closed it.
+    const JUST_NOW: Duration = Duration::from_millis(400);
+    let chats = app.state::<Chats>();
+    let is_it = *chats.view.lock().unwrap() == "settings";
+    if is_it && crate::dock::is_popped(app) {
+        let _ = app.emit_to(LABEL, "ma://chat-tuck", ());
+    } else if !(is_it && chats.tucked.lock().unwrap().is_some_and(|at| at.elapsed() < JUST_NOW)) {
+        show_settings(app);
+    }
+}
+
+/// Whether the user has the conversation of `session` in front of them.
+pub fn is_showing(app: &AppHandle, session: &str) -> bool {
+    crate::dock::is_popped(app) && *app.state::<Chats>().shown.lock().unwrap() == session
 }
 
 /// Make the window, hidden: that can take seconds, so it's done before the user wants it. False if there
@@ -153,52 +204,71 @@ fn place(app: &AppHandle) {
     }
 }
 
-/// How far below the middle of the window the dock is, in CSS px: near the end of the screen it can't
-/// sit level with it.
+/// Whether the dock is a row along the top or bottom.
+fn is_flat(app: &AppHandle) -> bool {
+    crate::dock::home(app).is_some_and(|(_, p)| matches!(p.shape, DockShape::Top | DockShape::Bottom))
+}
+
+/// How far below the middle of the window the dock is (or right of it, for a row), in CSS px: near the end
+/// of the screen it can't sit level with it. From a corner the bubbles come to the middle.
 fn below(app: &AppHandle, win: &WebviewWindow) -> f64 {
+    if crate::dock::home(app).is_some_and(|(_, p)| p.shape == DockShape::Corner) {
+        return 0.0;
+    }
     let level = *app.state::<Chats>().level.lock().unwrap();
-    match (middle(win), win.scale_factor()) {
+    match (middle(win, is_flat(app)), win.scale_factor()) {
         (Some(middle), Ok(scale)) => (level - middle) / scale,
         _ => 0.0,
     }
 }
 
-fn middle(win: &WebviewWindow) -> Option<f64> {
-    Some(win.outer_position().ok()?.y as f64 + win.outer_size().ok()?.height as f64 / 2.0)
+fn middle(win: &WebviewWindow, flat: bool) -> Option<f64> {
+    let (at, size) = (win.outer_position().ok()?, win.outer_size().ok()?);
+    Some(if flat { at.x as f64 + size.width as f64 / 2.0 } else { at.y as f64 + size.height as f64 / 2.0 })
 }
 
-/// How tall a window around `middle` is when its lower end is at `end`: as [`crate::dock::beside`] places
+/// How long a window around `middle` is when its far end is at `end`: as [`crate::dock::beside`] places
 /// it, it grows both ways until the other end is at the end of the screen.
 fn reaching(end: f64, middle: f64) -> f64 {
     if end < 2.0 * middle { 2.0 * (end - middle) } else { end }
 }
 
-/// The user drags an edge of the window: the `side` away from the dock, and/or the upper (-1) or lower (1)
-/// `end`. They hold it (`x`, `y`) CSS px in from those. Returns the new [`below`].
+/// The user drags an edge of the window: the `side` away from the dock, and/or the upper or left (-1) or
+/// lower or right (1) `end`. They hold it `x` and `y` CSS px in from those. Returns the new [`below`].
 #[tauri::command]
 pub fn chat_resize(app: AppHandle, side: bool, end: i8, x: f64, y: f64) -> f64 {
     let Some(win) = app.get_webview_window(LABEL) else { return 0.0 };
-    if let (Some((monitor, right, level)), Ok(cursor)) = (crate::dock::home(&app), app.cursor_position()) {
+    if let (Some((monitor, place)), Ok(cursor)) = (crate::dock::home(&app), app.cursor_position()) {
         let (area, scale) = (monitor.work_area(), monitor.scale_factor());
         let whole = (area.size.width as f64 / scale, area.size.height as f64 / scale);
         let across = (cursor.x - area.position.x as f64) / scale;
         let down = (cursor.y - area.position.y as f64) / scale;
         let (mut width, mut height) = size(&app, whole);
+        let along = |at: f64, whole: f64| {
+            let (to, level) = if end > 0 { (at, place.y) } else { (whole - at, 1.0 - place.y) };
+            reaching(to + y, level * whole)
+        };
+        let flat = is_flat(&app);
+        let (wide, tall) = if flat { (end != 0, side) } else { (side, end != 0) };
         if side {
-            width = within(if right { whole.0 - across } else { across } + x, SMALLEST.0, whole.0);
+            match place.shape {
+                DockShape::Top => height = down + x,
+                DockShape::Bottom => height = whole.1 - down + x,
+                _ => width = if place.right { whole.0 - across } else { across } + x,
+            }
         }
         if end != 0 {
-            let (to, level) = if end > 0 { (down, level) } else { (whole.1 - down, 1.0 - level) };
-            height = within(reaching(to + y, level * whole.1), SMALLEST.1, whole.1);
+            if flat { width = along(across, whole.0) } else { height = along(down, whole.1) }
         }
+        (width, height) = (within(width, SMALLEST.0, whole.0), within(height, SMALLEST.1, whole.1));
         {
             let st = app.state::<AppState>();
             let mut cfg = st.config.lock().unwrap();
             // What isn't dragged stays as chosen, also if this monitor is too small for it.
             let chosen = cfg.chat_size.unwrap_or(ChatSize { width, height });
             cfg.chat_size = Some(ChatSize {
-                width: if side { width } else { chosen.width },
-                height: if end != 0 { height } else { chosen.height },
+                width: if wide { width } else { chosen.width },
+                height: if tall { height } else { chosen.height },
             });
         }
         if let (Some((at, size)), Ok(hwnd)) = (crate::dock::spot(&app, |whole| size(&app, whole), 0.0), win.hwnd()) {
@@ -222,7 +292,9 @@ pub fn chat_pop(app: AppHandle) -> f64 {
         *app.state::<Chats>().before.lock().unwrap() = foreground::foreground_window_handle();
         place(&app);
     }
-    if let Some(level) = app.get_webview_window(crate::dock::LABEL).and_then(|dock| middle(&dock)) {
+    // Without a dock (switched off), the bubbles are in the middle.
+    let dock = app.get_webview_window(crate::dock::LABEL).unwrap_or_else(|| win.clone());
+    if let Some(level) = middle(&dock, is_flat(&app)) {
         *app.state::<Chats>().level.lock().unwrap() = level;
     }
     let below = below(&app, &win);
@@ -240,16 +312,25 @@ pub fn chat_tuck(app: AppHandle, refocus: bool) {
         let _ = win.hide();
     }
     crate::dock::set_popped(&app, false);
+    *app.state::<Chats>().tucked.lock().unwrap() = Some(Instant::now());
     let before = app.state::<Chats>().before.lock().unwrap().take();
     if let Some(window) = before.filter(|_| refocus) {
         foreground::focus_window(window);
     }
 }
 
-/// The session the window should show; empty if the user hasn't opened one.
+/// What the window should show: a session, or something else. Both are empty if the user hasn't opened any.
 #[tauri::command]
-pub fn chat_session(app: AppHandle) -> String {
-    app.state::<Chats>().shown.lock().unwrap().clone()
+pub fn chat_session(app: AppHandle) -> Value {
+    let chats = app.state::<Chats>();
+    let (session, view) = (chats.shown.lock().unwrap().clone(), chats.view.lock().unwrap().clone());
+    json!({ "session": session, "view": view })
+}
+
+/// What a step did exactly.
+#[tauri::command]
+pub async fn chat_step(app: AppHandle, session: String, number: usize) -> Result<Value, String> {
+    read(&app, session, move |t, _| t.step(number)).await?.map(|d| json!(d)).ok_or_else(|| "It isn't in the file.".into())
 }
 
 /// What changed in the conversation since `since`: `News` in `chat-ui.ts`.
@@ -260,10 +341,15 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
         let replies = &app.state::<Pending>().replies;
         (replies.can_reach(&session), replies.guessed(&session))
     };
+    let asks = crate::dock::asked(&app, &session);
+    let folder = crate::omp::folder(&app, &session);
+    let is_background = folder.is_some();
+    let writable = writable || is_background;
     *app.state::<Chats>().shown.lock().unwrap() = session.clone();
     let to = app.clone();
     let (this, more) = (session.clone(), app.clone());
-    let (is_new, answer) = read(&app, session, move |t, _| {
+    let its_asks = asks.clone();
+    let looked = read(&app, session, move |t, _| {
         let news = more.state::<News>();
         let is_new = news.take_in(&this, t);
         let work = t.glimpse(started);
@@ -274,8 +360,18 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
             "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
             "quickReplies": quick, "quickDefault": quick_default, "guess": guess,
             "unread": news.places(&this, t), "away": foreground::idle() > AWAY,
+            "asks": its_asks, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "cache": t.cache(),
         }))
-    }).await?;
+    }).await;
+    let (is_new, answer) = match looked {
+        // It gets its file with its first message.
+        Err(_) if is_background => return Ok(json!({
+            "version": 0, "all": true, "items": [], "work": { "todos": [], "agents": [], "agents_done": 0 }, "writable": true,
+            "quickReplies": null, "quickDefault": false, "unread": [], "away": false,
+            "asks": asks, "background": true, "agent": "omp", "folder": folder,
+        })),
+        looked => looked?,
+    };
     if is_new {
         crate::dock::changed(&app);
     }
@@ -305,10 +401,17 @@ pub async fn chat_view_picture(app: AppHandle, session: String, name: String, op
 /// Send `text` to `session`. An error means it was NOT sent.
 #[tauri::command]
 pub async fn chat_write(app: AppHandle, session: String, text: String, pictures: Vec<String>) -> Result<(), String> {
-    let replies = app.state::<Pending>().replies.clone();
     let (written, from) = (text.clone(), crate::news::extent(&app, &session).await);
-    replies.write(&session, Reply { text, pictures }).await?;
-    crate::news::wrote(&app, &session, written, from);
+    match crate::omp::write(&app, &session, &text, &pictures).await {
+        Some(sent) => sent?,
+        None => {
+            let replies = app.state::<Pending>().replies.clone();
+            replies.write(&session, Reply { text, pictures, end: false }).await?;
+        }
+    }
+    if !written.starts_with('/') {
+        crate::news::wrote(&app, &session, written, from);
+    }
     Ok(())
 }
 
@@ -321,9 +424,10 @@ mod tests {
     fn the_dragged_end_stays_under_the_mouse() {
         let area = (PhysicalPosition::new(0, 0), PhysicalSize::new(2000, 1000));
         for level in [0.0, 0.2, 0.5, 0.9] {
+            let place = classify::DockPlace { monitor: String::new(), shape: DockShape::Side, right: false, y: level };
             for end in [950, 1000] {
                 let height = reaching(end as f64, level * 1000.0).round() as u32;
-                let top = crate::dock::beside(area, false, level, PhysicalSize::new(700, height), 0).y;
+                let top = crate::dock::beside(area, &place, PhysicalSize::new(700, height), 0).y;
                 assert_eq!(top + height as i32, end, "{level}");
             }
         }

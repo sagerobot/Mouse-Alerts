@@ -23,7 +23,7 @@ describe("buildHookSetup", () => {
 
   it("offers Set up (re-link) when the path is stale", () => {
     const el = buildHookSetup("stalePath");
-    expect(el.textContent).toMatch(/re-link|needs/i);
+    expect(el.textContent).toMatch(/repair/i);
     expect(el.querySelector('[data-action="setup_hook"]')).not.toBeNull();
   });
 

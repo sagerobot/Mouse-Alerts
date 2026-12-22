@@ -1,43 +1,19 @@
-//! Tray-anchored settings panel: positioning + show/hide/toggle.
+//! The settings: what the panel in the chat window (`settings.ts`) reads and changes.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
 use serde_json::{json, Value};
-use tauri::{Emitter, Manager, PhysicalPosition};
+use tauri::{Emitter, Manager};
 use crate::addon::{Addon, CHOICES_RULE};
 use crate::hook_setup::{self, HookStatus};
 
-/// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
-/// clicking the tray while the panel is open first deactivates it (Windows fires
-/// `Focused(false)` → `hide()` on mouse-down), and only then does the tray `Click`/`Up`
-/// event arrive — without this guard, `toggle_settings` would see a hidden window and
-/// immediately reopen it, so the tray could never close the panel.
-static LAST_HIDE: Mutex<Option<Instant>> = Mutex::new(None);
-const REOPEN_GUARD: Duration = Duration::from_millis(250);
-
-/// Record that the panel was just hidden (call from the focus-loss handler).
-pub fn mark_hidden() {
-    *LAST_HIDE.lock().unwrap() = Some(Instant::now());
-}
-
-fn hidden_recently() -> bool {
-    LAST_HIDE
-        .lock()
-        .unwrap()
-        .map_or(false, |t| t.elapsed() < REOPEN_GUARD)
-}
-
 /// Live, app-wide settings. `config` mirrors the persisted Config (the panel-editable subset
 /// is what matters here); `paused` is runtime-only (a global mute, reset on restart).
-/// `sessions` maps each project dir seen via a hook to when it was last active, so the panel
-/// can show how many local agent sessions are currently active.
 pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
     /// The local AI answered last time it was asked for suggestions.
     pub ai_answers: AtomicBool,
-    pub sessions: Mutex<std::collections::HashMap<String, Instant>>,
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
     pub engage_hwnd: Mutex<Option<isize>>,
@@ -84,38 +60,6 @@ pub struct AppState {
     pub codex_cloud_status: Mutex<String>,
 }
 
-/// How recently a project must have fired a hook to count as an active session.
-const SESSION_WINDOW: Duration = Duration::from_secs(300);
-
-/// Record that `project_dir` is active right now (called per hook request).
-pub fn record_session(state: &AppState, project_dir: &str) {
-    if !project_dir.is_empty() {
-        state.sessions.lock().unwrap().insert(project_dir.to_string(), Instant::now());
-    }
-}
-
-/// The status-line text for the given number of active local agent sessions.
-pub fn status_label(instances: usize) -> String {
-    match instances {
-        0 => "Listening".to_string(),
-        1 => "1 agent session".to_string(),
-        n => format!("{n} agent sessions"),
-    }
-}
-
-#[tauri::command]
-pub fn get_status(state: tauri::State<AppState>) -> String {
-    let now = Instant::now();
-    let n = state
-        .sessions
-        .lock()
-        .unwrap()
-        .values()
-        .filter(|t| now.duration_since(**t) < SESSION_WINDOW)
-        .count();
-    status_label(n)
-}
-
 /// Whether a request should defer (Ask) without showing a box.
 pub fn should_defer(paused: bool) -> bool { paused }
 
@@ -136,54 +80,6 @@ pub fn get_theme(state: tauri::State<AppState>) -> String {
     state.config.lock().unwrap().theme.clone()
 }
 
-/// Top-left for the panel window so it sits in the work area's bottom-right corner.
-pub fn anchor_top_left(work: (i32, i32, i32, i32), panel: (u32, u32), margin: i32) -> (i32, i32) {
-    let (left, top, right, bottom) = work;
-    let x = (right - panel.0 as i32 - margin).max(left);
-    let y = (bottom - panel.1 as i32 - margin).max(top);
-    (x, y)
-}
-
-/// Work area of the monitor under the cursor (falls back to primary), excluding the taskbar.
-/// Tauri exposes full monitor bounds, not the work area, so we approximate the taskbar with a
-/// fixed inset on the edge nearest the tray (bottom on Windows). Refine later with the Win32
-/// SPI_GETWORKAREA if needed.
-fn cursor_work_area(app: &tauri::AppHandle) -> (i32, i32, i32, i32) {
-    const TASKBAR: i32 = 48;
-    let m = app
-        .cursor_position()
-        .ok()
-        .and_then(|c| {
-            app.available_monitors().ok().and_then(|ms| {
-                ms.into_iter().find(|m| {
-                    let p = m.position();
-                    let s = m.size();
-                    c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64
-                        && c.y >= p.y as f64 && c.y < (p.y + s.height as i32) as f64
-                })
-            })
-        })
-        .or_else(|| app.primary_monitor().ok().flatten());
-    if let Some(m) = m {
-        let p = m.position();
-        let s = m.size();
-        (p.x, p.y, p.x + s.width as i32, p.y + s.height as i32 - TASKBAR)
-    } else {
-        (0, 0, 1920, 1040)
-    }
-}
-
-pub fn show_settings(app: &tauri::AppHandle) {
-    if let Some(win) = app.get_webview_window("settings") {
-        let work = cursor_work_area(app);
-        let size = win.outer_size().unwrap_or(tauri::PhysicalSize::new(380, 560));
-        let (x, y) = anchor_top_left(work, (size.width, size.height), 12);
-        let _ = win.set_position(PhysicalPosition::new(x, y));
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
-}
-
 /// Show (or surface) the AI settings & benchmark window. The window is declared
 /// `center: true` + `visible: false` in tauri.conf.json; hide-on-close (lib.rs)
 /// means position/size persist for the life of the process.
@@ -192,19 +88,6 @@ pub fn show_ai_window(app: tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("ai") {
         let _ = win.show();
         let _ = win.set_focus();
-    }
-}
-
-pub fn toggle_settings(app: &tauri::AppHandle) {
-    if let Some(win) = app.get_webview_window("settings") {
-        if win.is_visible().unwrap_or(false) {
-            mark_hidden();
-            let _ = win.hide();
-        } else if !hidden_recently() {
-            // Skip the reopen if a focus-loss hide just fired (the tray click that's
-            // closing the panel); a genuine open-from-closed has no recent hide.
-            show_settings(app);
-        }
     }
 }
 
@@ -224,6 +107,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
+        "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
         "agent_choices"           => { if let Some(b) = value.as_bool() { cfg.agent_choices = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         "subagent_alerts" => { if let Some(b) = value.as_bool() { cfg.subagent_alerts = b; } }
@@ -269,6 +153,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "answerFromBox": cfg.answer_from_box,
         "dock": cfg.dock,
         "dockMessages": cfg.dock_messages,
+        "dockHalves": cfg.dock_halves,
         "agentChoices": cfg.agent_choices,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "subagentAlerts": cfg.subagent_alerts,
@@ -446,7 +331,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "theme" | "text_scale" | "reduce_motion") {
+    if matches!(key.as_str(), "dock" | "dock_halves" | "theme" | "text_scale" | "reduce_motion") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" {
@@ -513,6 +398,10 @@ fn agent_rule(cfg: &classify::Config) -> Option<&'static str> {
 
 fn omp_addon(state: &AppState) -> Result<Addon, String> {
     Ok(Addon::omp(&home_dir()?, agent_rule(&state.config.lock().unwrap())))
+}
+
+pub fn has_omp_addon(app: &tauri::AppHandle) -> bool {
+    omp_addon(&app.state::<AppState>()).is_ok_and(|addon| addon.is_installed())
 }
 
 fn claude_addon(state: &AppState, hook_exe: &str) -> Result<Addon, String> {
@@ -716,35 +605,6 @@ mod tests {
     fn paused_defers() {
         assert!(should_defer(true));
         assert!(!should_defer(false));
-    }
-
-    #[test]
-    fn status_label_pluralizes() {
-        assert_eq!(status_label(0), "Listening");
-        assert_eq!(status_label(1), "1 agent session");
-        assert_eq!(status_label(3), "3 agent sessions");
-    }
-
-    #[test]
-    fn mark_hidden_makes_a_reopen_recent() {
-        // After a focus-loss hide, the tray-click reopen guard should consider it recent.
-        mark_hidden();
-        assert!(hidden_recently());
-    }
-
-    #[test]
-    fn anchors_bottom_right_with_margin() {
-        // work area 0,0..1920,1040 (taskbar ~40px), panel 380x560, margin 12
-        let (x, y) = anchor_top_left((0, 0, 1920, 1040), (380, 560), 12);
-        assert_eq!(x, 1920 - 380 - 12);
-        assert_eq!(y, 1040 - 560 - 12);
-    }
-
-    #[test]
-    fn clamps_to_work_area_top_left_on_tiny_screens() {
-        let (x, y) = anchor_top_left((0, 0, 300, 300), (380, 560), 12);
-        assert_eq!(x, 0);
-        assert_eq!(y, 0);
     }
 
     #[test]

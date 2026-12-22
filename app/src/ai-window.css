@@ -1,16 +1,11 @@
-/* AI settings & benchmark window — themed workbench layout.
-   Surface tokens (--sp-*) come from theme.css (shared with the tray settings panel). ALL
-   interactive accents use --sp-accent — the panel's convention (sp-toggle/slider/swatch use
-   nothing else) — so the window never shows two accent colors in themes where the alert-box
-   --accent diverges (glass/brutal/panel). Semantic latency/error colors below are the only
-   intentionally hardcoded colors. */
+/* AI settings & benchmark window. Its colors come from theme.css, as the settings panel's do. */
 
 /* theme.css sets body { padding: 40px; overflow: hidden } for the alert-box stage — this
    window is not that stage, so override fully. */
 html, body { margin: 0; height: 100%; }
 body {
   padding: 0; box-sizing: border-box; overflow: hidden;
-  background: var(--sp-bg); color: var(--sp-fg); font-family: var(--sp-font);
+  background: var(--ma-bg-solid); color: var(--sp-fg); font-family: var(--sp-font);
 }
 
 #ai-root { display: grid; grid-template-rows: auto 1fr; height: 100vh; min-height: 0; }
@@ -19,19 +14,19 @@ body {
 
 /* ============================ CONFIG STRIP (top card) ============================ */
 .aiw-config {
-  background: var(--sp-bg-2); border: 1px solid var(--sp-border); border-radius: 8px;
+  background: var(--sp-bg-2); border: 1px solid var(--sp-border); border-radius: var(--r-m);
   margin: 12px; padding: 10px 14px;
 }
 .ai-strip-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; }
 .ai-strip-row input[type="text"], .ai-strip-row input[type="password"] { min-width: 160px; }
 .ai-status { font-size: 0.8rem; opacity: 0.8; }
-.ai-status[data-err] { color: #e05d44; opacity: 1; }
+.ai-status[data-err] { color: var(--ma-danger); opacity: 1; }
 .ai-judge summary { cursor: pointer; font-size: 0.85rem; opacity: 0.85; margin-top: 2px; }
 .ai-judge-help { font-size: .78rem; color: var(--sp-fg-dim); margin: 4px 0 6px; max-width: 640px; }
 
 .aiw-config input, .aiw-config select, .aiw-config button {
   background: var(--sp-bg); border: 1px solid var(--sp-border); color: var(--sp-fg);
-  border-radius: 6px; padding: 5px 8px; font-family: inherit; font-size: 0.85rem;
+  border-radius: var(--r-s); padding: 5px 8px; font-family: inherit; font-size: 0.85rem;
 }
 .aiw-config button { cursor: pointer; }
 .aiw-config button:hover:not(:disabled) { border-color: var(--sp-accent); color: var(--sp-accent); }
@@ -39,7 +34,7 @@ body {
 
 /* ============================ SIDEBAR (benchmark controls card) ============================ */
 .aiw-sidebar {
-  background: var(--sp-bg-2); border: 1px solid var(--sp-border); border-radius: 8px;
+  background: var(--sp-bg-2); border: 1px solid var(--sp-border); border-radius: var(--r-m);
   margin: 0 12px 12px 12px; padding: 0; display: flex; flex-direction: column; min-height: 0;
   overflow: hidden;
 }
@@ -66,8 +61,8 @@ body {
 
 .bench-run {
   position: sticky; bottom: 0; margin-top: auto;
-  width: 100%; border: none; border-radius: 6px; padding: 10px;
-  background: var(--sp-accent); color: #1a1a24; font-weight: 600; font-size: 0.85rem;
+  width: 100%; border: none; border-radius: var(--r-s); padding: 10px;
+  background: var(--sp-accent); color: var(--on-accent); font-weight: 600; font-size: 0.85rem;
   cursor: pointer;
 }
 .bench-run:hover:not(:disabled) { filter: brightness(1.08); }
@@ -79,7 +74,7 @@ body {
 .bench-view-toggle { display: flex; align-items: center; gap: 4px; padding: 10px 2px 8px; flex: none; }
 .bench-view-toggle button {
   background: transparent; border: 1px solid transparent; border-bottom: 2px solid transparent;
-  color: var(--sp-fg-dim); padding: 6px 10px; font-size: 0.85rem; cursor: pointer; border-radius: 6px 6px 0 0;
+  color: var(--sp-fg-dim); padding: 6px 10px; font-size: 0.85rem; cursor: pointer; border-radius: var(--r-s) var(--r-s) 0 0;
 }
 .bench-view-toggle button:hover { color: var(--sp-fg); }
 .bench-view-toggle button.active {
@@ -88,7 +83,7 @@ body {
 }
 .sbs-scenario {
   background: var(--sp-bg); border: 1px solid var(--sp-border); color: var(--sp-fg);
-  border-radius: 6px; padding: 5px 8px; font-size: 0.85rem;
+  border-radius: var(--r-s); padding: 5px 8px; font-size: 0.85rem;
 }
 .bench-caption { font-size: 0.8rem; opacity: 0.7; margin-left: auto; color: var(--sp-fg-dim); }
 
@@ -110,13 +105,13 @@ body {
 .bench-table th[data-sort] { cursor: pointer; text-decoration: underline dotted; }
 .bench-table th[data-sort]:hover { color: var(--sp-fg); }
 .bench-table tr.bench-row:hover { background: color-mix(in srgb, var(--sp-fg) 4%, transparent); }
-.bench-table [data-speed="fast"] { color: #4caf50; }
-.bench-table [data-speed="ok"]   { color: #e0a800; }
-.bench-table [data-speed="slow"] { color: #e05d44; }
+.bench-table [data-speed="fast"] { color: var(--ok); }
+.bench-table [data-speed="ok"]   { color: var(--warn); }
+.bench-table [data-speed="slow"] { color: var(--ma-danger); }
 .bench-detail td { background: var(--sp-bg-2); font-size: 0.85rem; }
 .bench-use {
   background: transparent; border: 1px solid var(--sp-accent); color: var(--sp-accent);
-  border-radius: 5px; padding: 3px 8px; font-size: 0.78rem; cursor: pointer;
+  border-radius: var(--r-s); padding: 3px 8px; font-size: 0.78rem; cursor: pointer;
 }
 .bench-use:hover { background: color-mix(in srgb, var(--sp-accent) 16%, transparent); }
 
@@ -124,7 +119,7 @@ body {
 .bench-sbs { display: flex; gap: 12px; align-items: flex-start; overflow-x: auto; padding-top: 4px; }
 .bench-sbs-col {
   flex: 1 1 0; min-width: 180px; background: var(--sp-bg-2); border: 1px solid var(--sp-border);
-  border-radius: 6px; padding: 8px;
+  border-radius: var(--r-s); padding: 8px;
 }
 .bench-sbs-head { font-weight: 600; margin-bottom: 6px; color: var(--sp-fg); }
 .bench-sbs-reply { padding: 4px 6px; font-size: 0.9rem; border-radius: 4px; }
@@ -132,4 +127,4 @@ body {
 
 .bench-scenario { font-size: 0.85rem; opacity: 0.85; margin: 2px 0; }
 .bench-scenario-name { font-weight: 600; }
-.bench-error { color: #e05d44; font-size: 0.9rem; }
+.bench-error { color: var(--ma-danger); font-size: 0.9rem; }

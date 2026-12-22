@@ -1,4 +1,4 @@
-import "./theme.css";
+// The settings, in the window of the chat (`chat.ts`).
 import "./settings.css";
 import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiCardView, type AiPillState } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
@@ -18,6 +18,7 @@ type Settings = {
   agentChoices: boolean;
   dock: boolean;
   dockMessages: boolean;
+  dockHalves: string;
   suppressOnBackgroundTasks: boolean;
   subagentAlerts: boolean;
   codexCloudEnabled: boolean;
@@ -34,6 +35,7 @@ const CAMEL: Record<string, keyof Settings> = {
   agent_choices: "agentChoices",
   dock: "dock",
   dock_messages: "dockMessages",
+  dock_halves: "dockHalves",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
   subagent_alerts: "subagentAlerts",
   codex_cloud_enabled: "codexCloudEnabled",
@@ -41,11 +43,16 @@ const CAMEL: Record<string, keyof Settings> = {
   sound_volume: "soundVolume", sound_chime: "soundChime",
 };
 
-const panel = buildPanel();
-document.getElementById("panel-root")!.replaceChildren(panel);
+export const panel = buildPanel();
+/** Whether the user has it in front of them. */
+const isShown = () => !document.hidden && !panel.closest("[hidden]");
+/** Look again at what can change without us; call it when it comes into view. */
+export function refreshSettings(): void {
+  refreshAiCard();
+  refreshCodexCloudStatus();
+}
 
 function reflect(s: Settings) {
-  document.documentElement.dataset.theme = s.theme || "default";
   panel.querySelectorAll<HTMLButtonElement>(".sp-toggle").forEach((t) => {
     const key = t.dataset.setting!;
     if (!CAMEL[key]) return;   // skip toggles not backed by the Settings object (e.g. qr_enabled)
@@ -54,33 +61,32 @@ function reflect(s: Settings) {
   setGameModeLock(panel, !!s.gameMode);
   setSpotifyLock(panel, !!s.gameMode || !s.pauseOnAlert);
   setSoundLock(panel, !s.soundEnabled);
-  const slider = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="text_scale"]');
-  if (slider) slider.value = String(s.textScale ?? 1);
-  const vol = panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]');
-  if (vol) vol.value = String(s.soundVolume ?? 0.6);
+  for (const slider of panel.querySelectorAll<HTMLInputElement>(".sp-slider")) {
+    slider.value = String(s[CAMEL[slider.dataset.setting!]]);
+    showValue(slider);
+  }
   const chime = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]');
   if (chime) chime.value = s.soundChime ?? "chime";
+  const halves = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="dock_halves"]');
+  if (halves) halves.value = s.dockHalves ?? "edge";
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
   panel.dataset.paused = String(s.paused);
-  syncPill();
-  panel.dataset.reduceMotion = String(!!s.reduceMotion);
-  const volOut = panel.querySelector<HTMLElement>(".sp-vol-val");
-  if (volOut) volOut.textContent = `${Math.round((s.soundVolume ?? 0.6) * 100)}%`;
+  syncPaused();
 }
 
-// Pill text shows the live session count ("Listening" / "N agent sessions"),
-// except while paused — paused always wins so the pill never contradicts the grey dot.
-let statusLabel = "Listening";
-function syncPill() {
-  const s = panel.querySelector<HTMLElement>(".sp-status");
-  if (s) s.textContent = panel.dataset.paused === "true" ? "Paused" : statusLabel;
+function showValue(slider: HTMLInputElement) {
+  panel.querySelector(`.sp-val[data-for="${slider.dataset.setting}"]`)!.textContent = `${Math.round(Number(slider.value) * 100)}%`;
 }
 
-invoke<Settings>("get_settings").then(reflect).catch(() => {
-  document.documentElement.dataset.theme = "default";
-});
+function syncPaused() {
+  const isPaused = panel.dataset.paused === "true";
+  panel.querySelector(".sp-hero")!.setAttribute("aria-checked", String(!isPaused));
+  panel.querySelector(".sp-hero-sub")!.textContent = isPaused ? "Paused. No box will show." : "On";
+}
+
+invoke<Settings>("get_settings").then(reflect).catch(console.error);
 
 const qrMount = panel.querySelector<HTMLElement>("[data-qr-mount]")!;
 let qrData: QuickReplyData = { enabled: true, button: "mb5", default: [], rules: [] };
@@ -136,18 +142,6 @@ async function mountAiDrawer() {
   card.querySelector(".ai-open")!.addEventListener("click", () => invoke("show_ai_window"));
 }
 mountAiDrawer();
-
-// Refresh the live session count periodically; syncPill paints it unless paused.
-async function refreshStatus() {
-  try {
-    statusLabel = await invoke<string>("get_status");
-    const s = panel.querySelector<HTMLElement>(".sp-status");
-    if (s) s.title = statusLabel;
-    syncPill();
-  } catch { /* ignore */ }
-}
-refreshStatus();
-setInterval(refreshStatus, 5000);
 
 // ---- Updates section ----
 const updMount = panel.querySelector<HTMLElement>("[data-updates-mount]")!;
@@ -233,12 +227,7 @@ panel.querySelector<HTMLElement>(".sp-ai-start")?.addEventListener("click", asyn
 });
 
 refreshAiCard();
-setInterval(() => {
-  if (document.visibilityState === "visible") refreshAiCard();
-}, 3000);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshAiCard();
-});
+setInterval(() => { if (isShown()) refreshAiCard(); }, 3000);
 
 const codexHookMount = panel.querySelector<HTMLElement>("[data-codex-hook-mount]")!;
 function renderCodexHook(status: HookStatus, justChanged = false) {
@@ -256,19 +245,12 @@ async function refreshCodexCloudStatus() {
   const el = panel.querySelector<HTMLElement>("[data-codex-cloud-status]");
   if (!el) return;
   try {
-    el.textContent = `Cloud watcher: ${await invoke<string>("get_codex_cloud_status")}`;
-  } catch { el.textContent = "Cloud watcher: unavailable"; }
+    const status = await invoke<string>("get_codex_cloud_status");
+    el.textContent = `Tells you when a cloud task is done. Now: ${status}.`;
+  } catch (error) { el.textContent = String(error); }
 }
 refreshCodexCloudStatus();
-setInterval(() => {
-  if (document.visibilityState === "visible") refreshCodexCloudStatus();
-}, 5000);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") refreshCodexCloudStatus();
-});
-
-// The window is fixed-size (resizing a transparent WebView2 window flashes); section pages
-// slide over the home view via CSS transforms — no window resize, so no flash.
+setInterval(() => { if (isShown()) refreshCodexCloudStatus(); }, 5000);
 
 async function setSetting(key: string, value: unknown) {
   if (key === "launch_at_login") await invoke("set_launch_at_login", { on: value });
@@ -337,7 +319,6 @@ panel.addEventListener("click", async (e) => {
     await setSetting(toggle.dataset.setting!, on);
     if (toggle.dataset.setting === "game_mode") setGameModeLock(panel, on);
     if (toggle.dataset.setting === "sound_enabled") setSoundLock(panel, !on);
-    if (toggle.dataset.setting === "reduce_motion") panel.dataset.reduceMotion = String(on);
     if (toggle.dataset.setting === "game_mode" || toggle.dataset.setting === "pause_on_alert") {
       const gm = panel.querySelector('.sp-toggle[data-setting="game_mode"]')?.getAttribute("aria-checked") === "true";
       const pa = panel.querySelector('.sp-toggle[data-setting="pause_on_alert"]')?.getAttribute("aria-checked") === "true";
@@ -360,7 +341,7 @@ panel.addEventListener("click", async (e) => {
   if (action === "pause") {
     const paused = panel.dataset.paused !== "true";
     panel.dataset.paused = String(paused);
-    syncPill();
+    syncPaused();
     await invoke("set_paused", { paused });
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
@@ -431,25 +412,15 @@ panel.addEventListener("click", async (e) => {
 panel.addEventListener("input", async (e) => {
   const slider = (e.target as HTMLElement).closest<HTMLInputElement>(".sp-slider");
   if (!slider) return;
-  if (slider.dataset.setting === "sound_volume") {
-    const out = panel.querySelector<HTMLElement>(".sp-vol-val");
-    if (out) out.textContent = `${Math.round(Number(slider.value) * 100)}%`;
-  }
+  showValue(slider);
   await setSetting(slider.dataset.setting!, Number(slider.value));
 });
 
 panel.addEventListener("change", async (e) => {
   const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
   if (sel) { qrData.button = sel.value; await saveQr(); return; }
-  const chimeSel = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]');
-  if (chimeSel) { await setSetting("sound_chime", chimeSel.value); return; }
+  const other = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select:is([data-setting="sound_chime"], [data-setting="dock_halves"])');
+  if (other) { await setSetting(other.dataset.setting!, other.value); return; }
   // Editing a trigger/response text field: persist on change (fires on blur/Enter).
   if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }
-});
-
-// The window hides on focus loss (Rust side); reset to home so every open starts
-// at the top level. Esc steps back from a section page (no-op on home).
-window.addEventListener("blur", () => goBack(panel));
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") goBack(panel);
 });

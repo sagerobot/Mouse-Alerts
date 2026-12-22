@@ -5,6 +5,10 @@
 export function navigateTo(panel: HTMLElement, page: string): void {
   if (!panel.querySelector(`.sp-view[data-page="${page}"]`)) return;
   panel.dataset.view = page;
+  for (const row of panel.querySelectorAll<HTMLElement>("[data-nav]")) {
+    if (row.dataset.nav === page) row.setAttribute("aria-current", "page");
+    else row.removeAttribute("aria-current");
+  }
   panel.querySelectorAll<HTMLElement>(".sp-view").forEach((v) => {
     v.classList.toggle("sp-active", v.dataset.page === page && page !== "home");
   });

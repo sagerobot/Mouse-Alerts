@@ -37,6 +37,8 @@ pub struct Reply {
     pub text: String,
     /// Paths of the attached pictures.
     pub pictures: Vec<String>,
+    /// Nothing to say: the session has to close.
+    pub end: bool,
 }
 
 #[derive(Default)]
@@ -115,6 +117,12 @@ impl ReplyDesk {
         }).await
     }
 
+    /// Ask `session` to close. False when it isn't listening.
+    pub fn end(&self, session: &str) -> bool {
+        let line = self.state.lock().unwrap().listening.remove(session);
+        line.is_some_and(|tx| tx.send(Reply { end: true, ..Default::default() }).is_ok())
+    }
+
     async fn deliver(
         &self, mut reply: Reply, line: impl Fn(&mut State) -> Option<oneshot::Sender<Reply>>,
     ) -> Result<(), &'static str> {
@@ -137,7 +145,8 @@ impl ReplyDesk {
 
 fn answer(reply: Result<Reply, oneshot::error::RecvError>) -> ReplyAnswer {
     match reply {
-        Ok(Reply { text, pictures }) => ReplyAnswer { reply: Some(text), pictures, again: false },
+        Ok(Reply { end: true, .. }) => ReplyAnswer { end: true, ..Default::default() },
+        Ok(Reply { text, pictures, .. }) => ReplyAnswer { reply: Some(text), pictures, ..Default::default() },
         Err(_) => ReplyAnswer::default(),
     }
 }
@@ -194,7 +203,7 @@ mod tests {
         let b = desk.alert("b");
         let (to_a, to_b) = (wait_for(&desk, "a"), wait_for(&desk, "b"));
         tokio::time::sleep(Duration::from_secs(60)).await;
-        desk.send("a", Reply { text: "yes".into(), pictures: vec!["cat.png".into()] }).await.unwrap();
+        desk.send("a", Reply { text: "yes".into(), pictures: vec!["cat.png".into()], end: false }).await.unwrap();
         let answer = to_a.await.unwrap();
         assert_eq!((answer.reply.as_deref(), answer.pictures), (Some("yes"), vec!["cat.png".to_string()]));
         assert!(!to_b.is_finished());
@@ -249,6 +258,14 @@ mod tests {
         line.abort();
         let _ = line.await;
         assert!(!desk.can_reach("a") && desk.write("a", text("hello?")).await.is_err());
+        // Asked to close, it hears that instead of a message.
+        let line = listen(&desk);
+        while !desk.end("a") {
+            tokio::task::yield_now().await;
+        }
+        let last = line.await.unwrap();
+        assert_eq!((last.end, last.reply), (true, None));
+        assert!(!desk.end("a"));
         // One with an older add-on listens only when it is done.
         let _open = desk.alert("a");
         let wait = wait_for(&desk, "a");

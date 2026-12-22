@@ -31,6 +31,15 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **What's playing** (2026-12), with a pause button, in the corner of the chat.
 - **Welcome window** (2026-12) on the first start, to set up the agents.
 - **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
+- **OMP without a terminal** (2026-12): start one from the "+" bubble; live text, stop, model, thinking and `/` commands in the chat.
+- **Earlier chats** (2026-12): searchable by folder; read them, and go on with OMP ones in the background.
+- **Answering in the chat** (2026-12), with no box at the mouse while the bubbles are out.
+- **End, restart or remove a session** (2026-12) from its chat or bubble.
+- **Cache timer, plan usage and project icons** (2026-12).
+- **Eight themes for every window** (2026-12), each with its own bubble shape. The settings moved into the dock's window.
+- **Starting an agent in three steps** (2026-12): folder, program, and a role with its own instructions.
+- **Dock on any edge or in a corner** (2026-12), moved by a small grab bar.
+- **Plan and helpers above the message field** (2026-12); each half of a bubble shows its own card.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
 - Autostarts at login (system-tray app).
@@ -42,7 +51,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 ### 1. More from the dock
 - **Sub-agents that are stuck** on an approval, shown on their agent's mark.
 - The same list on a phone.
-- A **"+" bubble** that starts an agent in a folder you pick.
+- **Claude Code without a terminal**, as OMP can.
 
 ### 2. Peacock color-coding
 - Tint each box/bubble by the project's **Peacock** color (read `peacock.color` from the project's
@@ -50,8 +59,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Stretch**: drive/pulse the VS Code window color in real time (mirror or animate Peacock).
 
 ### 3. Themes
-- User-customizable look & feel via the existing `--ma-*` CSS theme contract (the UI was built
-  theme-ready from the start). Ship a few presets + a way to pick one.
+- Let the user make their own from the shared colors in `theme.css`.
 
 ### 4. Richer approval detail
 - An optional, more-detailed view of what a tool will do, beyond the one-line summary (dangerous

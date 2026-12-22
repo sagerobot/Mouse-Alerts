@@ -60,10 +60,10 @@ export function buildAiConfigStrip(data: AiData, models: string[]): HTMLElement 
 /** Drawer keeps a two-control card: the enable toggle + the door to the real window. */
 export function buildAiDrawerCard(enabled: boolean): HTMLElement {
   const root = document.createElement("div");
-  root.className = "qr-card ai-card";
+  root.className = "ai-card";
   root.innerHTML =
-    `<div class="qr-card-head"><label><input class="ai-enabled" type="checkbox"${enabled ? " checked" : ""}/> AI suggestions</label></div>` +
-    `<button class="ai-open" type="button">Open AI settings…</button>`;
+    `<button class="ai-open" type="button">Open AI settings…</button>` +
+    `<label>Suggestions <input class="ai-enabled sp-switch" type="checkbox"${enabled ? " checked" : ""}/></label>`;
   return root;
 }
 

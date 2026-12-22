@@ -1,4 +1,5 @@
 import { describe as suite, it, expect, vi } from "vitest";
+import { inset } from "./icons";
 import { describe, dragOrClick, face, nearby, news, renderAgents, renderCard, type Agent, type Glimpse, type Todo } from "./dock-ui";
 
 const agent = (more: Partial<Agent> = {}): Agent =>
@@ -126,5 +127,21 @@ suite("dragOrClick", () => {
     expect([s.drop.mock.calls.length, s.click.mock.calls.length]).toEqual([1, 0]);
     s.row.click();
     expect(s.click).toHaveBeenCalledTimes(1);
+  });
+});
+
+suite("the crop of an icon", () => {
+  /** A picture of 20 by 20 with a filled part. */
+  const picture = (left: number, top: number, right: number, bottom: number) => Array.from({ length: 1600 }, (_, i) => {
+    const [x, y] = [Math.floor(i / 4) % 20, Math.floor(i / 80)];
+    return i % 4 === 3 && x >= left && x < right && y >= top && y < bottom ? 255 : 0;
+  });
+  it("leaves out the empty margin, and a bit more", () => {
+    expect(inset(picture(5, 5, 15, 15), 20)).toBe("inset(28.0% 28.0% 28.0% 28.0%)");
+    expect(inset(picture(0, 0, 20, 20), 20)).toBe("inset(6.0% 6.0% 6.0% 6.0%)");
+  });
+  it("stays square around something off the middle, and leaves an empty picture alone", () => {
+    expect(inset(picture(0, 0, 10, 10), 20)).toBe("inset(3.0% 53.0% 53.0% 3.0%)");
+    expect(inset(picture(0, 0, 0, 0), 20)).toBeUndefined();
   });
 });

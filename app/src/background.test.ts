@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderAsk, type Ask } from "./ask";
+import { commandsFor, renderLive, type Live } from "./controls";
+import { cacheLeft } from "./dock-ui";
+import { byFolder, type Past } from "./home";
+import { quickAnswers } from "./question";
+import { tightest, until, type Limit } from "./usage";
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+const ask = (more: Partial<Ask>): Ask =>
+  ({ alert: 1, kind: "approval", tool: "bash", summary: "", detail: "rm -rf x", questions: [], dangerous: false, reasons: [], forSession: "", ...more });
+
+describe("answering in the chat", () => {
+  const buttons = (card: HTMLElement) => [...card.querySelectorAll<HTMLButtonElement>(".ask-buttons button")];
+
+  it("a dangerous command can't be approved at once, and is answered only once", async () => {
+    const answer = vi.fn(async () => {});
+    const card = renderAsk(ask({ dangerous: true, reasons: ["deletes files"], forSession: "rm" }), answer, {});
+    expect(card.inert).toBe(true);
+    const [once, always, deny] = buttons(card);
+    expect([once.disabled, always.disabled, deny.disabled]).toEqual([true, true, false]);
+    vi.advanceTimersByTime(1300);
+    expect(card.inert).toBe(false);
+    always.click();
+    once.click();
+    deny.click();
+    expect(answer.mock.calls).toEqual([["allow", ["session"]]]);
+  });
+
+  it("lets the user try again when the answer didn't arrive", async () => {
+    const card = renderAsk(ask({}), async () => { throw "That was already answered."; }, {});
+    buttons(card)[1].click();
+    await vi.waitFor(() => expect(card.querySelector(".ma-reply-failed")?.textContent).toBe("That was already answered."));
+    expect(buttons(card).some((b) => b.disabled)).toBe(false);
+  });
+
+  it("sends what was ticked, and never runs what an agent wrote", () => {
+    const answer = vi.fn(async () => {});
+    const options = ["A", "B", "<img src=x onerror=alert(1)>"].map((label) => ({ label, description: "" }));
+    const card = renderAsk(ask({ kind: "question", questions: [{ question: "Which?", options, multi_select: true, selected: [0], value: "", pictures: ["data:image/svg+xml;base64,AA=="] }] }), answer, {});
+    expect(card.querySelectorAll("img").length).toBe(1);
+    card.querySelectorAll<HTMLElement>(".ma-option")[1].click();
+    buttons(card)[0].click();
+    expect(answer.mock.calls).toEqual([["allow", ["A, B"]]]);
+  });
+});
+
+describe("one-click answers", () => {
+  it("sends one at once, or several together in their order", () => {
+    const send = vi.fn();
+    expect(quickAnswers(["a", "b"], send).length).toBe(2);
+    const [a, b, c, several] = quickAnswers(["a", "b", "c"], send);
+    b.click();
+    several.click();
+    expect(several.disabled).toBe(true);
+    c.click(); a.click(); b.click(); b.click();
+    several.click();
+    expect(send.mock.calls).toEqual([["b"], ["- a\n- c"]]);
+  });
+});
+
+describe("the cache timer", () => {
+  const at = "2026-01-01T10:00:00Z";
+  const after = (seconds: number) => cacheLeft({ at, lasts: 3600, tokens: 1 }, Date.parse(at) + seconds * 1000);
+  it("counts down, warns, and says when it is over", () => {
+    expect(after(0)).toEqual({ text: "60 min", level: "fine" });
+    expect(after(3600 - 65)).toEqual({ text: "1:05", level: "high" });
+    expect(after(3600)).toEqual({ text: "ran out", level: "full" });
+    expect(cacheLeft(null, 0)).toBeUndefined();
+  });
+});
+
+describe("usage", () => {
+  it("shows the limit of each service that runs out first", () => {
+    const limit = (service: string, used: number | null): Limit => ({ service, account: "", label: "", used, resets: null });
+    expect(tightest([limit("A", 5), limit("A", 80), limit("B", 0), limit("C", null)]).map((l) => [l.service, l.used])).toEqual([["A", 80], ["B", 0]]);
+    expect(until("2026-01-01T12:30:00Z", Date.parse("2026-01-01T10:00:00Z"))).toBe("starts over in 2 h 30 min");
+    expect(until(null, 0)).toBe("");
+  });
+});
+
+describe("earlier chats", () => {
+  it("finds every word, wherever it is", () => {
+    const past = (cwd: string, title: string, first = ""): Past => ({ agent: "omp", session: title, cwd, title, first, at: 0, exists: true, open: false });
+    const all = [past("C:\\Bed", "Fix alarm"), past("C:\\Site", "Header"), past("c:\\bed", "Icon", "new ALARM icon")];
+    expect(byFolder(all, "").map(([folder, chats]) => [folder, chats.length])).toEqual([["C:\\Bed", 2], ["C:\\Site", 1]]);
+    expect(byFolder(all, "bed alarm icon")[0][1].map((p) => p.title)).toEqual(["Icon"]);
+    expect(byFolder(all, "nope")).toEqual([]);
+  });
+});
+
+describe("an agent without a terminal", () => {
+  it("offers commands only while the first word is typed", () => {
+    const all = [{ name: "recompact" }, { name: "compact" }, { name: "model" }];
+    expect(commandsFor("/comp", all).map((c) => c.name)).toEqual(["compact", "recompact"]);
+    expect(commandsFor("/compact now", all)).toEqual([]);
+    expect(commandsFor("see /comp", all)).toEqual([]);
+  });
+
+  it("shows what it is saying until that is in the conversation", () => {
+    const target = document.createElement("div");
+    const live = { text: "Hello **there**", done: false, working: true, thought: "", output: "" } as Live;
+    renderLive(target, live, ["Hello **there**"], {});
+    expect(target.querySelector("strong")?.textContent).toBe("there");
+    renderLive(target, { ...live, done: true }, ["Hello **there**"], {});
+    expect(target.childElementCount).toBe(0);
+  });
+});

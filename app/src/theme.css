@@ -1,4 +1,6 @@
-:root {
+/* What a theme can change. A theme sets the first block's values; the second follows from them. Every window
+   uses these, so a color belongs here and not in a window's own file. As they are here, they are "classic". */
+:root, [data-theme] {
   --ma-bg: #1e1e2e; --ma-fg: #e6e6f0; --ma-radius: 12px;
   --ma-bg-solid: #1e1e2e;        /* opaque companion to --ma-bg; the danger interior fill uses
                                     this so the beacon stays an edge ring even on translucent themes */
@@ -7,9 +9,29 @@
   --ma-neutral-bg: #585b70; --ma-neutral-fg: #e6e6f0;
   --ma-danger: #f38ba8; --ma-danger-2: #fab387;
   --ma-border-w: 2.5px;
-  --ma-text-scale: 1;            /* settings window will drive this later */
-  --cat: #9399b2;               /* neutral fallback; overridden by [data-category] blocks */
-  --accent: #89b4fa;            /* per-theme faithful accent; themes override this */
+  --accent: #89b4fa; --on-accent: #11111b;   /* links, focus, switches; and text on any of the colors here */
+  --ask: #fab387; --ok: #a6e3a1; --warn: #f9e2af; --new: #cba6f7; --idle: #9399b2;
+  --you: #35548a; --you-fg: #fff;            /* what the user wrote */
+  --r-s: 7px; --r-m: 12px; --r-l: 16px;      /* corners: buttons, cards, windows */
+}
+:root, [data-theme] {
+  --work: var(--accent);
+  --pane: var(--ma-bg-solid);                /* a whole window */
+  --side: color-mix(in srgb, #000 22%, var(--pane));   /* the strip behind the bubbles */
+  --well: color-mix(in srgb, #000 24%, transparent);   /* fields and code */
+  --line: color-mix(in srgb, var(--ma-fg) 22%, transparent); --hair: color-mix(in srgb, var(--ma-fg) 14%, transparent);
+  --raised: color-mix(in srgb, var(--ma-fg) 5%, transparent);
+  /* An agent at the screen edge (`dock.css`): a round bubble, and round marks on it. */
+  --shape: 50%; --badge: 99px; --lift: 0 2px 5px rgba(0, 0, 0, .45);
+}
+:root { --ma-text-scale: 1; --cat: #9399b2; /* the [data-category] blocks set it */ }
+/* Other names for the same, from the settings and the AI window. */
+:root {
+  --sp-bg: var(--pane); --sp-bg-2: color-mix(in srgb, var(--ma-fg) 5%, var(--ma-bg-solid));
+  --sp-card: var(--raised); --sp-card-border: var(--hair); --sp-border: var(--line);
+  --sp-fg: var(--ma-fg); --sp-fg-dim: color-mix(in srgb, var(--ma-fg) 65%, transparent);
+  --sp-accent: var(--accent); --sp-ok: var(--ok); --sp-danger: var(--ma-danger);
+  --sp-radius: var(--r-l); --sp-font: var(--ma-font);
 }
 @property --ma-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 
@@ -128,7 +150,7 @@ body { padding: 40px; box-sizing: border-box; }
 
 .ma-detail {
   font-family: var(--ma-mono); font-size: calc(13px * var(--ma-text-scale));
-  background: rgba(0,0,0,.3); padding: 7px 9px; border-radius: 6px;
+  background: var(--well); padding: 7px 9px; border-radius: var(--r-s);
   margin: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 200px; overflow-y: auto;
 }
@@ -147,7 +169,7 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-option {
   border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent);
   background: color-mix(in srgb, var(--cat) 10%, transparent);
-  border-radius: 8px; padding: 8px 10px; color: var(--ma-fg); font: inherit; text-align: left; overflow-wrap: anywhere;
+  border-radius: var(--r-s); padding: 8px 10px; color: var(--ma-fg); font: inherit; text-align: left; overflow-wrap: anywhere;
 }
 .ma-option-label { font-weight: 700; font-size: calc(15px * var(--ma-text-scale)); }
 .ma-option-desc {
@@ -158,8 +180,28 @@ body { padding: 40px; box-sizing: border-box; }
   border-color: var(--cat); box-shadow: inset 0 0 0 1px var(--cat);
   background: color-mix(in srgb, var(--cat) 24%, transparent);
 }
-.ma-option[role="checkbox"] .ma-option-label::before { content: "☐ "; }
-.ma-option[role="checkbox"][aria-checked="true"] .ma-option-label::before { content: "☑ "; }
+/* A box to tick, or a round one when only one can be picked. */
+.ma-option[role], .ma-quick[role] { position: relative; padding-left: 40px; }
+.ma-option[role]::before, .ma-quick[role]::before {
+  content: ""; position: absolute; left: 11px; top: calc(10px * var(--ma-text-scale)); box-sizing: border-box; width: 18px; height: 18px;
+  border: 2px solid color-mix(in srgb, var(--ma-fg) 55%, transparent); border-radius: 5px;
+}
+.ma-option[role="radio"]::before { border-radius: 50%; }
+.ma-quick[role]::before { top: calc(50% - 9px); }
+:is(.ma-option, .ma-quick)[role][aria-checked="true"]::before {
+  border-color: var(--cat);
+  background: var(--cat) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="%2311111b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.4l2.8 2.8L11 4.4"/></svg>') center / 14px;
+}
+.ma-option[role="radio"][aria-checked="true"]::before { background: radial-gradient(var(--cat) 45%, transparent 50%); }
+.ma-pair { flex-direction: row; }
+.ma-pair .ma-option { flex: 1; padding: 13px 10px; text-align: center; }
+.ma-pair .ma-option::before { display: none; }
+.ma-question-pictures { margin: 0 14px; }
+.ma-md-drawn { cursor: default; }
+.ma-quick[aria-checked="true"] { border-color: var(--cat); background: color-mix(in srgb, var(--cat) 24%, transparent); }
+.ma-several { padding: 6px 10px; border: 0; background: none; color: var(--cat); font: inherit; font-size: calc(13px * var(--ma-text-scale)); cursor: pointer; }
+.ma-several:hover:not(:disabled) { text-decoration: underline; }
+.ma-several:disabled { opacity: .6; cursor: default; }
 .ma-option-clickable:not([aria-checked="true"]):hover {
   border-color: color-mix(in srgb, var(--cat) 75%, transparent);
   background: color-mix(in srgb, var(--cat) 18%, transparent);
@@ -187,8 +229,8 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-md li > p { margin-bottom: 6px; }
 .ma-md .ma-md-task { list-style: none; margin-left: -20px; }
 .ma-md strong { font-weight: 700; }
-.ma-md code { font-family: var(--ma-mono); font-size: .9em; background: rgba(0,0,0,.3); padding: 1px 5px; border-radius: 4px; }
-.ma-md pre { background: rgba(0,0,0,.3); padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
+.ma-md code { font-family: var(--ma-mono); font-size: .9em; background: var(--well); padding: 1px 5px; border-radius: 4px; }
+.ma-md pre { background: var(--well); padding: 8px 10px; border-radius: var(--r-s); overflow-x: auto; }
 .ma-md pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }
 .ma-md blockquote { padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--cat) 60%, transparent); opacity: .9; }
 .ma-md hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); margin: 12px 0; }
@@ -197,7 +239,7 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-md th, .ma-md td { border: 1px solid color-mix(in srgb, var(--ma-fg) 22%, transparent); padding: 4px 9px; text-align: left; overflow-wrap: normal; }
 .ma-md th { background: color-mix(in srgb, var(--ma-fg) 8%, transparent); }
 .ma-md-picture { display: block; max-width: 100%; margin: 2px 0 10px; padding: 0; border: 0; background: none; cursor: zoom-in; }
-.ma-md-picture img { display: block; max-width: 100%; max-height: 320px; border-radius: 6px; }
+.ma-md-picture img { display: block; max-width: 100%; max-height: 320px; border-radius: var(--r-s); }
 .ma-md-aside { opacity: .65; font-style: italic; }
 .ma-md-link { display: inline; border: 0; padding: 0; background: none; font: inherit; text-align: left; color: var(--cat); text-decoration: underline; cursor: pointer; user-select: text; }
 
@@ -205,7 +247,7 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-compose { position: relative; }
 .ma-compose:has(.ma-attach) .ma-reply { padding-right: 46px; }
 .ma-attach {
-  position: absolute; top: 6px; right: 20px; width: 34px; height: 34px; padding: 7px; border: 0; border-radius: 7px;
+  position: absolute; top: 6px; right: 20px; width: 34px; height: 34px; padding: 7px; border: 0; border-radius: var(--r-s);
   background: transparent; color: var(--ma-fg); opacity: .7; cursor: pointer;
 }
 .ma-attach:hover { opacity: 1; background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
@@ -215,8 +257,8 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-thumb { position: relative; }
 .ma-thumb > button { cursor: pointer; padding: 0; }
 .ma-thumb > :first-child {
-  display: block; width: 64px; height: 64px; overflow: hidden; background: rgba(0,0,0,.3);
-  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: 8px;
+  display: block; width: 64px; height: 64px; overflow: hidden; background: var(--well);
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: var(--r-s);
 }
 .ma-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .ma-thumb-remove {
@@ -230,13 +272,13 @@ body { padding: 40px; box-sizing: border-box; }
   display: block; box-sizing: border-box; width: calc(100% - 28px); margin: 0 14px; padding: 8px 10px;
   resize: none; font: inherit; font-size: calc(14px * var(--ma-text-scale)); line-height: 1.35;
   color: var(--ma-fg); background: color-mix(in srgb, var(--ma-fg) 8%, transparent);
-  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: var(--r-s);
 }
 .ma-reply::placeholder { color: var(--ma-fg); opacity: .6; }
 .ma-reply:focus { outline: 2px solid var(--cat); outline-offset: 0; }
 .ma-replies { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 14px 0; }
 .ma-quick {
-  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: var(--r-s);
   background: color-mix(in srgb, var(--cat) 10%, transparent); color: var(--ma-fg);
   padding: 6px 10px; font: inherit; font-size: calc(13px * var(--ma-text-scale)); cursor: pointer;
   max-width: 100%; text-align: left; overflow-wrap: anywhere;
@@ -252,7 +294,7 @@ body { padding: 40px; box-sizing: border-box; }
   display: flex; gap: 6px; align-items: center; margin: 10px 14px 0;
   font-size: calc(12px * var(--ma-text-scale)); font-weight: 700; color: var(--ma-danger);
   background: color-mix(in srgb, var(--ma-danger) 16%, transparent);
-  padding: 5px 9px; border-radius: 7px;
+  padding: 5px 9px; border-radius: var(--r-s);
 }
 /* Close button: the last item in the header band (after the chip), not an overlay —
    keeps it clear of the project name and category chip. */
@@ -267,11 +309,11 @@ body { padding: 40px; box-sizing: border-box; }
 /* ---- actions: Approve (left) always first, big tap targets ---- */
 .ma-actions { display: flex; gap: 9px; margin: 11px 14px 13px; }
 .ma-btn {
-  flex: 1; border: 0; border-radius: 9px; padding: 13px; min-height: 44px;
+  flex: 1; border: 0; border-radius: var(--r-m); padding: 13px; min-height: 44px;
   font-size: calc(16px * var(--ma-text-scale)); font-weight: 600; cursor: pointer;
   color: var(--ma-fg);
 }
-.ma-btn-allow { background: var(--cat); color: #11111b; }
+.ma-btn-allow { background: var(--cat); color: var(--on-accent); }
 .ma-btn-deny, .ma-btn-ask { background: var(--ma-neutral-bg); color: var(--ma-neutral-fg); }
 .ma-btn:hover:not(:disabled) { filter: brightness(1.12); }
 .ma-btn:active:not(:disabled) { transform: translateY(1px); }
@@ -330,11 +372,44 @@ body { padding: 40px; box-sizing: border-box; }
    (brutalist is the deliberate exception — it swaps the beacon for a red header bar).
    =========================================================================== */
 
+/* ===================== THEME: Default ===================== */
+/* The box in the style of the chat: a calm window with thin lines, and color only where it means something. */
+[data-theme="default"] {
+  --ma-bg: #1e1e1e; --ma-bg-solid: #1e1e1e; --ma-fg: #d6d6d6; --ma-radius: 16px;
+  --ma-neutral-bg: #343434; --ma-neutral-fg: #d6d6d6;
+}
+[data-theme="default"] .ma-box:not(.ma-danger) {
+  border: 1px solid color-mix(in srgb, var(--ambient) 45%, var(--line));
+  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse-soft 1.9s ease-in-out infinite;
+}
+@keyframes ma-pulse-soft {
+  0%,100% { box-shadow: 0 0 6px color-mix(in srgb, var(--ambient) 25%, transparent), 0 6px 22px rgba(0,0,0,.5); }
+  50%     { box-shadow: 0 0 22px color-mix(in srgb, var(--ambient) 65%, transparent), 0 6px 22px rgba(0,0,0,.5); }
+}
+[data-theme="default"] .ma-box.ma-calm:not(.ma-danger) { animation: none; }
+[data-theme="default"] .ma-band { background: none; border-bottom-color: var(--hair); padding: 12px 14px 10px; }
+[data-theme="default"] .ma-project { font-weight: 600; color: var(--ma-fg); }
+[data-theme="default"] .ma-chip { letter-spacing: 0; text-transform: none; font-size: calc(12px * var(--ma-text-scale)); font-weight: 600; }
+[data-theme="default"] .ma-glance { font-weight: 600; }
+[data-theme="default"] .ma-headline { font-size: calc(17px * var(--ma-text-scale)); }
+[data-theme="default"] :is(.ma-reply, .ma-quick, .ma-option:not([aria-checked="true"])) { border-color: var(--line); }
+
+/* ===================== THEME: Classic ===================== */
+/* How the box and the settings looked at first. The rest of it is the values at the top. */
+[data-theme="classic"] {
+  --sp-bg: #141420; --sp-bg-2: #1c1c2a; --sp-card: #1c1c2a; --sp-card-border: #2a2a3c; --sp-border: #262636;
+  --sp-fg: #eceaf4; --sp-fg-dim: #8a8a9c; --sp-accent: #8b5cf6; --sp-ok: #4ade80; --sp-danger: #ef4444;
+}
+
 /* ===================== THEME: Glass HUD ===================== */
 [data-theme="glass"] {
   --ma-bg: rgba(30, 30, 46, .45);
   --ma-radius: 16px;
-  --accent: #89b4fa;
+  --accent: #94e2d5; --you: rgba(66, 128, 134, .75);
+  /* No blur: a window can't blur what is behind it. So the big ones are dense enough to read on. */
+  --pane: rgba(24, 26, 42, .86); --side: rgba(14, 16, 28, .9); --well: rgba(0, 0, 0, .26); --raised: rgba(200, 215, 255, .07);
+  --line: rgba(190, 210, 255, .3); --hair: rgba(190, 210, 255, .16);
+  --r-m: 14px; --r-l: 20px; --shape: 50% 50% 50% 16%;
 }
 [data-theme="glass"] .ma-box {
   border-width: 1.5px;
@@ -358,7 +433,10 @@ body { padding: 40px; box-sizing: border-box; }
 [data-theme="brutal"] {
   --ma-bg: #111111; --ma-bg-solid: #111111; --ma-fg: #ffffff;
   --ma-radius: 4px; --ma-border-w: 3px;
-  --accent: #ffde59;
+  --accent: #ffde59; --on-accent: #111111; --ask: #ff914d; --ok: #7ee787; --warn: #ffde59; --new: #c9a0ff;
+  --ma-danger: #ff6b6b; --you: #ffde59; --you-fg: #111111; --side: #000000;
+  --line: #ffffff; --hair: rgba(255, 255, 255, .45); --r-s: 0px; --r-m: 0px; --r-l: 0px;
+  --shape: 0px; --badge: 0px; --lift: 4px 4px 0 #000;
 }
 [data-theme="brutal"] .ma-box { border-color: #111111; }
 [data-theme="brutal"] .ma-band {
@@ -388,7 +466,9 @@ body { padding: 40px; box-sizing: border-box; }
   --ma-bg: #0b0e0b; --ma-bg-solid: #0b0e0b; --ma-fg: #b9f5c0; --ma-radius: 7px;
   --ma-font: var(--ma-mono);
   --ma-neutral-bg: transparent; --ma-neutral-fg: #b9f5c0;
-  --accent: #7cfc9e;
+  --accent: #7cfc9e; --on-accent: #0b0e0b; --work: #6fd8e8; --ask: #ffd866; --ok: #7cfc9e; --warn: #ffd866; --new: #c3b1ff; --idle: #5e8c63;
+  --ma-danger: #ff7b72; --ma-danger-2: #ffd866; --you: #17401f; --you-fg: #d8ffe0; --side: #060806;
+  --line: #2c5c30; --hair: #1d3a1d; --r-s: 3px; --r-m: 5px; --r-l: 7px; --shape: 5px; --badge: 3px; --lift: 0 0 9px rgba(124, 252, 158, .3);
 }
 /* :not(.ma-danger) so the opaque border doesn't cover the rotating danger beacon. */
 [data-theme="terminal"] .ma-box:not(.ma-danger) { border-color: #1d3a1d; }
@@ -416,14 +496,14 @@ body { padding: 40px; box-sizing: border-box; }
    beacon paints inside the border box, so it is NOT clipped (and box-shadow glow renders
    outside regardless), so the pulse and beacon still show. */
 [data-theme="panel"] {
-  --accent: #89b4fa;
+  --side: color-mix(in srgb, var(--accent) 30%, var(--ma-bg-solid)); --shape: 12px;
 }
 [data-theme="panel"] .ma-box {
   display: grid; grid-template-columns: 64px 1fr; align-items: stretch; overflow: hidden;
 }
 [data-theme="panel"] .ma-bigicon {
   display: grid; place-items: center; grid-column: 1; grid-row: 1 / -1;
-  background: var(--cat); color: #11111b;
+  background: var(--cat); color: var(--on-accent);
 }
 [data-theme="panel"] .ma-bigicon svg { width: 30px; height: 30px; }
 [data-theme="panel"] .ma-box > :not(.ma-bigicon) { grid-column: 2; }
@@ -432,7 +512,9 @@ body { padding: 40px; box-sizing: border-box; }
 /* ===================== THEME: VS Code (Claude Code in terminal) ===================== */
 [data-theme="vscode"] {
   --ma-bg: #1e1e1e; --ma-bg-solid: #1e1e1e; --ma-fg: #cccccc; --ma-radius: 6px;
-  --ma-border-w: 1.5px; --accent: #d98a5e;
+  --ma-border-w: 1.5px; --accent: #d98a5e; --work: #4daafc; --ask: #e9c35b; --ok: #89d185; --warn: #e9c35b; --new: #c586c0;
+  --ma-danger: #f48771; --you: #4a3528; --you-fg: #f7ebe2; --side: #181818; --line: #454545; --hair: #333333;
+  --r-s: 4px; --r-m: 6px; --r-l: 8px; --shape: 4px; --badge: 4px;
   --ma-neutral-bg: #2a2d2e; --ma-neutral-fg: #cccccc;
 }
 [data-theme="vscode"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 60%, #333); }
@@ -445,7 +527,9 @@ body { padding: 40px; box-sizing: border-box; }
 /* ===================== THEME: Claude (desktop app) ===================== */
 [data-theme="claude"] {
   --ma-bg: #2b2724; --ma-bg-solid: #2b2724; --ma-fg: #f5efe7; --ma-radius: 14px;
-  --accent: #d97757;
+  --accent: #d97757; --ask: #e9b44c; --ok: #9dc88d; --warn: #e9b44c; --new: #b9a5e0; --ma-danger: #ee7f7f; --ma-danger-2: #e9b44c;
+  --you: #5c3b2e; --you-fg: #fdf3ea; --side: #211e1b;
+  --shape: 50% 50% 42% 42% / 60% 60% 34% 34%; /* a pebble */
   --ma-neutral-bg: #3a352f; --ma-neutral-fg: #f5efe7;
 }
 [data-theme="claude"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 55%, transparent); }
@@ -455,53 +539,3 @@ body { padding: 40px; box-sizing: border-box; }
 [data-reduce-motion="1"] .ma-box,
 [data-reduce-motion="1"] .ma-box.ma-danger { animation: ma-fade 160ms ease-out both; }
 [data-reduce-motion="1"] .ma-box.ma-danger::after { animation: none; }
-
-/* ============================================================================
-   SHARED PANEL SURFACE TOKENS (settings panel + AI window)
-   --sp-* custom properties for the two "workbench" windows (tray settings panel,
-   AI settings & benchmark window). Base values here; per-theme blocks re-skin
-   them to match the alert-box theme above. settings.css/ai-window.css consume
-   these via var(--sp-*) but never redeclare them.
-   ============================================================================ */
-:root {
-  --sp-bg: #141420;        /* panel surface (neon default) */
-  --sp-bg-2: #1c1c2a;      /* elevated surface */
-  --sp-card: var(--sp-bg-2);            /* card surface (themes restyle via --sp-bg-2) */
-  --sp-card-border: #2a2a3c;
-  --sp-border: #262636;
-  --sp-fg: #eceaf4;
-  --sp-fg-dim: #8a8a9c;
-  --sp-accent: #8b5cf6;    /* toggles / slider / selected swatch */
-  /* semantic per-control accents (themes may override) */
-  --sp-ok: #4ade80;        /* alerts hero, status pill */
-  --sp-ai: #89b4fa;        /* Local AI status card */
-  --sp-media: #8b5cf6;     /* sound / volume */
-  --sp-code: #3b82f6;      /* VS Code */
-  --sp-game: #f97316;      /* game mode */
-  --sp-warn: #fbbf24;      /* focus section */
-  --sp-danger: #ef4444;    /* quit */
-  --sp-radius: 16px;
-  --sp-font: var(--ma-font, "Segoe UI", system-ui, sans-serif);
-}
-
-/* Glass HUD */
-[data-theme="glass"] {
-  --sp-bg: rgba(25, 25, 37, .55); --sp-bg-2: rgba(40, 40, 60, .45);
-  --sp-border: rgba(180, 190, 254, .25); --sp-accent: #94e2d5; --sp-radius: 18px;
-  --sp-card: rgba(40, 40, 60, .45); --sp-card-border: rgba(180, 190, 254, .25);
-}
-/* Brutalist */
-[data-theme="brutal"] {
-  --sp-bg: #111111; --sp-bg-2: #1b1b1b; --sp-border: #ffffff; --sp-fg: #ffffff;
-  --sp-accent: #fab387; --sp-radius: 4px;
-  --sp-card: #1b1b1b; --sp-card-border: #ffffff;
-}
-/* Terminal / CRT */
-[data-theme="terminal"] {
-  --sp-bg: #0b0e0b; --sp-bg-2: #0d130d; --sp-border: #1d3a1d;
-  --sp-fg: #b9f5c0; --sp-fg-dim: #5e8c63; --sp-accent: #7CFC9E; --sp-radius: 7px;
-  --sp-font: var(--ma-mono, ui-monospace, monospace);
-  --sp-card: #0d130d; --sp-card-border: #1d3a1d; --sp-ok: #7CFC9E; --sp-media: #7CFC9E; --sp-code: #7CFC9E; --sp-game: #ffd866; --sp-warn: #ffd866; --sp-danger: #ff6b6b;
-}
-/* Big-icon panel — keeps the dark surface but uses the panel accent. */
-[data-theme="panel"] { --sp-accent: #fab387; }

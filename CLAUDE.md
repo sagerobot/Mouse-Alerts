@@ -34,9 +34,10 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
   embedded in the daemon and installed by `addon.rs`.
 - `omp-extension/` — the OMP extension (see "OMP"); embedded and installed the same way.
 - `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
-  `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
+  `settings_window.rs` (settings commands + `AppState`), `lib.rs` (setup/tray/pipe spawn).
+- `app/src-tauri/src/host.rs` + `omp.rs` — OMP without a terminal (see "OMP in the background").
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
-  (the tray panel), `ai-window.ts` (the AI settings & benchmark window), tested with Vitest.
+  (the settings, a view of the chat window), `ai-window.ts` (the AI settings & benchmark window), tested with Vitest.
 
 Flow: agent hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` → box at cursor →
 user clicks → decision back through the pipe → hook → agent.
@@ -129,7 +130,7 @@ the same problem; there the session's next status closes the box (see "The dock"
 paused to wait on a background task — the hook reads the `Stop` payload's `background_tasks`
 array (Claude Code ≥ 2.1.145) and sets `Request.has_background_tasks`; the daemon suppresses
 via `server::suppress_notification` when `classify::Config.suppress_on_background_tasks`
-(default `true`, toggled in the tray panel's **Attention** drawer) is on. Only Notifications
+(default `true`, toggled in the settings) is on. Only Notifications
 are affected (Approval/Question never carry the flag); older Claude Code omits the field, so
 it degrades to always-notify. This is why a `Stop` notification can legitimately show no box.
 
@@ -197,10 +198,22 @@ free. Finished turns still pop a box; the user wants to be told.
   own connection. "Finished" comes from the notification itself. Codex tells us nothing, so it isn't listed.
 - **Gone:** a session is dropped when it says so or when its process (`pid` + start time) is. The list
   survives a restart of the daemon in `agents.json`, without what agents said.
-- **Clicking** (`dock_open`): an approval or question that left the box unanswered is parked in
-  `presenter::alert` rather than answered with Ask (the agents show their own prompt meanwhile), and
-  `AlertQueue::prefer` puts the picked one in the box at once. Any other opens the chat window. A session
-  without a file brings its terminal to the front, if its tab is active.
+- **Clicking** (`dock_open`) opens the chat, which shows what the agent asks (`ask.ts`). `chat_answer` answers
+  it by alert id; `presenter::alert` races that against the box. An approval or question that left the box
+  unanswered is parked there rather than answered with Ask (the agents show their own prompt meanwhile). A
+  session without a file gets its parked alert back in the box (`AlertQueue::prefer`), or else its terminal.
+- **No box while the bubbles or the chat are out** (`dock::is_open`): the bubble calls instead (`calling` in
+  `dock-ui.ts`). `in_box` holds the alert until they have been away for `SNOOZE`, and drops a notification
+  that was dealt with by then.
+- **Hidden** (`dock_hide`): the session stays in the roster, only its bubble goes. Asking something or
+  opening its chat brings it back.
+- **Ending** (`session_end`): a background one through its host; an OMP one gets `end` on its listening line;
+  what is left after that is killed by pid, if that process still is the same one.
+- **Icons** (`icons.rs`): the user's choice (`icons` in the config, by git root), else the icon file nearest
+  the project's root, else the emoji of the title or initials.
+- **Cache timer:** `Transcript::cache` reads the time and lifetime from the usage of the last answer. OMP can
+  keep a cache alive for longer, so it is the least that is left.
+- **Usage** (`usage.rs`): `omp usage --json` and `agy usage --json`, at most every 5 minutes.
 - **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with
   `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The
   page asks once a second; only what was added is read and sent. OMP's file is a tree (going back starts a
@@ -209,8 +222,20 @@ free. Finished turns still pop a box; the user wants to be told.
   the same bubbles in the same place (`chat_pop` returns the offset), so the swap doesn't show, and the panel
   grows out of the strip behind them. It goes back after sending, on Esc and on losing focus, unless pinned.
   Dragging an edge resizes it around the dock (`chat_resize`); the size is kept in `chat_size`.
+- **Where it is** (`classify::DockPlace`): a side, the top, the bottom, or a corner, where the bubbles fan out
+  (`fan.ts`). Dragging snaps it live (`dock_drag`). The page gets it as body classes: `flat`, `corner`, `right`, `bottom`.
+- **Each half of a bubble has its own card** (`halves.ts`, setting `dock_halves`): the to-do list by the screen
+  edge, the messages on the other half, both with Shift. Shift is polled (`shift_held`), as the dock never has the
+  keyboard. The half only changes once the mouse rests on it, since the way to the card leads over it.
+- **The plan and the helpers** (`work.ts`) are the same in that card and above the chat's message field. What a
+  helper was asked is read once from the start of its file, its report from OMP's `<Name>.md`.
+- **The settings** are a view of the chat window (`#settings`), opened by the gear or the tray icon.
 - **Right-clicking a bubble** puts a field in its card. The dock can't take the keyboard otherwise, so that
   clicking it leaves the user where they are; `dock_type` lets it for as long as they type.
+- **Starting an agent** (`start.ts`, `roles.rs`): folder, program, role. Our roles are in `app/src-tauri/roles/*.md`, the
+  user's in `%APPDATA%\mouse-alerts\my-agents.json`. The brief is kept per session in `briefs\<session>.md` and goes
+  along as `--append-system-prompt` each time OMP is started for it, or the chat would lose its role. Codex is
+  asked to read the file instead.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
   no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
   the line of its alert, once it is done.
@@ -238,10 +263,25 @@ OMP loads it at session start.
   `session_id`, so a project's older hand-made OMP bridge doesn't alert twice.
 - To test: a temp `PI_CODING_AGENT_DIR` with a `models.yml` provider pointing at a fake local server.
 
-Settings live in `classify::Config` → persisted to
-`%APPDATA%\mouse-alerts\config.toml`, edited in the tray panel.
+### OMP in the background
 
-Pause / exit-fullscreen (tray panel → **Media** drawer):
+- Each one has a host: a copy of `app.exe` (`%APPDATA%\mouse-alerts\bin`) started with `--host`, which runs
+  `omp --mode rpc-ui` and passes its JSON lines through the pipe `mouse-alerts-omp-<session>`. So agents survive
+  a rebuild or restart of the app, which finds them again by listing the pipes (`omp::run`).
+- Our extension works there as in a terminal: alerts, questions, approvals and statuses come from it. With
+  `MOUSE_ALERTS_BACKGROUND=1` its requests are `patient`: nobody else can answer, so they wait forever and are
+  asked again after the app was away. RPC `form` requests are ignored for that reason; the other dialogs
+  (plans, logins, other extensions) become questions in `omp::asked`.
+- The conversation still comes from the session file. RPC only adds what isn't in it yet (`Live`).
+- `omp_do` takes only the commands the page needs. OMP makes no titles in this mode, so the first message is it.
+- When testing, start the app through `explorer.exe`: a shell that kills its children takes the hosts along.
+
+## Settings
+
+Settings live in `classify::Config` → persisted to
+`%APPDATA%\mouse-alerts\config.toml`, edited in the settings.
+
+Pause / exit-fullscreen (settings → **Alerts and sound**):
 
 - `pause_on_alert` (default `true`), `exit_fullscreen_on_alert` (default `false`),
   `game_mode` (default `false`; a master switch that suppresses the other two and
@@ -294,7 +334,7 @@ Code without leaving the mouse.
   fired on any numbered list, not just menus; the AI suggestions cover menu answers now.)
   The last message is cached from the **Stop** hook (`last_assistant_message`, else parsed
   from `transcript_path`) via `Presenter::observe`.
-- Edit replies/rules in the tray panel's **Quick Replies** drawer. Config lives in
+- Edit replies/rules on the settings' **Quick replies** page. Config lives in
   `classify::Config.quick_reply` (`[quick_reply]` + `[[quick_reply.rule]]` in `config.toml`).
 - Tray **Test palette** shows the palette on demand (targets the current foreground window).
 - **Per-project cache:** `app/src-tauri/src/turn_cache.rs`'s `TurnStore` keyed by project name
@@ -327,7 +367,7 @@ nothing arrived. Notifications only — Approval/Question boxes never get a slot
 
 **AI settings & benchmark:** AI config and model benchmark live in a dedicated **AI settings &
 benchmark** window (`app/src/ai-window.ts`), opened from the tray context menu or the **Quick
-Replies** drawer's "Open AI settings…" button; the drawer keeps only the enable toggle. The
+replies** page's "Open AI settings…" button; the page keeps only the enable toggle. The
 benchmark runs several installed models against compiled-in scenarios (plus the latest real
 exchange when cached), timing cold/warm latency; results display in a **sortable comparison table**
 or **side-by-side per-scenario view**. The last run persists to `%APPDATA%\mouse-alerts\benchmark.json`
@@ -347,6 +387,13 @@ the project's next Stop turn. Explicitly user-initiated, so NOT suppressed by `g
 failures degrade silently (stderr only): capture timeout shows "Couldn't grab the prompt" (plus a
 best-effort Esc, since Esc Esc on an empty input opens Claude Code's rewind menu); LLM failure
 shows "Nothing vague found".
+
+## Themes
+
+`theme.css` holds every color, corner and bubble shape as tokens on `[data-theme]`; no other CSS file may have a
+color of its own. `default` is the dock's look, `classic` the box's from before 0.3. Dreamwave Drive's site imports
+`theme.css`, `chat.css`, `chat.html`, `dock-ui.ts` and `chat-ui.ts`: new fields there stay optional, new elements
+`hidden`.
 
 ## Box-show diagnostics & recovery
 

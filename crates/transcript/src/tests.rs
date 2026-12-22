@@ -65,6 +65,24 @@ fn texts(t: &Transcript) -> Vec<&str> {
 const EVER: SystemTime = SystemTime::UNIX_EPOCH;
 
 #[test]
+fn knows_how_long_the_conversation_is_remembered() {
+    let of = |agent, usage: &[&str]| {
+        let mut t = Transcript::new(agent, PathBuf::new());
+        for (i, usage) in usage.iter().enumerate() {
+            t.line(0, &format!(r#"{{"type":"assistant","id":"{i}","timestamp":"t{i}","message":{{"role":"assistant","content":[],"usage":{usage}}}}}"#));
+        }
+        t.cache().cloned()
+    };
+    let hour = r#"{"input":4,"output":10,"cacheRead":100,"cacheWrite":20,"cttl":{"ephemeral1h":20}}"#;
+    assert_eq!(of(Agent::Omp, &[hour]), Some(Cache { at: "t0".into(), lasts: 3600, tokens: 134 }));
+    let used = r#"{"input":4,"output":0,"cacheRead":120,"cacheWrite":0}"#;
+    assert_eq!(of(Agent::Omp, &[hour, used]), Some(Cache { at: "t1".into(), lasts: 3600, tokens: 124 }));
+    assert_eq!(of(Agent::Omp, &[used]), None); // another service, which doesn't say
+    let claude = r#"{"input_tokens":2,"cache_creation_input_tokens":5,"cache_read_input_tokens":0,"output_tokens":1,"cache_creation":{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":5}}"#;
+    assert_eq!(of(Agent::Claude, &[claude]).map(|c| c.lasts), Some(300));
+}
+
+#[test]
 fn follows_an_omp_session_as_it_grows() {
     let dir = Folder::new();
     let file = dir.write("s.jsonl", &[
@@ -147,7 +165,8 @@ fn a_finished_to_do_list_goes_once_the_user_moves_on() {
 fn lists_the_omp_sub_agents_at_work() {
     let dir = Folder::new();
     let main = dir.write("s.jsonl", &[omp(1, 0, asks("Go"))]);
-    let busy = [omp(1, 0, asks("Do it")), omp(2, 1, call("c", "read", json!({"path": "src/rocks.gd:1-20"})))];
+    let init = json!({"type": "session_init", "id": "1", "timestamp": "t0", "task": "Complete assignment thoroughly:\n\n# Target\nShape `rocks`.\nAll **six**."});
+    let busy = [init, omp(3, 1, call("b", "bash", json!({"i": "Counting rocks"}))), omp(4, 3, says("Found six.")), omp(2, 4, call("c", "read", json!({"path": "src/rocks.gd:1-20"})))];
     dir.write("s/FrostRock2.jsonl", &busy);
     dir.write("s/changes.jsonl", &busy);
     dir.write("s/Exited.jsonl", &[omp(1, 0, says("Bye")), json!({"type": "custom", "customType": "session_exit", "id": "9"})]);
@@ -156,7 +175,11 @@ fn lists_the_omp_sub_agents_at_work() {
     let mut t = open(Agent::Omp, &main);
     let g = t.glimpse(EVER);
     assert_eq!(g.agents.iter().map(|a| (a.name.as_str(), a.now.as_ref().unwrap().text.as_str())).collect::<Vec<_>>(), [("Frost Rock 2", "Reading rocks.gd:1-20")]);
+    let rock = &g.agents[0];
+    assert_eq!((rock.task.as_str(), rock.since.as_str(), rock.said.as_deref()), ("Shape rocks. All six.", "t0", Some("Found six.")));
     assert_eq!(g.agents_done, 2);
+    assert_eq!(g.finished.iter().map(|f| (f.name.as_str(), f.said.as_str())).collect::<std::collections::HashMap<_, _>>(),
+        [("Exited", "Bye"), ("Reported", "Done")].into());
     // Of a process that is gone.
     assert_eq!(t.glimpse(SystemTime::now() + Duration::from_secs(60)).agents, []);
 }
@@ -239,6 +262,51 @@ fn finds_a_session_by_its_id_only() {
     assert_eq!(homes.find("ab-12"), Some((Agent::Omp, one)));
     assert_eq!(homes.find("cd-34"), Some((Agent::Claude, two)));
     assert_eq!((homes.find("12"), homes.find(""), homes.find("../C--P/cd-34")), (None, None, None));
+}
+
+#[test]
+fn a_step_tells_what_it_was_given_and_what_came_out() {
+    let dir = Folder::new();
+    let call = |id: &str, name: &str, args: Value| json!({"type": "toolCall", "id": id, "name": name, "arguments": args});
+    let file = dir.write("s.jsonl", &[
+        omp(1, 0, json!({"role": "assistant", "content": [
+            call("a", "bash", json!({"command": "cargo test", "i": "Testing", "timeout": 60})), call("b", "edit", json!({"input": "x"}))]})),
+        omp(2, 1, json!({"role": "toolResult", "toolCallId": "b", "toolName": "edit", "content": [{"type": "text", "text": "ok"}], "details": {"diff": "-a\n+b"}})),
+    ]);
+    let mut t = open(Agent::Omp, &file);
+    assert_eq!(t.step(0), Some(Detail { input: "cargo test\ntimeout: 60".into(), output: None, diff: None }));
+    assert_eq!(t.step(1), Some(Detail { input: "x".into(), output: Some("ok".into()), diff: Some("-a\n+b".into()) }));
+    add(&file, &[omp(3, 2, json!({"role": "toolResult", "toolCallId": "a", "toolName": "bash", "content": [{"type": "text", "text": "x".repeat(30_000)}]}))]);
+    t.update().unwrap();
+    assert!(t.step(0).unwrap().output.unwrap().ends_with("… and more"));
+    assert_eq!(t.step(2), None);
+
+    let file = dir.write("c.jsonl", &[
+        json!({"type": "assistant", "message": {"role": "assistant", "id": "m", "content": [{"type": "tool_use", "id": "q", "name": "Read", "input": {"file_path": "C:\\a.txt"}}]}}),
+        json!({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "q", "content": "hello"}]}}),
+    ]);
+    let t = open(Agent::Claude, &file);
+    assert_eq!(t.step(0), Some(Detail { input: "file_path: C:\\a.txt".into(), output: Some("hello".into()), diff: None }));
+}
+
+#[test]
+fn lists_past_chats_newest_first_with_what_they_were_about() {
+    let dir = Folder::new();
+    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude") };
+    let old = dir.write("omp/sessions/-P/2026-01-01T00_ab-12.jsonl", &[
+        json!({"type": "title", "title": "Fix the build"}), json!({"type": "session", "id": "ab-12", "cwd": "C:\\P"}), omp(1, 0, asks("it fails")),
+    ]);
+    File::options().write(true).open(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(60)).unwrap();
+    dir.write("omp/sessions/-P/2026-01-02T00_never-used.jsonl", &[json!({"type": "session", "id": "never-used", "cwd": "C:\\P"})]);
+    dir.write("omp/sessions/-P/2026-01-01T00_ab-12/Helper.jsonl", &[omp(1, 0, asks("a helper's own"))]);
+    dir.write("claude/projects/C--Q/cd-34.jsonl", &[
+        json!({"type": "user", "cwd": "C:\\Q", "message": {"role": "user", "content": "<system-reminder>x</system-reminder>Plan a trip\nto Rome"}}),
+        json!({"type": "ai-title", "aiTitle": "Trip to Rome"}),
+    ]);
+    let past = homes.past(10);
+    let about: Vec<_> = past.iter().map(|p| (p.session.as_str(), p.cwd.as_str(), p.title.as_str(), p.first.as_str())).collect();
+    assert_eq!(about, [("cd-34", "C:\\Q", "Trip to Rome", "Plan a trip to Rome"), ("ab-12", "C:\\P", "Fix the build", "it fails")]);
+    assert_eq!(homes.past(1).len(), 1);
 }
 
 #[test]

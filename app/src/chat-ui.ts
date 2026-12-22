@@ -1,4 +1,5 @@
-import type { Agent, Glimpse } from "./dock-ui";
+import type { Ask } from "./ask";
+import type { Agent, Cache, Glimpse } from "./dock-ui";
 import { answersFor, gist } from "./gist";
 import { showMarkdown, type MessageHandlers } from "./markdown";
 
@@ -9,7 +10,12 @@ export type Item = {
   text: string;
   pictures: string[];
   failed: boolean;
+  /** To ask for what a step did exactly. */
+  number?: number;
 };
+
+/** What a step did: `Detail` in `transcript`. */
+export type Detail = { input: string; output: string | null; diff: string | null };
 
 /** What `chat_read` answers. */
 export type News = {
@@ -31,6 +37,13 @@ export type News = {
   unread: number[];
   /** Nobody has touched the PC for a while. */
   away: boolean;
+  /** What it asks the user. */
+  asks?: Ask[];
+  /** It runs without a terminal. */
+  background?: boolean;
+  agent?: "omp" | "claude";
+  folder?: string;
+  cache?: Cache | null;
 };
 
 export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
@@ -38,6 +51,8 @@ export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
   picture: (name: string) => Promise<string>;
   /** Show a picture large, starting from the element it is shown in. */
   enlarge: (name: string, from: HTMLElement) => void;
+  /** Get what step `number` did. */
+  step?: (number: number) => Promise<Detail>;
 };
 
 /** The conversation with `news` in it. Unchanged items stay the same objects. */
@@ -133,6 +148,34 @@ function pictures(names: string[], on: ChatHandlers): HTMLElement {
   }));
 }
 
+/** The steps the user has open, which stay open when more come in. */
+export const openSteps = new Set<number>();
+
+function detail({ input, output, diff }: Detail): HTMLElement[] {
+  const lines = diff?.split("\n").map((line) =>
+    element("span", line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "", `${line}\n`));
+  return [
+    ...(lines ? [element("pre", "diff", ...lines)] : input ? [element("pre", "", input)] : []),
+    ...(output && !lines ? [element("pre", "output", output)] : []),
+  ];
+}
+
+/** A step, which opens to show what it did. */
+function stepLine(item: Item, on: ChatHandlers): HTMLElement {
+  const { number } = item;
+  if (number === undefined || !on.step) return element("li", "", item.text);
+  const what = document.createElement("details");
+  const body = element("div", "detail");
+  what.append(element("summary", "", item.text), body);
+  what.addEventListener("toggle", () => {
+    if (!what.open) return void openSteps.delete(number);
+    openSteps.add(number);
+    on.step!(number).then((found) => body.replaceChildren(...detail(found)), () => body.replaceChildren("There is nothing more to see."));
+  });
+  what.open = openSteps.has(number);
+  return element("li", "", what);
+}
+
 /** A group of items as it shows. What agents write is never parsed as HTML. */
 export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): HTMLElement {
   const [first] = group;
@@ -142,7 +185,8 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
     const count = group.length === 1 ? "" : `${group.length} steps, last: `;
     const list = document.createElement("details");
     list.append(element("summary", "", `${count}${group.at(-1)!.text}`), element("ol", "", ...group.map((s) => {
-      const line = element("li", s.failed ? "failed" : "", s.text);
+      const line = stepLine(s, on);
+      line.classList.toggle("failed", s.failed);
       if (s.failed) line.title = "This didn't work";
       return line;
     })));

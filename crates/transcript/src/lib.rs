@@ -17,8 +17,20 @@ use serde_json::Value;
 const TAIL: u64 = 512 * 1024;
 /// Bytes before the place we stopped, to notice that the file was rewritten.
 const CHECK: usize = 64;
+/// A step shows no more of its input or outcome than this.
+const DETAIL_CHARS: usize = 20_000;
+/// A sub-agent's assignment is within this much of the start of its file, after the system prompt.
+const HEAD: u64 = 512 * 1024;
+/// How much to show of what a sub-agent was asked, and of what it said.
+const ABOUT_CHARS: usize = 400;
+const STEPS_BEFORE: usize = 4;
+const MOST_FINISHED: usize = 12;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+mod past;
+pub use past::Past;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Agent {
     Omp,
     Claude,
@@ -72,6 +84,13 @@ pub struct Item {
     pub pictures: Vec<String>,
     /// A step that went wrong.
     pub failed: bool,
+    /// For [`Transcript::step`].
+    pub number: usize,
+    /// Where in the file a step's call is, and its result: the start of the line.
+    #[serde(skip)]
+    call: Option<(u64, String)>,
+    #[serde(skip)]
+    result: Option<u64>,
     /// [`Transcript::version`] when it last changed.
     #[serde(skip)]
     version: u64,
@@ -101,8 +120,62 @@ pub struct Step {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SubAgent {
     pub name: String,
+    /// The start of what it was asked to do.
+    pub task: String,
+    /// When it was started, ISO 8601.
+    pub since: String,
     /// `None` while it thinks.
     pub now: Option<Step>,
+    /// The last thing it said.
+    pub said: Option<String>,
+    /// The steps before `now`, the last one first.
+    pub before: Vec<PastStep>,
+    pub todos: Vec<Todo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PastStep {
+    pub text: String,
+    pub failed: bool,
+}
+
+/// A sub-agent that is done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Finished {
+    pub name: String,
+    pub task: String,
+    /// The start of what it reported.
+    pub said: String,
+    /// When, in ms since 1970.
+    pub at: u64,
+}
+
+/// What stays the same of a sub-agent, and its file.
+struct Sub {
+    file: Transcript,
+    task: String,
+    since: String,
+}
+
+/// What the AI service still remembers of the conversation. Once that ran out, the next message has all of
+/// it read again, at full price.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Cache {
+    /// When it was last used, ISO 8601, and for how many seconds it is kept from then.
+    pub at: String,
+    pub lasts: u32,
+    pub tokens: u64,
+}
+
+/// What a step did exactly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Detail {
+    /// What it was given, as text.
+    pub input: String,
+    /// What came out; `None` while it is at it.
+    pub output: Option<String>,
+    /// The lines it changed in a file, each with `+`, `-` or a space in front.
+    pub diff: Option<String>,
 }
 
 /// What a session is up to.
@@ -115,6 +188,8 @@ pub struct Glimpse {
     /// The ones at work.
     pub agents: Vec<SubAgent>,
     pub agents_done: usize,
+    /// The last few of those, the newest first.
+    pub finished: Vec<Finished>,
 }
 
 struct Entry {
@@ -148,7 +223,8 @@ pub struct Transcript {
     /// The user has said something since the list last changed.
     todos_are_old: bool,
     cwd: String,
-    subs: HashMap<PathBuf, Transcript>,
+    cache: Option<Cache>,
+    subs: HashMap<PathBuf, Sub>,
 }
 
 #[derive(Deserialize)]
@@ -193,6 +269,33 @@ struct Message<'a> {
     is_error: bool,
     #[serde(borrow)]
     details: Option<&'a RawValue>,
+    usage: Option<Usage>,
+}
+
+/// The tokens of one answer, as OMP and Claude Code write them.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Usage {
+    #[serde(alias = "input_tokens")]
+    input: u64,
+    #[serde(alias = "output_tokens")]
+    output: u64,
+    #[serde(rename = "cacheRead", alias = "cache_read_input_tokens")]
+    read: u64,
+    #[serde(rename = "cacheWrite", alias = "cache_creation_input_tokens")]
+    written: u64,
+    /// How long what was written is kept.
+    #[serde(rename = "cttl", alias = "cache_creation")]
+    kept: Option<Kept>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Kept {
+    #[serde(rename = "ephemeral1h", alias = "ephemeral_1h_input_tokens")]
+    hour: u64,
+    #[serde(rename = "ephemeral5m", alias = "ephemeral_5m_input_tokens")]
+    minutes: u64,
 }
 
 #[derive(Deserialize)]
@@ -241,7 +344,7 @@ impl Transcript {
         Self {
             agent, path, is_sub: false, read: 0, check: Vec::new(), version: 0, rewritten: 0, entries: Vec::new(),
             ids: HashMap::new(), items: Vec::new(), open: Vec::new(), message: None, todos: Vec::new(),
-            tasks: HashMap::new(), making: HashMap::new(), todos_are_old: false, cwd: String::new(), subs: HashMap::new(),
+            tasks: HashMap::new(), making: HashMap::new(), todos_are_old: false, cwd: String::new(), cache: None, subs: HashMap::new(),
         }
     }
 
@@ -249,9 +352,18 @@ impl Transcript {
         self.version
     }
 
+    pub fn agent(&self) -> Agent {
+        self.agent
+    }
+
     /// The folder the session works in.
     pub fn cwd(&self) -> &str {
         &self.cwd
+    }
+
+    /// `None` when the service doesn't say how long it remembers.
+    pub fn cache(&self) -> Option<&Cache> {
+        self.cache.as_ref()
     }
 
     /// Read what was added to the file.
@@ -308,7 +420,7 @@ impl Transcript {
             ("message" | "user" | "assistant", Some(message)) if !line.is_meta => {
                 if let Ok(message) = serde_json::from_str::<Message>(message.get()) {
                     let pictures = pictures_in(at, raw);
-                    self.message(line.timestamp, message, pictures, line.tool_use_result);
+                    self.message(at, line.timestamp, message, pictures, line.tool_use_result);
                 }
             }
             // What the user typed while Claude was at work.
@@ -337,7 +449,8 @@ impl Transcript {
         }
     }
 
-    fn message(&mut self, at: String, message: Message, pictures: Vec<String>, result: Option<&RawValue>) {
+    /// `place` is where the line starts.
+    fn message(&mut self, place: u64, at: String, message: Message, pictures: Vec<String>, result: Option<&RawValue>) {
         let content = message.content.map_or("null", |c| c.get());
         let parts: Vec<Part> = if content.starts_with('"') {
             let text = serde_json::from_str(content).ok();
@@ -356,10 +469,19 @@ impl Transcript {
                 for part in results {
                     let call = part.tool_use_id.as_deref().unwrap_or_default();
                     self.task_made(call, result);
-                    self.close(call, part.is_error, pictures.take().unwrap_or_default());
+                    self.close(place, call, part.is_error, pictures.take().unwrap_or_default());
                 }
             }
             "assistant" => {
+                if let Some(usage) = message.usage.filter(|u| u.input + u.read + u.written > 0) {
+                    let lasts = match usage.kept {
+                        Some(Kept { minutes: 1.., .. }) => Some(5 * 60),
+                        Some(Kept { hour: 1.., .. }) => Some(60 * 60),
+                        _ => self.cache.as_ref().map(|c| c.lasts),
+                    };
+                    self.cache = lasts.filter(|_| usage.read + usage.written > 0)
+                        .map(|lasts| Cache { at: at.clone(), lasts, tokens: usage.input + usage.read + usage.written + usage.output });
+                }
                 if message.id.is_none() || message.id != self.message {
                     self.open.clear(); // whatever had no result by now won't get one
                     self.message = message.id;
@@ -371,8 +493,9 @@ impl Transcript {
                             let args = part.arguments.unwrap_or_default();
                             let call = part.id.unwrap_or_default();
                             self.plan(&call, &tool, &args);
-                            self.open.push((call, self.items.len()));
+                            self.open.push((call.clone(), self.items.len()));
                             self.push(Who::Step, at.clone(), describe(&tool, &args, part.intent), Vec::new());
+                            self.items.last_mut().unwrap().call = Some((place, call));
                         }
                         _ => {}
                     }
@@ -382,7 +505,7 @@ impl Transcript {
                 if let Some(phases) = message.details.filter(|_| message.tool_name == "todo").and_then(|d| serde_json::from_str::<Phases>(d.get()).ok()) {
                     self.set_phases(phases);
                 }
-                self.close(&message.tool_call_id.unwrap_or_default(), message.is_error, pictures);
+                self.close(place, &message.tool_call_id.unwrap_or_default(), message.is_error, pictures);
             }
             _ => {}
         }
@@ -405,14 +528,16 @@ impl Transcript {
     }
 
     fn push(&mut self, who: Who, at: String, text: String, pictures: Vec<String>) {
-        self.items.push(Item { who, at, text, pictures, failed: false, version: self.version });
+        let number = self.items.len();
+        self.items.push(Item { who, at, text, pictures, failed: false, number, call: None, result: None, version: self.version });
     }
 
-    /// The step that made `call` is over.
-    fn close(&mut self, call: &str, failed: bool, pictures: Vec<String>) {
+    /// The step that made `call` is over; the line that says so starts at `at`.
+    fn close(&mut self, at: u64, call: &str, failed: bool, pictures: Vec<String>) {
         let Some(place) = self.open.iter().position(|(id, _)| id == call) else { return };
         let item = &mut self.items[self.open.remove(place).1];
         item.failed = failed;
+        item.result = Some(at);
         item.pictures = pictures;
         item.version = self.version;
     }
@@ -502,11 +627,7 @@ impl Transcript {
     /// The bytes of a picture in the conversation. `homes` is where OMP keeps them.
     pub fn picture(&self, name: &str, homes: &Homes) -> Option<Vec<u8>> {
         let (at, n) = name.split_once(':')?;
-        let mut file = File::open(&self.path).ok()?;
-        file.seek(SeekFrom::Start(at.parse().ok()?)).ok()?;
-        let mut line = Vec::new();
-        io::BufRead::read_until(&mut io::BufReader::new(file), b'\n', &mut line).ok()?;
-        let line: Value = serde_json::from_slice(&line).ok()?;
+        let line = self.line_at(at.parse().ok()?)?;
         let mut found = Vec::new();
         images(&line, &mut found);
         let image = found.get(n.parse::<usize>().ok()?)?;
@@ -518,27 +639,59 @@ impl Transcript {
         }
     }
 
+    fn line_at(&self, at: u64) -> Option<Value> {
+        let mut file = File::open(&self.path).ok()?;
+        file.seek(SeekFrom::Start(at)).ok()?;
+        let mut line = Vec::new();
+        io::BufRead::read_until(&mut io::BufReader::new(file), b'\n', &mut line).ok()?;
+        serde_json::from_slice(&line).ok()
+    }
+
+    /// What step `number` did exactly.
+    pub fn step(&self, number: usize) -> Option<Detail> {
+        let item = self.items.get(number)?;
+        let (at, call) = item.call.as_ref()?;
+        let line = self.line_at(*at)?;
+        let part = line["message"]["content"].as_array()?.iter().find(|p| p["id"] == call.as_str())?;
+        let args = if part["arguments"].is_null() { &part["input"] } else { &part["arguments"] };
+        let result = item.result.and_then(|at| self.line_at(at));
+        let output = result.as_ref().map(|line| {
+            let content = &line["message"]["content"];
+            // Claude Code puts the results of several calls in one message.
+            let own = content.as_array().and_then(|all| all.iter().find(|p| p["tool_use_id"] == call.as_str()));
+            clip(words(own.map_or(content, |p| &p["content"])))
+        });
+        let diff = result.as_ref().and_then(|line| line["message"]["details"]["diff"].as_str()).filter(|d| !d.is_empty());
+        Some(Detail { input: clip(given(args)), output, diff: diff.map(|d| clip(d.to_string())) })
+    }
+
     fn now(&self) -> Option<Step> {
         self.open.last().map(|(_, i)| Step { text: self.items[*i].text.clone(), at: self.items[*i].at.clone() })
     }
 
     /// What it is up to. Its process started at `started`: sub-agents of an earlier one are not at work.
     pub fn glimpse(&mut self, started: SystemTime) -> Glimpse {
-        let (agents, agents_done) = self.sub_agents(started);
+        let (agents, agents_done, finished) = self.sub_agents(started);
         let is_over = self.todos.iter().all(|t| matches!(t.progress, Progress::Done | Progress::Dropped));
         Glimpse {
             now: self.now(),
-            said: self.items.iter().rev().take_while(|i| i.who != Who::User).find(|i| i.who == Who::Agent).map(|i| i.text.clone()),
+            said: self.said().map(str::to_string),
             todos: if is_over && self.todos_are_old { Vec::new() } else { self.todos.clone() },
             agents,
             agents_done,
+            finished,
         }
     }
 
-    fn sub_agents(&mut self, started: SystemTime) -> (Vec<SubAgent>, usize) {
+    /// The last thing it said since the user spoke.
+    fn said(&self) -> Option<&str> {
+        self.items.iter().rev().take_while(|i| i.who != Who::User).find(|i| i.who == Who::Agent).map(|i| i.text.as_str())
+    }
+
+    fn sub_agents(&mut self, started: SystemTime) -> (Vec<SubAgent>, usize, Vec<Finished>) {
         let folder = self.path.with_extension("");
         let folder = if self.agent == Agent::Claude { folder.join("subagents") } else { folder };
-        let (mut at_work, mut done) = (Vec::new(), 0);
+        let (mut at_work, mut done) = (Vec::new(), Vec::new());
         let mut files: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path())
             .filter(|f| f.extension().is_some_and(|e| e == "jsonl") && f.file_stem().is_some_and(|n| n != "changes")).collect();
         files.sort();
@@ -547,8 +700,6 @@ impl Transcript {
             if touched < started {
                 continue;
             }
-            let sub = self.subs.entry(file.clone())
-                .or_insert_with(|| Transcript { is_sub: true, ..Transcript::new(self.agent, file.clone()) });
             let (name, is_done) = match self.agent {
                 Agent::Claude => {
                     let about: Value = std::fs::read(file.with_extension("meta.json")).ok()
@@ -564,13 +715,99 @@ impl Transcript {
                 }
             };
             if is_done {
-                done += 1;
-            } else if sub.update().is_ok() {
-                at_work.push(SubAgent { name, now: sub.now() });
+                done.push((touched, file, name));
+                continue;
+            }
+            let sub = self.sub(file);
+            if sub.file.update().is_ok() {
+                let t = &sub.file;
+                let busy: Vec<usize> = t.open.iter().map(|(_, i)| *i).collect();
+                at_work.push(SubAgent {
+                    name, task: sub.task.clone(), since: sub.since.clone(), now: t.now(), todos: t.todos.clone(),
+                    said: t.said().map(about),
+                    before: t.items.iter().enumerate().rev().filter(|(i, item)| item.who == Who::Step && !busy.contains(i))
+                        .take(STEPS_BEFORE).map(|(_, i)| PastStep { text: i.text.clone(), failed: i.failed }).collect(),
+                });
             }
         }
-        (at_work, done)
+        let count = done.len();
+        done.sort_by(|a, b| b.0.cmp(&a.0));
+        done.truncate(MOST_FINISHED);
+        let finished = done.into_iter().map(|(touched, path, name)| {
+            let report = std::fs::read_to_string(path.with_extension("md")).ok().filter(|r| !r.trim().is_empty());
+            let sub = self.sub(path);
+            let said = report.map(|r| about(&r)).unwrap_or_else(|| {
+                let _ = sub.file.update();
+                sub.file.said().map(about).unwrap_or_default()
+            });
+            let at = touched.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+            Finished { name, task: sub.task.clone(), said, at }
+        }).collect();
+        (at_work, count, finished)
     }
+
+    fn sub(&mut self, path: PathBuf) -> &mut Sub {
+        let agent = self.agent;
+        self.subs.entry(path).or_insert_with_key(|path| {
+            let (task, since) = assignment(path);
+            Sub { file: Transcript { is_sub: true, ..Transcript::new(agent, path.clone()) }, task, since }
+        })
+    }
+}
+
+/// What the sub-agent of `path` was asked to do, and when.
+fn assignment(path: &Path) -> (String, String) {
+    let mut head = Vec::new();
+    let _ = File::open(path).and_then(|f| f.take(HEAD).read_to_end(&mut head));
+    let mut since = String::new();
+    for line in head.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Value>(l).ok()) {
+        if since.is_empty() {
+            since = line["timestamp"].as_str().unwrap_or_default().to_string();
+        }
+        let task = match line["type"].as_str().unwrap_or_default() {
+            "session_init" => line["task"].as_str().unwrap_or_default().to_string(),
+            "user" | "message" if line["message"]["role"] == "user" => typed(&words(&line["message"]["content"])),
+            _ => continue,
+        };
+        if !task.is_empty() {
+            return (about(task.strip_prefix("Complete assignment thoroughly:").unwrap_or(&task)), since);
+        }
+    }
+    (String::new(), since)
+}
+
+/// The start of a longer text, on one line and without its headings.
+fn about(text: &str) -> String {
+    let words = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect::<Vec<_>>().join(" ");
+    let words = words.replace("**", "").replace('`', "");
+    match words.char_indices().nth(ABOUT_CHARS) {
+        Some((end, _)) => format!("{}…", words[..end].trim_end()),
+        None => words,
+    }
+}
+
+fn clip(text: String) -> String {
+    match text.char_indices().nth(DETAIL_CHARS) {
+        Some((end, _)) => format!("{}\n… and more", &text[..end]),
+        None => text,
+    }
+}
+
+/// The text in a message's `content`.
+fn words(content: &Value) -> String {
+    match content {
+        Value::String(text) => text.clone(),
+        parts => parts.as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n\n"),
+    }
+}
+
+/// What a tool was given, to read: the command or code itself, or else a line for each thing.
+fn given(args: &Value) -> String {
+    let Some(map) = args.as_object() else { return words(args) };
+    let main = ["command", "code", "input"].iter().find_map(|k| map.get(*k)?.as_str());
+    let rest = map.iter().filter(|(k, v)| !["i", "intent", "description"].contains(&k.as_str()) && v.as_str() != main)
+        .map(|(k, v)| format!("{k}: {}", v.as_str().map_or_else(|| v.to_string(), str::to_string)));
+    main.map(str::to_string).into_iter().chain(rest).collect::<Vec<_>>().join("\n")
 }
 
 fn modified(file: &Path) -> Option<SystemTime> {

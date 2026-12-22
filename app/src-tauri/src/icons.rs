@@ -1,0 +1,172 @@
+//! The picture on an agent's bubble: what the user chose for its project, else the project's own icon.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use base64::Engine;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::settings_window::AppState;
+
+/// How deep to look for one, and how many files at most.
+const DEEP: usize = 4;
+const MOST_FILES: usize = 4000;
+const MOST_BYTES: u64 = 1024 * 1024;
+const NAMES: [&str; 5] = ["icon", "app-icon", "favicon", "logo", "icon-small"];
+const KINDS: [(&str, &str); 4] = [("svg", "image/svg+xml"), ("png", "image/png"), ("ico", "image/x-icon"), ("webp", "image/webp")];
+/// Where other people's icons are.
+const SKIP: [&str; 9] = ["node_modules", "target", "dist", "build", "vendor", "venv", "test", "tests", "docs"];
+
+/// What was found for each project.
+#[derive(Default)]
+pub struct Icons(Mutex<HashMap<PathBuf, Option<PathBuf>>>);
+
+/// The project that `folder` is in: the nearest one upward with a `.git`, else itself.
+pub fn root(folder: &Path) -> PathBuf {
+    folder.ancestors().find(|dir| dir.join(".git").exists()).unwrap_or(folder).to_path_buf()
+}
+
+/// The project's own icon: the one nearest its root.
+fn own(project: &Path) -> Option<PathBuf> {
+    let mut level = vec![project.to_path_buf()];
+    let mut seen = 0;
+    for _ in 0..DEEP {
+        let mut best: Option<((usize, usize), PathBuf)> = None;
+        let mut next = Vec::new();
+        for entry in level.iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten() {
+            seen += 1;
+            if seen > MOST_FILES {
+                return best.map(|b| b.1);
+            }
+            let (path, name) = (entry.path(), entry.file_name().to_string_lossy().to_lowercase());
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                // One with a `.git` is another project, in a folder of projects.
+                if !name.starts_with('.') && !SKIP.contains(&name.as_str()) && !path.join(".git").exists() {
+                    next.push(path);
+                }
+                continue;
+            }
+            let Some((stem, extension)) = name.rsplit_once('.') else { continue };
+            let rank = NAMES.iter().position(|n| *n == stem).zip(KINDS.iter().position(|(k, _)| *k == extension));
+            let Some(rank) = rank.filter(|r| best.as_ref().is_none_or(|b| *r < b.0)) else { continue };
+            if entry.metadata().is_ok_and(|m| (1..=MOST_BYTES).contains(&m.len())) {
+                best = Some((rank, path));
+            }
+        }
+        if let Some((_, path)) = best {
+            return Some(path);
+        }
+        level = next;
+    }
+    None
+}
+
+fn as_url(path: &Path) -> Option<String> {
+    let extension = path.extension()?.to_str()?.to_lowercase();
+    let kind = if extension == "jpg" { "image/jpeg" } else { KINDS.iter().find(|(k, _)| *k == extension)?.1 };
+    let bytes = std::fs::read(path).ok()?;
+    Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+async fn project_of(app: &AppHandle, session: &str) -> Option<PathBuf> {
+    let folder = crate::chat::read(app, session.into(), |t, _| t.cwd().to_string()).await.ok()
+        .filter(|f| !f.is_empty()).or_else(|| crate::omp::folder(app, session))?;
+    Some(root(Path::new(&folder)))
+}
+
+/// What goes on the bubble of `session`: `{ emoji }`, `{ url }`, or neither. `chosen`: the user picked it.
+#[tauri::command]
+pub async fn agent_icon(app: AppHandle, session: String) -> Value {
+    match project_of(&app, &session).await {
+        Some(project) => icon_of(app, project).await,
+        None => Value::Null,
+    }
+}
+
+/// The same for the project that `folder` is in.
+#[tauri::command]
+pub async fn folder_icon(app: AppHandle, folder: String) -> Value {
+    icon_of(app, root(Path::new(&folder))).await
+}
+
+async fn icon_of(app: AppHandle, project: PathBuf) -> Value {
+    let chosen = app.state::<AppState>().config.lock().unwrap().icons.get(&*project.to_string_lossy()).cloned();
+    let look = move || {
+        if let Some(icon) = chosen {
+            if !Path::new(&icon).is_absolute() {
+                return json!({ "emoji": icon, "chosen": true });
+            }
+            if let Some(url) = as_url(Path::new(&icon)) {
+                return json!({ "url": url, "chosen": true });
+            }
+        }
+        let icons = app.state::<Icons>();
+        let known = icons.0.lock().unwrap().get(&project).cloned();
+        let found = known.unwrap_or_else(|| {
+            let found = own(&project);
+            icons.0.lock().unwrap().insert(project, found.clone());
+            found
+        });
+        json!({ "url": found.and_then(|f| as_url(&f)) })
+    };
+    tauri::async_runtime::spawn_blocking(look).await.unwrap_or_default()
+}
+
+/// Use `icon` for the project of `session`: an emoji, a picture `save_icon` kept, or empty for its own.
+#[tauri::command]
+pub async fn set_agent_icon(app: AppHandle, session: String, icon: String) -> Result<(), String> {
+    const EMOJI_CHARS: usize = 12;
+    let project = project_of(&app, &session).await.ok_or("This chat has no folder yet.")?;
+    if !Path::new(&icon).is_absolute() && icon.chars().count() > EMOJI_CHARS {
+        return Err("One emoji, or a letter or two.".into());
+    }
+    {
+        let state = app.state::<AppState>();
+        let mut cfg = state.config.lock().unwrap();
+        let project = project.to_string_lossy().into_owned();
+        if icon.is_empty() { cfg.icons.remove(&project) } else { cfg.icons.insert(project, icon) };
+        crate::settings_window::persist(&cfg);
+    }
+    let _ = app.emit("ma://icon", ());
+    crate::dock::changed(&app);
+    Ok(())
+}
+
+/// Keep the picture in the request's body to use as an icon; returns where.
+#[tauri::command]
+pub fn save_icon(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("no picture".into()) };
+    let dir = dirs::config_dir().ok_or("no settings folder")?.join("mouse-alerts").join("icons");
+    Ok(crate::pictures::save(&dir, bytes)?.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_icon_nearest_the_root() {
+        let dir = std::env::temp_dir().join(format!("ma-icons-{}", std::process::id()));
+        let put = |name: &str| {
+            let file = dir.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x").unwrap();
+        };
+        put("node_modules/a/icon.svg");
+        put("other/.git/HEAD");
+        put("other/icon.svg");
+        put("src/main.rs");
+        assert_eq!(own(&dir), None);
+        put("app/icons/icon.png");
+        assert_eq!(own(&dir), Some(dir.join("app/icons/icon.png")));
+        put("public/favicon.ico");
+        put("public/favicon.svg");
+        assert_eq!(own(&dir), Some(dir.join("public/favicon.svg")));
+        put(".git/HEAD");
+        assert_eq!(root(&dir.join("app/icons")), dir);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

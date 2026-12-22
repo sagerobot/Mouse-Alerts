@@ -34,7 +34,7 @@ pub trait Presenter: Send + Sync + 'static {
 
 /// Whether to stay out of a sub-agent's business: its request is left to the terminal.
 pub fn suppress_subagent(req: &Request, cfg: &Config) -> bool {
-    !req.agent_id.is_empty() && !cfg.subagent_alerts
+    !req.agent_id.is_empty() && !cfg.subagent_alerts && !req.patient
 }
 
 /// Whether a request should be silently dropped because Claude only stopped to wait on a
@@ -73,7 +73,7 @@ pub async fn handle_request(
     if suppress_notification(req.kind, req.has_background_tasks, cfg.suppress_on_background_tasks) {
         return Decision::Ask.into(); // Claude only paused for a background task → stay silent
     }
-    if cfg.suppress_in_vscode && is_watching(fg.as_ref(), &req.project, &req.window_title) {
+    if cfg.suppress_in_vscode && !req.patient && is_watching(fg.as_ref(), &req.project, &req.window_title) {
         return Decision::Ask.into(); // suppressed: defer to Claude's normal prompt
     }
     let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);
@@ -222,6 +222,8 @@ mod tests {
         assert_eq!(handle_request(from_sub.clone(), &cfg, None, &fp).await.decision, Decision::Ask);
         assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
         assert_eq!(handle_request(req("npm test"), &cfg, None, &fp).await.decision, Decision::Allow);
+        let in_background = Request { patient: true, ..from_sub.clone() };
+        assert_eq!(handle_request(in_background, &cfg, None, &fp).await.decision, Decision::Allow); // nowhere else to ask
         cfg.subagent_alerts = true;
         assert_eq!(handle_request(from_sub, &cfg, None, &fp).await.decision, Decision::Allow);
     }

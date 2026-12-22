@@ -19,6 +19,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 | Answer its questions in the box | Yes | Yes | In the terminal |
 | Reply from the box | Yes | Yes | In the terminal |
 | Bubbles and chat at the edge | Yes | Yes | Not yet |
+| Run it without a terminal | Not yet | Yes | Not yet |
 
 ### Approve at your mouse
 
@@ -35,7 +36,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 ![Replying from the box](docs/images/reply.webp)
 
 - **Reply** when an agent is done: the box shows what it said, with a field to answer in and one-click replies. You can attach pictures.
-- **Questions with options** show their options. Pick one, or type your own answer.
+- **Questions with options** show their options, and the pictures that go with them. Pick one, tick several, or type your own answer. When a message lists three or more choices, **Pick several** sends them together.
 - **Going back to the terminal?** Click **OK** and it can pause your video on the way, and drop it out of fullscreen if you turn that on. **Game mode** switches both off.
 
 ### All your agents at the edge
@@ -43,17 +44,31 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 ![One agent's whole chat, popped out of the dock](docs/images/chat.webp)
 
 - **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve while someone is waiting for you: orange for a question or approval, green for something finished you haven't seen.
-- **Point at a bubble** to see what it is doing right now, its to-do list and its helpers.
-- **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send and it tucks itself away, or pin it to keep it open. Drag its edges to resize it.
-- **Right-click it** for a quick message, without opening the chat.
+- **Point at a bubble** to see what it is doing right now. The half by the screen edge shows its to-do list and what each helper is up to; the other half shows its messages. Hold **Shift** for both. In the settings you can keep the to-do list on the left half, or turn the halves off.
+- **The line above the message field** in the chat shows how far the agent is and who is helping. Click it for the whole plan, and for each helper its task, its current step and what it reported.
+- **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send, and it tucks itself away once your mouse leaves, or pin it to keep it open. Drag its edges to resize it. Open a step to see the exact command, its output, or the lines it changed.
+- **Approve and answer right there.** While the bubbles or the chat are out, no box pops up at your mouse. An arrow points at the bubble that needs you instead. If you leave without looking at it, the box comes after a few seconds.
+- **Right-click it** for a quick message, without opening the chat, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
+- **Its icon** is the project's own, or one you choose under **⋯** in the chat.
+- **The cache timer** at the top of a chat counts down how long the AI still remembers it. After that your next message has the whole chat read again at full price, so the chat offers to start a fresh one. It shows for Claude models, which say how long that is.
+- **How much is used** of your AI plans shows in the top corner of the chat: every account OMP is logged in to, and Antigravity. Click it for every limit and when it starts over. It asks the `omp` and `agy` programs, so it needs those installed and logged in.
 - **Nothing goes by unseen.** A number on the bubble counts the messages you haven't seen, and the chat opens at the first one. A message counts as seen once it has been on your screen long enough to read.
 - **What agents say as they work** pops up beside their bubble for a few seconds, starting with their answer to you. Point at a message to mark it as read, or at a bubble to list all you haven't seen. It doesn't take the keyboard, and clicks around it go to what is under it. You can turn the progress updates off under **Focus**.
 - **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
 - **Pause what you're watching** from the corner of the chat: it shows what is playing, with a pause button.
 - **Click a picture** in the chat to pop it out over the screen. Scroll to zoom, drag to move around.
-- It works over fullscreen video and stays out of fullscreen games. Drag the bubbles to another edge if you like, or turn them off under **Focus** in the settings.
+- It works over fullscreen video and stays out of fullscreen games. Drag the small bar next to the bubbles to move them to another edge, or into a corner, where they fan out. You can turn them off in the settings.
 
 ![A quick message to one agent](docs/images/quick-message.webp)
+
+### OMP without a terminal
+
+- **Click +** under the bubbles and go through three steps: the folder, the program (OMP, Claude Code or Codex), and how to start. *Just chat* starts it as it is; *Lead*, *Planner*, *Bug fixer* and *Reviewer* read their instructions first. Make your own with the pencil or **Make your own**, for one program or all of them.
+- **OMP runs in the background**, and the chat is all you need: you see what it says as it writes, stop it, change the model or how hard it thinks, and type `/` for its commands. Claude Code and Codex open in a terminal.
+- **The clock** next to it lists your earlier chats by folder, with a search. Read any of them, and go on with an OMP one where you left off. Claude Code ones open in a terminal.
+- **⋯** in a chat ends it, restarts it, or moves it between the background and a terminal.
+- **It keeps running** when Mouse Alerts restarts or updates. A question that was open is asked again.
+- A few things still need a terminal, like logging in with a password.
 
 ### And
 
@@ -183,14 +198,16 @@ git_patterns = ["push --force", "push -f", "reset --hard", "filter-branch"]
 # other categories keep their defaults
 ```
 
-### Settings panel
+### Settings
 
-Appearance and behavior are edited live from the **tray panel** (left-click the tray icon); changes persist to the same `config.toml`:
+Click the tray icon, or the gear under the bubbles. Changes apply right away and are saved in the same `config.toml`. The first page has the switches for alerts, sound, game mode, the bubbles, and staying hidden while you're in the agent's window. Under it:
 
-- **Appearance** — theme, text size, reduce motion.
-- **Attention** — alert sound on/off, and only-when-away.
-- **Media** — *Pause media on alert* (default on), *Exit fullscreen on alert* (default off), and *Game mode* (suppresses both while you game). These fire only when you click **OK** on a *waiting* or *question* alert — tool approvals are unaffected.
-- **General** — launch at login, and a shortcut to the advanced config file.
+- **Appearance**: eight themes for every window, each with its own bubble shape; text size, less motion. *Classic* is the look from before 0.3.
+- **Bubbles and chat**: what pops up beside a bubble, and what each half of one shows.
+- **Alerts and sound**: when the box shows, the chime, and *Pause what's playing* (on) and *Leave fullscreen* (off). Those two only happen when you click **OK** on a *waiting* or *question* alert, and never in game mode.
+- **Quick replies**: your own replies, and the ones from your local AI.
+- **Agents**: connect Claude Code, OMP and Codex.
+- **General**: start with Windows, updates, and the settings file.
 
 ---
 

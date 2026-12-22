@@ -16,7 +16,14 @@ export type Agent = {
   message?: string | null;
   /** What it is asking. */
   about?: string | null;
+  /** It runs without a terminal. */
+  background?: boolean;
 };
+
+/** What the user or the project put on its bubble. */
+export type Icon = { emoji?: string; url?: string | null; chosen?: boolean;
+  /** The part of the picture that has something on it: a CSS `inset()`. */
+  crop?: string };
 
 /** One shape each, so they can be told apart without the colors. */
 const MARKS: Record<Agent["doing"], string> = {
@@ -26,7 +33,7 @@ const MARKS: Record<Agent["doing"], string> = {
   stopped: `<rect x="5.5" y="5.5" width="9" height="9" rx="2"/>`,
 };
 
-function ago(ms: number): string {
+export function ago(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min`;
@@ -48,16 +55,18 @@ export function name(a: Agent): string {
   return a.title && a.title !== a.project ? `${a.project} · ${a.title}` : a.project;
 }
 
+const EMOJI = /^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*/u;
+
 /** What goes on its bubble: the emoji its title starts with, else the project's initials. */
 export function face(a: Agent): string {
-  const emoji = a.title.trim().match(/^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*/u);
+  const emoji = a.title.trim().match(EMOJI);
   if (emoji) return emoji[0];
   const words = a.project.match(/[\p{L}\p{N}]+/gu) ?? ["?"];
   return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join("")).toUpperCase();
 }
 
 /** A project keeps its color. */
-function hue(project: string): number {
+export function hue(project: string): number {
   let hash = 0;
   for (const c of project) hash = (hash * 31 + c.codePointAt(0)!) % 360;
   return hash;
@@ -71,8 +80,37 @@ export function news(agents: Agent[]): "asking" | "done" | "" {
 
 const MOST_COUNTED = 99;
 
+/** What each agent last needed the user for, and since when it shows. */
+const calls = new Map<string, { what: string; at: number }>();
+/** How long its bubble calls for the user: `calling` in `dock.css`. */
+const CALL_MS = 9000;
+
+/** For how long the bubble of `a` has been calling for the user; undefined when it has no news. */
+function calling(a: Agent, now: number): number | undefined {
+  const what = news([a]) && `${a.doing} ${a.since}`;
+  const known = calls.get(a.session);
+  // One that waited already when the bubbles first came up is no news.
+  const call = known?.what === what ? known : { what, at: known ? now : 0 };
+  calls.set(a.session, call);
+  return what && now - call.at < CALL_MS ? now - call.at : undefined;
+}
+
+function faceOf(a: Agent, icon: Icon | undefined): HTMLElement {
+  const text = icon?.emoji ?? face(a);
+  if (!icon?.url) {
+    const bubble = element("span", "face", text);
+    bubble.classList.toggle("emoji", /\p{Extended_Pictographic}/u.test(text));
+    return bubble;
+  }
+  const img = Object.assign(document.createElement("img"), { src: icon.url, alt: "", draggable: false });
+  if (icon.crop) img.style.setProperty("object-view-box", icon.crop);
+  // Two chats of one project share its picture; the emoji of the title tells them apart.
+  const emoji = a.title.trim().match(EMOJI);
+  return element("span", "face picture-face", img, ...(emoji ? [element("span", "tag", emoji[0])] : []));
+}
+
 /** A bubble for each agent. Everything an agent wrote goes in as text, never as HTML. */
-export function renderAgents(agents: Agent[], now: number, open: (session: string) => void): HTMLElement[] {
+export function renderAgents(agents: Agent[], now: number, open: (session: string) => void, icons: ReadonlyMap<string, Icon> = new Map()): HTMLElement[] {
   return agents.map((a, i) => {
     const row = document.createElement("button");
     row.className = "agent";
@@ -81,10 +119,12 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     row.dataset.session = a.session;
     row.dataset.doing = a.doing;
     row.classList.toggle("seen", a.doing === "done" && a.seen);
-    const bubble = document.createElement("span");
-    bubble.className = "face";
-    bubble.textContent = face(a);
-    bubble.classList.toggle("emoji", /\p{Extended_Pictographic}/u.test(bubble.textContent));
+    const bubble = faceOf(a, icons.get(a.session));
+    const called = calling(a, now);
+    if (called !== undefined) {
+      row.classList.add("calling");
+      row.style.setProperty("--called", `${-called}ms`); // drawn again halfway, it goes on where it was
+    }
     const mark = document.createElement("span");
     mark.className = "mark";
     mark.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${MARKS[a.doing]}</svg>`;
@@ -96,24 +136,85 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
   });
 }
 
+/** What the user can do besides: start an agent, look at the chats of before, and change the settings. */
+export type View = "new" | "past" | "settings";
+const TOOLS: [View, string, string][] = [
+  ["new", "Start an agent", `<path d="M10 4.5v11M4.5 10h11"/>`],
+  ["past", "Earlier chats", `<circle cx="10" cy="10" r="6.5"/><path d="M10 6.3V10l2.6 1.7"/>`],
+  ["settings", "Settings", `<g transform="translate(.7 .7) scale(.775)"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g>`],
+];
+
+export function renderTools(open: (view: View) => void): HTMLElement {
+  return element("div", "tools", ...TOOLS.map(([view, label, shape]) => {
+    const button = element("button", "tool");
+    button.title = label;
+    button.dataset.view = view;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${shape}</svg>`;
+    button.addEventListener("click", () => open(view));
+    return button;
+  }));
+}
+
+/** Where the dock is: `shown` in `dock.rs`. Null: nowhere special, so on the left. */
+export type Place = { shape: "side" | "top" | "bottom" | "corner"; right: boolean; low: boolean };
+
+/** Let the styles know; they are the same for the dock and the chat. */
+export function applyPlace(place: Place | null): void {
+  const { shape, right, low } = place ?? { shape: "side", right: false, low: false };
+  const set = (name: string, on: boolean) => document.body.classList.toggle(name, on);
+  set("flat", shape === "top" || shape === "bottom");
+  set("corner", shape === "corner");
+  set("right", right);
+  set("bottom", shape === "bottom" || (shape === "corner" && low));
+}
+
+/** What the AI service still remembers of a chat: `Cache` in `transcript`. */
+export type Cache = { at: string; lasts: number; tokens: number };
+
+/** How long that lasts. After it, the next message costs a full read of the whole chat. */
+export function cacheLeft(cache: Cache | null | undefined, now: number): { text: string; level: "fine" | "high" | "full" } | undefined {
+  if (!cache) return undefined;
+  const seconds = Math.ceil((Date.parse(cache.at) - now) / 1000 + cache.lasts);
+  if (!(seconds > 0)) return { text: "ran out", level: "full" };
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 10) return { text: `${minutes} min`, level: "fine" };
+  return { text: `${minutes}:${String(seconds % 60).padStart(2, "0")}`, level: minutes >= 5 ? "fine" : "high" };
+}
+
 export type Todo = { text: string; progress: "todo" | "doing" | "done" | "dropped" };
 export type Step = { text: string; at: string };
-/** What an agent is up to, from its own files. */
 /** Something an agent said. */
-export type Message = { id: string; text: string };
+export type Message = { id: string; text: string; seen?: boolean };
 
+/** A helper at work: `SubAgent` in `transcript`. */
+export type Helper = {
+  name: string;
+  /** Empty while it thinks. */
+  now?: Step | null;
+  task?: string;
+  since?: string;
+  said?: string | null;
+  /** The steps before `now`, the last one first. */
+  before?: { text: string; failed: boolean }[];
+  todos?: Todo[];
+};
+
+/** What an agent is up to, from its own files. */
 export type Glimpse = {
   now?: Step | null;
   /** The last thing it said. */
   said?: string | null;
   todos: Todo[];
-  /** The helpers at work; `now` is empty while one thinks. */
-  agents: { name: string; now?: Step | null }[];
+  agents: Helper[];
   agents_done: number;
+  /** The last few of those, the newest first. `at` is in ms since 1970. */
+  finished?: { name: string; task: string; said: string; at: number }[];
   /** Whether a message would reach it now. */
   writable?: boolean;
   /** The messages the user hasn't seen, oldest first. */
   unread?: Message[];
+  cache?: Cache | null;
 };
 
 const MOST_TODOS = 5;
@@ -181,10 +282,13 @@ export function renderCard(a: Agent, g: Glimpse | undefined, now: number): HTMLE
   const what = element("div", "what", doingNow(a, g, now));
   what.dataset.doing = a.doing;
   const said = a.doing === "working" && g?.said && !g.unread?.length ? opening(g.said) : undefined;
-  return [element("div", "who", name(a)), what, ...(said ? [element("div", "said", said)] : []), ...(g ? renderWork(g, now) : [])];
+  const left = cacheLeft(g?.cache, now);
+  const cache = left && element("div", "cache", `Cache: ${left.text}${left.level === "full" ? "" : " left"}`);
+  if (cache) cache.dataset.level = left.level;
+  return [element("div", "who", name(a)), what, ...(cache ? [cache] : []), ...(said ? [element("div", "said", said)] : []), ...(g ? renderWork(g, now) : [])];
 }
 
-/** Tell a drag from a click. `drag` gets the spot that is held, on every move. */
+/** Tell a drag from a click. `drag` gets the spot where it began, on every move. */
 export function dragOrClick(target: HTMLElement, drag: (x: number, y: number) => void, drop: () => void): void {
   const SLOP = 5;
   target.addEventListener("pointerdown", (e) => {

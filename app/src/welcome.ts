@@ -2,6 +2,7 @@
 import "./theme.css";
 import "./welcome.css";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { LABEL, restartNote, type HookProvider, type HookStatus } from "./hook-setup";
 import { movie } from "./movie";
 
@@ -52,6 +53,7 @@ document.querySelector("#agents")!.append(showAgent("claude"), showAgent("omp"),
 document.querySelector("#test")!.addEventListener("click", () => invoke("trigger_test"));
 document.querySelector("#done")!.addEventListener("click", () => invoke("close_welcome"));
 
+listen<{ theme: string }>("ma://settings", (e) => { document.documentElement.dataset.theme = e.payload.theme; });
 invoke<{ theme: string; reduceMotion: boolean }>("get_settings").then(({ theme, reduceMotion }) => {
   document.documentElement.dataset.theme = theme || "default";
   const isStill = reduceMotion || matchMedia("(prefers-reduced-motion: reduce)").matches;

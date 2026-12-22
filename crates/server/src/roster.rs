@@ -36,6 +36,9 @@ pub struct Agent {
     /// The user has dealt with what it said last.
     #[serde(skip)]
     pub seen: bool,
+    /// The user doesn't want to see it; it goes on all the same.
+    #[serde(default)]
+    pub hidden: bool,
     /// The notification it finished with, to show again.
     #[serde(skip)]
     pub turn: Option<Request>,
@@ -64,6 +67,18 @@ impl Roster {
         self.agents.iter_mut().find(|a| a.session == session)
     }
 
+    /// List `session`, which runs in the background, before its first turn. False if it already is.
+    pub fn add(&mut self, session: &str, project: &str, pid: u32, started: u64, now: u64) -> bool {
+        if self.get(session).is_some() {
+            return false;
+        }
+        self.agents.push(Agent {
+            session: session.into(), project: project.into(), title: String::new(), doing: Doing::Done, since: now,
+            pid, started, at: 0, seen: true, hidden: false, turn: None,
+        });
+        true
+    }
+
     /// `started`: looks up when the process with a given id started; 0 if it can't tell.
     pub fn status(&mut self, s: AgentStatus, now: u64, started: impl Fn(u32) -> u64) -> Change {
         let doing = match s.state {
@@ -80,7 +95,7 @@ impl Roster {
             if doing != Doing::Stopped {
                 let new = Agent {
                     session: s.session_id, project: s.project, title: s.title, doing, since: now,
-                    pid: s.pid, started: started(s.pid), at: s.at, seen: false, turn: None,
+                    pid: s.pid, started: started(s.pid), at: s.at, seen: false, hidden: false, turn: None,
                 };
                 // A program runs one session at a time: this one follows on the one before (`/clear`).
                 match self.agents.iter_mut().find(|a| a.started != 0 && (a.pid, a.started) == (new.pid, new.started)) {
@@ -119,6 +134,11 @@ impl Roster {
         agent.seen = false;
         agent.turn = Some(req.clone());
         true
+    }
+
+    /// Take `session` out of sight, or bring it back. True if that changed anything.
+    pub fn hide(&mut self, session: &str, hidden: bool) -> bool {
+        self.get_mut(session).is_some_and(|a| std::mem::replace(&mut a.hidden, hidden) != hidden)
     }
 
     pub fn seen(&mut self, session: &str) -> bool {

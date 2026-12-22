@@ -27,20 +27,6 @@
         "focus": false
       },
       {
-        "label": "settings",
-        "url": "settings.html",
-        "width": 340,
-        "height": 870,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "visible": false,
-        "focus": false
-      },
-      {
         "label": "palette",
         "url": "palette.html",
         "width": 240,

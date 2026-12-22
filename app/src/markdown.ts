@@ -37,9 +37,13 @@ export function picturesLoaded(target: HTMLElement): Promise<unknown> | undefine
 }
 
 /** A local picture. Web ones are only linked: fetching one would let an agent's text phone home. */
-function picture(source: string, words: string, on: MessageHandlers): Node {
+export function picture(source: string, words: string, on: MessageHandlers): Node {
   const label = `[picture: ${words || source}]`;
   if (/^https?:/i.test(source)) return link(source, [label], on);
+  if (/^data:image\//i.test(source)) {
+    const drawn = Object.assign(document.createElement("img"), { src: source, alt: words });
+    return make("span", [drawn], "ma-md-picture ma-md-drawn");
+  }
   const place = make("span", [label], "ma-md-aside");
   if (on.loadPicture) pending.push(on.loadPicture(source).then(async (url) => {
     const img = document.createElement("img");

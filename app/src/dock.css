@@ -1,7 +1,7 @@
 /* Tucked away until the mouse is at the edge. Only a curve shows, and only when someone waits for the user. */
 html body { padding: 0; } /* theme.css leaves room for the box's glow, and can load after this */
 .dock {
-  --s: var(--ma-text-scale); --out: -1;
+  --s: var(--ma-text-scale); --out: -1; --away: translateX(calc(var(--out) * 110%));
   position: fixed; top: 50%; translate: 0 -50%; left: 0; box-sizing: border-box; width: calc(62px * var(--s)); min-height: 200px; padding: 6px 0;
   display: flex; flex-direction: column; justify-content: center; color: var(--ma-fg); user-select: none;
 }
@@ -13,19 +13,19 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 }
 .right .curve { left: auto; right: 0; scale: -1 1; }
 [data-news] .curve { transform: none; }
-[data-news="asking"] { --news: #fab387; }
-[data-news="done"] { --news: #a6e3a1; }
+[data-news="asking"] { --news: var(--ask); }
+[data-news="done"] { --news: var(--ok); }
 :is(.out, .peeking) .curve { transform: scale(6, 1.3); opacity: 0; }
 
 .agent {
   position: relative; flex: none; width: 100%; height: calc(54px * var(--s)); padding: 0;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
-  transform: translateX(calc(var(--out) * 110%)); transition: transform 180ms ease-in;
+  transform: var(--away); transition: transform 180ms ease-in;
 }
 :is(.out .agent, .peeking .looking) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
 .face {
   position: absolute; left: calc(9px * var(--s)); top: calc(5px * var(--s)); width: calc(44px * var(--s)); height: calc(44px * var(--s));
-  display: grid; place-items: center; border-radius: 50%; box-shadow: 0 2px 5px rgba(0, 0, 0, .45);
+  display: grid; place-items: center; border-radius: var(--shape); box-shadow: var(--lift);
   background: hsl(var(--hue) 45% 34%); color: #fff; font-size: calc(16px * var(--s)); font-weight: 600; transition: scale 120ms;
 }
 .face.emoji { font-size: calc(23px * var(--s)); font-weight: 400; }
@@ -35,19 +35,19 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 
 .mark {
   position: absolute; left: calc(37px * var(--s)); top: calc(33px * var(--s)); width: calc(18px * var(--s)); height: calc(18px * var(--s));
-  padding: 1px; box-sizing: border-box; border-radius: 50%; background: var(--ma-bg-solid); color: var(--mark);
+  padding: 1px; box-sizing: border-box; border-radius: var(--badge); background: var(--ma-bg-solid); color: var(--mark);
 }
 .right .mark { left: auto; right: calc(37px * var(--s)); }
 .mark svg { display: block; width: 100%; height: 100%; }
 .mark .fill { fill: currentColor; stroke: none; }
-.mark .on { stroke: #11111b; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.agent[data-doing="working"] { --mark: #89b4fa; }
-.agent[data-doing="asking"] { --mark: #fab387; }
-.agent[data-doing="done"] { --mark: #a6e3a1; }
-.agent[data-doing="stopped"] { --mark: #9399b2; }
+.mark .on { stroke: var(--on-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.agent[data-doing="working"] { --mark: var(--work); }
+.agent[data-doing="asking"] { --mark: var(--ask); }
+.agent[data-doing="done"] { --mark: var(--ok); }
+.agent[data-doing="stopped"] { --mark: var(--idle); }
 .count { /* messages not seen yet */
   position: absolute; left: calc(36px * var(--s)); top: 0; min-width: calc(19px * var(--s)); height: calc(19px * var(--s)); box-sizing: border-box; padding: 0 calc(4px * var(--s));
-  border: 2px solid var(--ma-bg-solid); border-radius: 99px; background: #cba6f7; color: #11111b; font-size: calc(11px * var(--s)); line-height: calc(15px * var(--s)); font-weight: 700; text-align: center;
+  border: 2px solid var(--ma-bg-solid); border-radius: var(--badge); background: var(--new); color: var(--on-accent); font-size: calc(11px * var(--s)); line-height: calc(15px * var(--s)); font-weight: 700; text-align: center;
 }
 .right .count { left: auto; right: calc(36px * var(--s)); }
 .seen .fill { fill: none; stroke: currentColor; stroke-width: 1.8; }
@@ -55,44 +55,53 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 
 .card { /* what the one under the mouse is up to */
   position: absolute; left: 100%; box-sizing: border-box; width: calc(332px * var(--s)); max-height: calc(560px * var(--s)); display: flex; flex-direction: column;
-  padding: 9px 13px 11px; border-radius: 13px; background: var(--ma-bg-solid);
-  border: 1px solid color-mix(in srgb, var(--ma-fg) 20%, transparent); cursor: default;
+  padding: 9px 13px 11px; border-radius: var(--r-m); background: var(--pane);
+  border: 1px solid var(--line); cursor: default;
   font-size: calc(12px * var(--s)); line-height: 1.4; visibility: hidden; opacity: 0; transition: opacity 120ms;
 }
 .right .card { left: auto; right: 100%; }
 :is(.out, .peeking) .card.shown { visibility: visible; opacity: 1; }
 .card::before { /* its tail */
   content: ""; position: absolute; left: -5px; top: calc(var(--tail) - 5px); width: 8px; height: 8px; rotate: 45deg;
-  background: inherit; border: inherit; border-top: 0; border-right: 0;
+  background: inherit; border: inherit; border-top: 0; border-right: 0; clip-path: polygon(0 0, 100% 100%, 0 100%);
 }
 .right .card::before { left: auto; right: -5px; rotate: -135deg; }
 .who, .todo, .helper { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who { font-size: calc(13px * var(--s)); font-weight: 600; }
 .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.what[data-doing="working"] { color: #89b4fa; }
-.what[data-doing="asking"] { color: #fab387; }
+.what[data-doing="working"] { color: var(--work); }
+.what[data-doing="asking"] { color: var(--ask); }
 .said { margin-top: 5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; opacity: .75; }
 .card h3, .work h3 { margin: 10px 0 3px; font-size: 1em; font-weight: 600; opacity: .9; }
-.bar { height: 4px; margin: 5px 0 6px; border-radius: 2px; background: linear-gradient(#a6e3a1 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }
+.bar { height: 4px; margin: 5px 0 6px; border-radius: 2px; background: linear-gradient(var(--ok) 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }
 .todo { position: relative; padding-left: 1.6em; opacity: .75; }
 .todo::before { content: "○"; position: absolute; left: .15em; }
 .todo[data-progress="done"], .todo[data-progress="dropped"] { opacity: .5; }
-.todo[data-progress="done"]::before { content: "✓"; color: #a6e3a1; }
+.todo[data-progress="done"]::before { content: "✓"; color: var(--ok); }
 .todo[data-progress="dropped"] { text-decoration: line-through; }
 .todo[data-progress="dropped"]::before { content: "–"; }
 .todo[data-progress="doing"] { opacity: 1; font-weight: 600; }
-.todo[data-progress="doing"]::before { content: "●"; color: #89b4fa; }
+.todo[data-progress="doing"]::before { content: "●"; color: var(--work); }
 .helper { color: color-mix(in srgb, var(--ma-fg) 75%, transparent); }
 .helper b { font-weight: 600; color: var(--ma-fg); }
 .more { opacity: .55; }
 
 .notes { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 -7px; padding: 0 7px; font-size: calc(13px * var(--s)); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; }
-.note { margin-top: 6px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--ma-fg) 14%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--ma-fg) 5%, transparent); cursor: pointer; transition: border-color 150ms, box-shadow 150ms, opacity 300ms; }
-.note.read { border-color: #89b4fa; box-shadow: 0 0 0 1px #89b4fa; }
+.note { margin-top: 6px; padding: 7px 10px; border: 1px solid var(--hair); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 5%, transparent); cursor: pointer; transition: border-color 150ms, box-shadow 150ms, opacity 300ms; }
+.note.read { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .note.done { opacity: .45; }
-.all-read { align-self: flex-start; margin-top: 5px; padding: 0; border: 0; background: none; color: #89b4fa; font: inherit; cursor: pointer; }
+.all-read { align-self: flex-start; margin-top: 5px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
 .all-read:hover { text-decoration: underline; }
 .all-read[hidden] { display: none; }
+.halves { flex: none; display: flex; gap: 4px; margin-top: 7px; }
+.halves span { flex: 1; padding: 2px 8px 3px; border-bottom: 2px solid var(--hair); text-align: center; opacity: .5; }
+.halves .on { border-color: var(--accent); font-weight: 600; opacity: 1; }
+.halves[hidden] { display: none; }
+.card-work { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 -7px; padding: 0 7px; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; }
+.card-work .helper-cards { grid-template-columns: 1fr; }
+.card-work .task small { display: none; } /* it is at the top of the card */
+.card:has(.card-work > section) .notes { flex-shrink: 0; max-height: calc(190px * var(--s)); }
+.card-work .none { padding: 10px 0 4px; text-align: center; opacity: .6; }
 .peeking .card { max-height: calc(340px * var(--s)); }
 
 .jot { display: none; margin-top: 8px; }
@@ -100,12 +109,127 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .jotting .card section { display: none; }
 .jot textarea {
   display: block; box-sizing: border-box; width: 100%; max-height: calc(150px * var(--s)); padding: 7px 10px; resize: none;
-  border: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); border-radius: 9px; background: color-mix(in srgb, #000 20%, transparent);
+  border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well);
   color: inherit; font: inherit; font-size: calc(13px * var(--s)); scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent;
 }
-.jot textarea:focus { outline: 2px solid #89b4fa; outline-offset: -1px; }
+.jot textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .jot textarea::placeholder { color: var(--ma-fg); opacity: .55; }
 .jot div:not(:empty) { margin-top: 5px; opacity: .75; }
 .jot .failed { color: var(--ma-danger); opacity: 1; }
 
 [data-still] :is(.curve, .agent, .face, .card) { transition: none !important; }
+
+/* The project's own icon fills the shape; a light plate behind it, so that dark ones show. */
+.face { background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); letter-spacing: -.02em; }
+.picture-face { background: #eef0f6; }
+.picture-face img { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: inherit; object-fit: cover; pointer-events: none; }
+.tag { position: absolute; left: calc(-5px * var(--s)); bottom: calc(-3px * var(--s)); font-size: calc(17px * var(--s)); line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
+.right .tag { left: auto; right: calc(-5px * var(--s)); }
+
+/* An agent that needs the user while the bubbles are out: rings, and an arrow pointing at it. */
+.calling { --call: var(--ok); z-index: 1; }
+.calling[data-doing="asking"] { --call: var(--ask); }
+.calling .face { animation: call 1.5s ease-out var(--called) 6 both; }
+.calling::after {
+  content: ""; position: absolute; left: calc(68px * var(--s)); top: calc(18px * var(--s)); width: 0; height: 0; pointer-events: none;
+  border: calc(9px * var(--s)) solid transparent; border-right: calc(15px * var(--s)) solid var(--call); border-left: 0;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); animation: point 750ms ease-in-out var(--called) 12 alternate both;
+}
+.right .calling::after { left: auto; right: calc(68px * var(--s)); border-right: 0; border-left: calc(15px * var(--s)) solid var(--call); --way: -11px; }
+.calling:is(.looking, .picked)::after { display: none; } /* its card or its chat is there */
+@keyframes call { 0% { box-shadow: 0 0 0 0 var(--call); } 70%, 100% { box-shadow: 0 0 0 calc(13px * var(--s)) transparent; } }
+@keyframes point { from { translate: 0; opacity: 1; } to { translate: var(--way, 11px); opacity: .75; } }
+[data-still] :is(.calling .face, .calling::after) { animation-play-state: paused; }
+
+.tools { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(5px * var(--s)); padding: calc(7px * var(--s)) 0 calc(5px * var(--s)); transform: var(--away); transition: transform 180ms ease-in; }
+.out .tools { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1); }
+.instant .tools, [data-still] .tools { transition: none; }
+.tool { width: calc(25px * var(--s)); height: calc(25px * var(--s)); padding: calc(3px * var(--s)); border: 1px solid var(--line); border-radius: var(--shape); background: var(--ma-bg-solid); color: inherit; cursor: pointer; }
+.tool svg { display: block; width: 100%; height: 100%; }
+.tool:hover, .tool.picked { border-color: var(--accent); color: var(--accent); }
+
+.cache { width: fit-content; font-size: calc(11.5px * var(--s)); color: var(--level); }
+.cache[data-level="fine"] { color: inherit; opacity: .65; }
+[data-level] { --level: var(--ok); }
+[data-level="high"] { --level: var(--warn); }
+[data-level="full"] { --level: var(--ma-danger); }
+.jot .jot-tools { display: flex; gap: 14px; margin-top: 8px; opacity: 1; }
+.jot-tools button { padding: 0; border: 0; background: none; color: inherit; font: inherit; opacity: .7; cursor: pointer; }
+.jot-tools button:hover { opacity: 1; text-decoration: underline; }
+
+/* What to drag it by: hardly there until the mouse is on it. */
+.handle { position: relative; flex: none; width: 100%; height: calc(18px * var(--s)); cursor: grab; opacity: 0; transition: opacity 200ms; }
+.out .handle { opacity: 1; }
+.handle::before {
+  content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(18px * var(--s)); height: calc(4px * var(--s)); border-radius: 99px;
+  background: var(--ma-fg); box-shadow: 0 1px 4px rgba(0, 0, 0, .7); opacity: .4; transition: width 140ms, height 140ms, opacity 140ms;
+}
+:is(.handle:hover, .dragging .handle)::before { width: calc(36px * var(--s)); height: calc(6px * var(--s)); background: var(--accent); opacity: 1; }
+.dragging, .dragging * { cursor: grabbing !important; }
+
+/* A row along the top or the bottom. */
+.flat .dock { --away: translateY(calc(var(--out) * 110%)); top: 0; left: 50%; right: auto; translate: -50% 0; width: auto; min-width: calc(200px * var(--s)); height: calc(62px * var(--s)); min-height: 0; padding: 0 6px; flex-direction: row; align-items: center; }
+.flat.bottom .dock { --out: 1; top: auto; bottom: 0; }
+.flat .agent { width: calc(54px * var(--s)); height: 100%; }
+.flat .face { left: calc(5px * var(--s)); top: calc(9px * var(--s)); }
+.flat .mark { left: calc(33px * var(--s)); top: calc(37px * var(--s)); }
+.flat .count { left: calc(32px * var(--s)); top: calc(4px * var(--s)); }
+.flat .tools { flex-wrap: nowrap; padding: 0 calc(7px * var(--s)); }
+.flat .handle { width: calc(18px * var(--s)); height: 100%; }
+.flat .handle::before { width: calc(4px * var(--s)); height: calc(18px * var(--s)); }
+:is(.flat .handle:hover, .flat.dragging .handle)::before { width: calc(6px * var(--s)); height: calc(36px * var(--s)); }
+.flat .card { left: auto; top: 100%; }
+.flat.bottom .card { top: auto !important; bottom: 100%; }
+.flat .card::before { left: calc(var(--tail) - 5px); top: -5px; rotate: 135deg; }
+.flat.bottom .card::before { top: auto; bottom: -5px; rotate: -45deg; }
+.flat .calling::after { left: calc(20px * var(--s)); top: calc(66px * var(--s)); rotate: 90deg; --way: 0 11px; }
+.flat.bottom .calling::after { top: calc(-20px * var(--s)); rotate: -90deg; --way: 0 -11px; }
+.flat .curve { left: 50%; top: -65px; rotate: 90deg; }
+.flat.bottom .curve { top: auto; bottom: -65px; rotate: -90deg; }
+
+/* A fan in a corner. Each bubble has its distance from the two edges in --x and --y: `fan.ts`. */
+.corner { --sx: -1; --sy: -1; }
+.corner.right { --sx: 1; }
+.corner.bottom { --sy: 1; }
+.corner .dock { display: block; left: 0; right: auto; top: 0; translate: none; width: calc(var(--reach) * var(--s)); height: calc(var(--reach) * var(--s)); min-height: 0; padding: 0; --away: scale(.3); }
+.corner.right .dock { left: auto; right: 0; }
+.corner.bottom .dock { top: auto; bottom: 0; }
+.corner .agent, .corner .tool, .corner .handle { --half: 27px; position: absolute; left: calc((var(--x) - var(--half)) * var(--s)); top: calc((var(--y) - var(--half)) * var(--s)); }
+.corner .agent { --away: translate(calc(var(--sx) * (var(--x) + 40px) * var(--s)), calc(var(--sy) * (var(--y) + 40px) * var(--s))) scale(.3); width: calc(54px * var(--s)); }
+.corner.right :is(.agent, .tool, .handle) { left: auto; right: calc((var(--x) - var(--half)) * var(--s)); }
+.corner.bottom :is(.agent, .tool, .handle) { top: auto; bottom: calc((var(--y) - var(--half)) * var(--s)); }
+.corner .face { left: calc(5px * var(--s)); right: auto; }
+.corner .mark { left: calc(33px * var(--s)); right: auto; }
+.corner .count { left: calc(32px * var(--s)); right: auto; top: calc(-2px * var(--s)); }
+.corner .tools { --away: translate(calc(var(--sx) * 100px * var(--s)), calc(var(--sy) * 100px * var(--s))); position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }
+.corner .tool { --half: 12.5px; pointer-events: auto; }
+.corner .tool:nth-child(1) { --x: 70px; --y: 19px; }
+.corner .tool:nth-child(2) { --x: 52px; --y: 52px; }
+.corner .tool:nth-child(3) { --x: 19px; --y: 70px; }
+.corner .handle { --half: 17px; --x: 19px; --y: 19px; z-index: 1; width: calc(34px * var(--s)); height: calc(34px * var(--s)); rotate: -45deg; }
+:is(.corner.right:not(.bottom), .corner.bottom:not(.right)) .handle { rotate: 45deg; }
+.corner .card { left: auto; right: auto; }
+.corner .calling::after { left: calc(62px * var(--s)); top: calc(18px * var(--s)); }
+.corner.right .calling::after { left: auto; right: calc(62px * var(--s)); }
+.corner .curve { top: -65px; rotate: 45deg; }
+.corner.right .curve { rotate: -45deg; }
+.corner.bottom .curve { top: auto; bottom: -65px; rotate: -45deg; }
+.corner.bottom.right .curve { rotate: 45deg; }
+
+/* ---- what the themes make of a bubble ---- */
+/* A drop of water, its point at the bottom, with light on it. */
+[data-theme="glass"] .face::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(60% 38% at 45% 16%, rgba(255, 255, 255, .5), transparent), linear-gradient(transparent 60%, rgba(255, 255, 255, .16)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+/* A key of an old terminal, in its one color. */
+[data-theme="terminal"] .face:not(.picture-face, .emoji) { background: #0b1a0d; color: var(--accent); }
+[data-theme="terminal"] .face::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: inherit; pointer-events: none; background: repeating-linear-gradient(rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, .3) 2px 3px); }
+/* A flat block. */
+[data-theme="brutal"] .face { outline: 2px solid #fff; outline-offset: -2px; font-weight: 800; }
+[data-theme="brutal"] .face:not(.picture-face) { background: hsl(var(--hue) 75% 42%); }
+[data-theme="brutal"] .picture-face img { padding: 2px; }
+[data-theme="brutal"] nav .picked .face { outline-color: var(--accent); outline-offset: 1px; }
+/* A tab, with its bar at the edge of the screen. */
+[data-theme="vscode"] .face:not(.picture-face) { background: color-mix(in srgb, hsl(var(--hue) 45% 42%) 55%, #252526); }
+[data-theme="vscode"] .face::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--mark, var(--accent)); border-radius: 4px 0 0 4px; }
+[data-theme="vscode"] .right:not(.corner) .face::after { inset: 0 0 0 auto; border-radius: 0 4px 4px 0; }
+/* The app tile. */
+[data-theme="panel"] .face:not(.picture-face) { background: hsl(var(--hue) 70% 76%); color: #11111b; }

@@ -55,6 +55,12 @@ pub struct Request {
     /// whether the user is already looking at the session.
     #[serde(default)]
     pub window_title: String,
+    /// The agent has no terminal to ask in instead, so this waits for as long as it takes.
+    #[serde(default)]
+    pub patient: bool,
+    /// An approval that can also cover the rest of the session: what that would allow.
+    #[serde(default)]
+    pub for_session: String,
 }
 
 /// What our add-on inside an agent tells the daemon. See `claude-mod/` and `omp-extension/`.
@@ -111,6 +117,9 @@ pub struct ReplyAnswer {
     pub pictures: Vec<String>,
     /// The alert is still open but this wait has run its length: ask again.
     pub again: bool,
+    /// The user wants this session closed.
+    #[serde(default)]
+    pub end: bool,
 }
 
 /// Anything a client may send as its one frame.
@@ -144,6 +153,9 @@ pub struct QuestionSpec {
     /// Text the agent filled in in advance.
     #[serde(default)]
     pub value: String,
+    /// Pictures that go with it: files on this PC, or `data:` URLs.
+    #[serde(default)]
+    pub pictures: Vec<String>,
 }
 
 /// One recent conversation message (context for AI reply suggestions).

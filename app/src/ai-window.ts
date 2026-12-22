@@ -13,6 +13,7 @@ function esc(s: string): string {
 }
 
 invoke<string>("get_theme").then((t) => { document.documentElement.dataset.theme = t || "default"; }).catch(() => {});
+listen<{ theme: string }>("ma://settings", (e) => { document.documentElement.dataset.theme = e.payload.theme; });
 
 const root = document.getElementById("ai-root")!;
 root.innerHTML =
@@ -233,7 +234,6 @@ invoke<{ savedAt: string | null; results: BenchResult[] }>("get_benchmark_result
 
 // ---- focus refresh: ONLY the enable toggle + greying (never rebuild fields mid-edit) ----
 window.addEventListener("focus", async () => {
-  invoke<string>("get_theme").then((t) => { document.documentElement.dataset.theme = t || "default"; }).catch(() => {});
   try {
     const qr = await invoke<any>("get_quick_replies");
     const box = stripMount.querySelector<HTMLInputElement>(".ai-enabled");

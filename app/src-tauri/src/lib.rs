@@ -11,17 +11,22 @@ mod cloud_watch;
 mod dock;
 mod enhance;
 mod hook_setup;
+pub mod host;
+mod icons;
 mod local_ai;
 mod media;
 mod mouse_hook;
 mod news;
+mod omp;
 mod palette;
 mod peacock;
 mod pictures;
 mod presenter;
+mod roles;
 mod settings_window;
 mod turn_cache;
 mod updater;
+mod usage;
 mod viewer;
 mod welcome;
 use presenter::{Pending, TauriPresenter};
@@ -334,11 +339,13 @@ pub fn run() {
         .manage(dock::Dock::default())
         .manage(chat::Chats::default())
         .manage(news::News::default())
+        .manage(omp::Omps::default())
+        .manage(icons::Icons::default())
+        .manage(usage::Usage::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
             ai_answers: std::sync::atomic::AtomicBool::new(false),
-            sessions: std::sync::Mutex::new(std::collections::HashMap::new()),
             engage_hwnd: std::sync::Mutex::new(None),
             auto_paused: std::sync::atomic::AtomicBool::new(false),
             stay_paused_on_hide: std::sync::atomic::AtomicBool::new(false),
@@ -367,10 +374,32 @@ pub fn run() {
             dock::dock_fit,
             dock::dock_drag,
             dock::dock_drop,
+            dock::shift_held,
             dock::dock_open,
             dock::dock_type,
             dock::dock_terminal,
             dock::dock_clicks,
+            dock::chat_answer,
+            dock::dock_out,
+            dock::dock_hide,
+            dock::session_end,
+            omp::omp_live,
+            omp::omp_do,
+            omp::omp_start,
+            roles::start_choices,
+            roles::save_role,
+            roles::delete_role,
+            roles::start_agent,
+            omp::open_in_terminal,
+            omp::past_chats,
+            omp::pick_folder,
+            icons::agent_icon,
+            icons::folder_icon,
+            icons::set_agent_icon,
+            icons::save_icon,
+            usage::usage,
+            chat::chat_home,
+            chat::chat_step,
             news::dock_read,
             news::chat_seen,
             chat::glimpse,
@@ -396,7 +425,6 @@ pub fn run() {
             presenter::submit_answers,
             presenter::toggle_media,
             settings_window::get_theme,
-            settings_window::get_status,
             settings_window::get_settings,
             settings_window::set_setting,
             settings_window::set_paused,
@@ -466,7 +494,7 @@ pub fn run() {
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click { button: tauri::tray::MouseButton::Left, button_state: tauri::tray::MouseButtonState::Up, .. } = event {
-                        settings_window::toggle_settings(tray.app_handle());
+                        chat::toggle_settings(tray.app_handle());
                     }
                 })
                 .on_menu_event(|app, event| match event.id.as_ref() {
@@ -475,7 +503,7 @@ pub fn run() {
                     "reset_box" => reset_alert_windows(app),
                     "ai" => settings_window::show_ai_window(app.clone()),
                     "update" => {
-                        settings_window::show_settings(app);
+                        chat::show_settings(app);
                         let _ = app.emit("ma://focus-updates", ());
                     }
                     "game_mode" => {
@@ -527,18 +555,6 @@ pub fn run() {
                 let _ = win.show();
             }
 
-            if let Some(settings) = app.get_webview_window("settings") {
-                let s = settings.clone();
-                settings.on_window_event(move |event| {
-                    if let tauri::WindowEvent::Focused(false) = event {
-                        // Record the hide so a tray click that's closing the panel doesn't
-                        // immediately reopen it (see toggle_settings).
-                        settings_window::mark_hidden();
-                        let _ = s.hide();
-                    }
-                });
-            }
-
             // The AI window is a normal decorated window; its close button must HIDE it
             // (the daemon lives in the tray — destroying the window would break reopen).
             if let Some(ai) = app.get_webview_window("ai") {
@@ -553,6 +569,7 @@ pub fn run() {
 
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
             tauri::async_runtime::spawn(news::run(app.handle().clone()));
+            tauri::async_runtime::spawn(omp::run(app.handle().clone()));
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();

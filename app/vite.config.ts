@@ -14,7 +14,6 @@ export default defineConfig(async () => ({
     rollupOptions: {
       input: {
         main: "index.html",
-        settings: "settings.html",
         palette: "palette.html",
         ai: "ai.html",
         enhance: "enhance.html",

@@ -320,6 +320,13 @@ pub fn is_fullscreen(hwnd: isize) -> bool {
     }
 }
 
+/// Whether Shift is down right now, whichever window has the keyboard.
+#[cfg(windows)]
+pub fn shift_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
+    unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) < 0 }
+}
+
 /// Send a single key tap (down+up) to whatever has focus, via the system input queue.
 #[cfg(windows)]
 unsafe fn tap_key(vk: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) {

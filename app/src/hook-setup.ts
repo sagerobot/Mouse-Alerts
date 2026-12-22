@@ -9,7 +9,7 @@ const STATUS_TEXT: Record<HookStatus, string> = {
   connected: "Connected ✓",
   repliesOff: "Alerts on, replies off",
   notSetUp: "Not set up",
-  stalePath: "Needs re-link",
+  stalePath: "Needs a repair: the app has moved",
   noHook: "Hook file not found",
 };
 
@@ -30,15 +30,15 @@ export function buildHookSetup(
   const label = LABEL[provider];
   const [setup, remove] = provider === "omp" ? ["setup_omp", "remove_omp"]
     : provider === "codex" ? ["setup_codex_hook", "remove_codex_hook"] : ["setup_hook", "remove_hook"];
-  const line = `<div class="sp-hook-status">${label}: <span class="sp-hook-state">${STATUS_TEXT[status]}</span></div>`;
+  const line = `<div class="sp-hook-status">${label}<span class="sp-hook-state">${STATUS_TEXT[status]}</span></div>`;
 
   let control = "";
   if (status === "connected") {
-    control = `<button class="sp-action" data-action="${remove}">Remove integration</button>`;
+    control = `<button class="sp-action" data-action="${remove}">Disconnect</button>`;
   } else if (status === "repliesOff") {
-    control = `<button class="sp-action" data-action="setup_hook">Turn on replies from the box</button>`;
+    control = `<button class="sp-action" data-action="setup_hook">Turn on replies</button>`;
   } else if (status === "notSetUp" || status === "stalePath") {
-    control = `<button class="sp-action" data-action="${setup}">Set up ${label} integration</button>`;
+    control = `<button class="sp-action" data-action="${setup}">${status === "stalePath" ? "Repair" : "Connect"} ${label}</button>`;
   } else {
     // noHook: no button; explain.
     control = `<div class="sp-hook-note">mouse-alerts-hook.exe wasn't found next to the app — rebuild the hook.</div>`;

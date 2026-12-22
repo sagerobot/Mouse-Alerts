@@ -71,6 +71,11 @@ impl News {
         self.unread.lock().unwrap().get(session).map_or(0, |u| u.messages.len())
     }
 
+    /// The user has seen all that `session` said.
+    pub fn has_read(&self, session: &str) -> bool {
+        self.unread.lock().unwrap().get(session).is_some_and(|u| u.messages.is_empty())
+    }
+
     /// Look at what `session` has said by now. True if there is something new.
     pub fn take_in(&self, session: &str, t: &Transcript) -> bool {
         let live = t.live();
@@ -118,6 +123,9 @@ impl News {
             unread.messages.retain(|m| !messages.contains(m));
         }
         save(app);
+        if self.has_read(session) {
+            crate::dock::seen(app, session);
+        }
         crate::dock::changed(app);
     }
 

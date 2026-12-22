@@ -1,0 +1,86 @@
+//! The chats of before: every session file the agents kept, and what each was about.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::{modified, typed, words, Agent, Homes};
+
+/// What it was about is near the start of a file. Claude Code puts its title at the end, again and again.
+const HEAD: u64 = 128 * 1024;
+const END: u64 = 16 * 1024;
+const FIRST_CHARS: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Past {
+    pub agent: Agent,
+    pub session: String,
+    /// The folder it worked in.
+    pub cwd: String,
+    /// What the agent called it; may be empty.
+    pub title: String,
+    /// The start of what the user asked first.
+    pub first: String,
+    /// When it was last used, in ms since 1970.
+    pub at: u64,
+}
+
+impl Homes {
+    /// The `most` newest chats, newest first. Sessions that were opened but never used are left out.
+    pub fn past(&self, most: usize) -> Vec<Past> {
+        let folders = |of: PathBuf| std::fs::read_dir(of).into_iter().flatten().flatten().map(|e| e.path());
+        let omp = folders(self.omp.join("sessions")).flat_map(folders).map(|f| (Agent::Omp, f));
+        let claude = folders(self.claude.join("projects")).flat_map(folders).map(|f| (Agent::Claude, f));
+        let mut files: Vec<(SystemTime, Agent, PathBuf)> = omp.chain(claude)
+            .filter(|(_, f)| f.extension().is_some_and(|e| e == "jsonl"))
+            .filter_map(|(agent, f)| Some((modified(&f)?, agent, f))).collect();
+        files.sort_by(|a, b| b.0.cmp(&a.0));
+        files.iter().filter_map(|(at, agent, file)| read(*agent, file, *at)).take(most).collect()
+    }
+}
+
+fn read(agent: Agent, path: &Path, at: SystemTime) -> Option<Past> {
+    let name = path.file_stem()?.to_str()?;
+    let session = match agent {
+        Agent::Omp => name.rsplit_once('_')?.1,
+        Agent::Claude => name,
+    };
+    let mut file = File::open(path).ok()?;
+    let mut head = Vec::new();
+    (&mut file).take(HEAD).read_to_end(&mut head).ok()?;
+    let mut past = Past {
+        agent, session: session.into(), cwd: String::new(), title: String::new(), first: String::new(),
+        at: at.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64,
+    };
+    let lines = |bytes: &[u8]| bytes.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Value>(l).ok()).collect::<Vec<_>>();
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    for line in lines(&head) {
+        if past.cwd.is_empty() {
+            past.cwd = text(&line["cwd"]);
+        }
+        match line["type"].as_str().unwrap_or_default() {
+            "title" => past.title = text(&line["title"]),
+            "session" if past.title.is_empty() => past.title = text(&line["title"]),
+            "ai-title" => past.title = text(&line["aiTitle"]),
+            "user" | "message" if past.first.is_empty() && line["message"]["role"] == "user" && line["isMeta"] != true => {
+                let said = typed(&words(&line["message"]["content"]));
+                past.first = said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(FIRST_CHARS).collect();
+            }
+            _ => {}
+        }
+    }
+    if agent == Agent::Claude {
+        let len = file.metadata().ok()?.len();
+        let mut end = Vec::new();
+        file.seek(SeekFrom::Start(len.saturating_sub(END))).ok()?;
+        file.read_to_end(&mut end).ok()?;
+        if let Some(line) = lines(&end).iter().rev().find(|l| l["type"] == "ai-title") {
+            past.title = text(&line["aiTitle"]);
+        }
+    }
+    (!past.cwd.is_empty() && !(past.first.is_empty() && past.title.is_empty())).then_some(past)
+}

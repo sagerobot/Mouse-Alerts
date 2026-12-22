@@ -1,3 +1,5 @@
+import { picture, type MessageHandlers } from "./markdown";
+
 /** One question; mirrors `QuestionSpec` in crates/protocol. */
 export type Question = {
   question: string;
@@ -7,6 +9,8 @@ export type Question = {
   /** Options (by index) the agent picked in advance. */
   selected: number[];
   value: string;
+  /** What it is about: files on this PC, web pages, or drawings as `data:` URLs. */
+  pictures?: string[];
 };
 
 export type QuestionHandlers = {
@@ -33,6 +37,44 @@ export async function sendWith(note: HTMLElement, deliver: () => Promise<void>):
   }
 }
 
+/** From how many answers on the user may want more than one. */
+const SEVERAL = 3;
+
+/** One-click answers. `send` gets the one that was clicked, or several of them as a list. */
+export function quickAnswers(texts: string[], send: (text: string) => void): HTMLButtonElement[] {
+  const several = el("button", "ma-several", "Pick several") as HTMLButtonElement;
+  let picked: Set<string> | undefined;
+  const chips = texts.map((text) => {
+    const chip = el("button", "ma-quick", text) as HTMLButtonElement;
+    chip.title = `Send: ${text}`;
+    chip.addEventListener("click", () => {
+      if (!picked) return send(text);
+      if (!picked.delete(text)) picked.add(text);
+      chip.setAttribute("aria-checked", String(picked.has(text)));
+      several.disabled = !picked.size;
+      several.textContent = picked.size ? `Send ${picked.size} picked` : "Pick some";
+    });
+    return chip;
+  });
+  several.addEventListener("click", () => {
+    if (picked) return send(texts.filter((t) => picked!.has(t)).map((t, _, all) => (all.length > 1 ? `- ${t}` : t)).join("\n"));
+    picked = new Set();
+    several.disabled = true;
+    several.textContent = "Pick some";
+    for (const chip of chips) {
+      chip.setAttribute("role", "checkbox");
+      chip.setAttribute("aria-checked", "false");
+      chip.removeAttribute("title");
+    }
+  });
+  const all = texts.length < SEVERAL ? chips : [...chips, several];
+  for (const button of all) button.type = "button";
+  return all;
+}
+
+/** The longest options that still fit next to each other. */
+const PAIR_CHARS = 24;
+
 function el(tag: string, className: string, text = ""): HTMLElement {
   const e = document.createElement(tag);
   e.className = className;
@@ -41,7 +83,7 @@ function el(tag: string, className: string, text = ""): HTMLElement {
 }
 
 /** Show `questions` in `box`. With `on`, they can be answered: returns the Send button. */
-export function questionForm(box: HTMLElement, questions: Question[], on?: QuestionHandlers): HTMLButtonElement | null {
+export function questionForm(box: HTMLElement, questions: Question[], on?: QuestionHandlers, show: MessageHandlers = {}): HTMLButtonElement | null {
   const list = el("div", "ma-questions");
   const answers: (() => string)[] = [];
   // One pick-one question: clicking an option is the whole answer.
@@ -77,6 +119,11 @@ export function questionForm(box: HTMLElement, questions: Question[], on?: Quest
     // A single question is the box's headline already.
     if (questions.length > 1) part.append(el("div", "ma-question-title", title));
     if (help.length) part.append(el("div", "ma-question-help", help.join("\n")));
+    if (q.pictures?.length) {
+      const pictures = el("div", "ma-question-pictures ma-md");
+      pictures.append(...q.pictures.map((source) => picture(source, "", show)));
+      part.append(pictures);
+    }
 
     const picked = new Set(q.selected);
     const cards = q.options.map((o) => {
@@ -88,6 +135,8 @@ export function questionForm(box: HTMLElement, questions: Question[], on?: Quest
     const mark = () => cards.forEach((c, i) => c.setAttribute("aria-checked", String(picked.has(i))));
     if (cards.length) {
       const options = el("div", "ma-options");
+      const isPair = q.options.length === 2 && q.options.every((o) => !o.description && o.label.length <= PAIR_CHARS);
+      options.classList.toggle("ma-pair", isPair);
       options.append(...cards);
       part.append(options);
     }
