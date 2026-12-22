@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod benchmark;
 mod boxlog;
+mod claude_mod;
 mod cloud_watch;
 mod enhance;
 mod hook_setup;
@@ -255,7 +256,9 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
             "dangerous":false,"reasons":[],"category":"ask","peacockColor":"#d4a72c" }),
         serde_json::json!({ "kind":"notification","project":"dotfiles","tool":"",
             "summary":"Claude is waiting for you","detail":"",
-            "dangerous":false,"reasons":[],"category":"wait","peacockColor":"#8b5cf6" }),
+            "dangerous":false,"reasons":[],"category":"wait","peacockColor":"#8b5cf6",
+            "canReply":true,"quickReplies":["sounds good","approved"],
+            "message":"The new shell prompt is in place and the tests pass.\n\nShall I remove the old one?" }),
     ];
     let i = IDX.fetch_add(1, Ordering::Relaxed) % samples.len();
     let mut sample = samples[i].clone();
@@ -360,6 +363,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             presenter::submit_decision,
+            presenter::submit_reply,
+            presenter::set_drafting,
             presenter::box_ready,
             presenter::warm_done,
             presenter::engage_alert,
@@ -412,6 +417,8 @@ pub fn run() {
             enhance::enhance_warm_done,
         ])
         .setup(move |app| {
+            settings_window::refresh_claude_mod();
+
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;
             if let Err(e) = app.autolaunch().enable() {

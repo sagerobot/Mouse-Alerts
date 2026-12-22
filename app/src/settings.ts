@@ -16,6 +16,7 @@ type Settings = {
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
   answerFromBox: boolean;
   suppressOnBackgroundTasks: boolean;
+  subagentAlerts: boolean;
   codexCloudEnabled: boolean;
   themeFaithful: boolean;
   soundVolume: number; soundChime: string;
@@ -28,6 +29,7 @@ const CAMEL: Record<string, keyof Settings> = {
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
   answer_from_box: "answerFromBox",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
+  subagent_alerts: "subagentAlerts",
   codex_cloud_enabled: "codexCloudEnabled",
   theme_faithful: "themeFaithful",
   sound_volume: "soundVolume", sound_chime: "soundChime",

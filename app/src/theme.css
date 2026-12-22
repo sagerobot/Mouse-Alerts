@@ -143,6 +143,32 @@ body { padding: 40px; box-sizing: border-box; }
   background: color-mix(in srgb, var(--cat) 18%, transparent);
 }
 
+.ma-message {
+  font-size: calc(13px * var(--ma-text-scale)); line-height: 1.4;
+  margin: 0 14px 9px; max-height: 150px; overflow-y: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; opacity: .9;
+}
+
+/* ---- reply (a notification whose session can take one) ---- */
+.ma-reply {
+  display: block; box-sizing: border-box; width: calc(100% - 28px); margin: 0 14px; padding: 8px 10px;
+  resize: none; font: inherit; font-size: calc(14px * var(--ma-text-scale)); line-height: 1.35;
+  color: var(--ma-fg); background: color-mix(in srgb, var(--ma-fg) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: 8px;
+}
+.ma-reply::placeholder { color: var(--ma-fg); opacity: .6; }
+.ma-reply:focus { outline: 2px solid var(--cat); outline-offset: 0; }
+.ma-replies { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 14px 0; }
+.ma-quick {
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: 8px;
+  background: color-mix(in srgb, var(--cat) 10%, transparent); color: var(--ma-fg);
+  padding: 6px 10px; font: inherit; font-size: calc(13px * var(--ma-text-scale)); cursor: pointer;
+  max-width: 100%; text-align: left; overflow-wrap: anywhere;
+}
+.ma-quick:hover { background: color-mix(in srgb, var(--cat) 22%, transparent); }
+.ma-reply-note { font-size: calc(12px * var(--ma-text-scale)); opacity: .7; margin: 6px 14px 0; }
+.ma-reply-note.ma-reply-failed { color: var(--ma-danger); opacity: 1; font-weight: 700; }
+
 .ma-reasons {
   display: flex; gap: 6px; align-items: center; margin: 10px 14px 0;
   font-size: calc(12px * var(--ma-text-scale)); font-weight: 700; color: var(--ma-danger);

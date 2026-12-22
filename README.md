@@ -17,7 +17,9 @@ When you vibe-code with an agent on a second monitor and watch something on your
 - **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
 - **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
 - **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're focused on that project's own VS Code window.)
-- **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. A project that finishes ten turns while you're away leaves one notice, not ten.
+- **Reply to Claude from the box.** When Claude finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. (Claude Code only.)
+- **Leaves you alone about sub-agents.** Only the agent you're talking to pops a box. When it is just waiting for its helpers, nothing pops until they're all done.
+- **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. An agent that finishes ten turns while you're away leaves one notice, not ten.
 - **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears under your cursor, and the second half of a double-click can't approve the next request.
 - **Pauses your video when you come back.** When Claude finishes a turn or asks a question and you click **OK** on the box, it can pause whatever's playing and drop it out of fullscreen — so you land back at the terminal without fumbling. The exit-fullscreen part is off by default, and a one-switch **Game Mode** disables both while you game. Ignoring an alert leaves your video untouched, and tool approvals never pause it.
 - **Never auto-approves.** The tool itself makes no decisions. If anything goes wrong (daemon down, etc.) it safely falls back to the normal terminal prompt — you're never stuck and never silently approved.
@@ -53,13 +55,15 @@ The decision flows back through the hook to the agent
 
 Your click **is** the decision — the terminal prompt does not also appear. The terminal only takes over in the two deliberate fallback cases: when the box is suppressed (you're in that project's window) or when something is wrong (fail-safe).
 
+For replies, the app also installs a small Claude Code plugin ([`claude-mod/`](claude-mod/hooks/register.js), about 50 lines). When a turn ends it waits for what you type in the box and submits it to that session as your prompt. If you answer in the terminal instead, it closes the box. Claude Code marks these prompts in the terminal as coming from the mouse-alerts plugin.
+
 ---
 
 ## Install
 
 1. Download the installer from the **[latest release](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** and run it. It isn't signed, so Windows may show a warning: choose **More info → Run anyway**.
 2. Start **Mouse Alerts** from the Start menu. It sits in the system tray and starts at login from then on.
-3. Left-click the tray icon → **General**, then set up Claude Code and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each.
+3. Left-click the tray icon → **General**, then set up Claude Code and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each. For Claude Code it also adds the reply plugin in `~/.claude/skills/mouse-alerts`.
 4. Right-click the tray icon → **Test box** to see one.
 
 ### Building it yourself
@@ -98,6 +102,10 @@ Once installed, just use Claude Code normally. When it needs approval:
 - **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
 - **Question** — when Claude asks a multiple-choice question, the box shows it with its options. Click an option to answer, or **Answer in terminal**.
 
+- **Waiting for you** — what Claude said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
+
+![Replying to Claude from the box](docs/images/reply.webp)
+
 The box appears wherever your mouse is, clamped to stay fully on one monitor. If the agent stops waiting (you cancelled it, or answered in the terminal), the box goes away by itself.
 
 ![The question nudge, and the "waiting for you" box with its pause-media button](docs/images/question-and-waiting.webp)
@@ -122,6 +130,7 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
 | `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window is focused | `false` (always show the box) |
+| `subagent_alerts` | If `true`, permission requests from sub-agents pop a box too. If `false` they wait in the terminal, so a helper can sit there blocked without telling you | `false` |
 | `codex_cloud_enabled` | Poll signed-in Codex Cloud tasks for attention-worthy changes | `false` |
 
 Matching ignores case. A pattern that starts with a letter must start a word (`rm ` doesn't match `docker run --rm `), and one that starts with a dot must be a whole file extension (`.key` doesn't match `Object.keys`).
@@ -160,6 +169,7 @@ crates/
   foreground/  "is the right VS Code window focused?" suppression
   hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)
+claude-mod/    the Claude Code plugin that carries your replies back
 app/           Tauri v2 tray daemon — the visible box (Rust + vanilla TS + CSS)
 docs/          INSTALL.md, TROUBLESHOOTING.md, and the design spec + plan
 ```

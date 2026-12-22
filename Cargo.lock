@@ -1436,6 +1436,7 @@ name = "hook"
 version = "0.1.0"
 dependencies = [
  "protocol",
+ "serde",
  "serde_json",
 ]
 
@@ -3343,6 +3344,7 @@ dependencies = [
  "classify",
  "foreground",
  "protocol",
+ "serde",
  "serde_json",
  "tokio",
 ]

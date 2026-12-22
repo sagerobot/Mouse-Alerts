@@ -291,11 +291,7 @@ fn notification(task: CloudTask) -> Request {
         tool: String::new(),
         summary: summary.into(),
         detail: format!("{prefix}: {}", task.title),
-        last_message: String::new(),
-        has_background_tasks: false,
-        options: Vec::new(),
-        questions: Vec::new(),
-        recent_messages: Vec::new(),
+        ..Default::default()
     }
 }
 

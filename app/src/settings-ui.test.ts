@@ -65,7 +65,7 @@ describe("buildPanel structure", () => {
       "sound_enabled", "sound_volume", "suppress_in_vscode", "game_mode",
       "text_scale", "reduce_motion", "theme_faithful",
       "sound_chime", "sound_only_when_away",
-      "suppress_on_background_tasks", "pause_on_alert", "exit_fullscreen_on_alert",
+      "suppress_on_background_tasks", "subagent_alerts", "pause_on_alert", "exit_fullscreen_on_alert",
       "keep_spotify_playing", "answer_from_box",
       "qr_enabled", "qr_button", "enhance_enabled", "launch_at_login",
     ];

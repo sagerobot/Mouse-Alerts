@@ -1,17 +1,29 @@
 use classify::{classify, Classification, Config};
 use foreground::{decide_show, ForegroundInfo};
-use protocol::{write_frame, Decision, Request, RequestKind, Response};
+use protocol::{write_frame, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 pub mod queue;
+pub mod reply;
 
 pub trait Presenter: Send + Sync + 'static {
     /// Called for every request before any suppression decision, so side-effects like caching
     /// the last message happen even when the box is suppressed. Default: no-op.
     fn observe(&self, _req: &Request) {}
     fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>>;
+    /// Our Claude Code mod is holding on for the reply to `session`'s alert.
+    fn await_reply(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
+        Box::pin(async { ReplyAnswer::default() })
+    }
+    /// `session` was given a prompt, so it is no longer waiting for the user.
+    fn prompted(&self, _session: &str) {}
+}
+
+/// Whether to stay out of a sub-agent's business: its request is left to the terminal.
+pub fn suppress_subagent(req: &Request, cfg: &Config) -> bool {
+    !req.agent_id.is_empty() && !cfg.subagent_alerts
 }
 
 /// Whether a request should be silently dropped because Claude only stopped to wait on a
@@ -43,6 +55,9 @@ pub async fn handle_request(
     fg: Option<ForegroundInfo>,
     presenter: &dyn Presenter,
 ) -> Decision {
+    if suppress_subagent(&req, cfg) {
+        return Decision::Ask;
+    }
     presenter.observe(&req);
     if suppress_notification(req.kind, req.has_background_tasks, cfg.suppress_on_background_tasks) {
         return Decision::Ask; // Claude only paused for a background task → stay silent
@@ -64,7 +79,7 @@ where
     /// ERROR_NO_DATA: a fire-and-forget client wrote its frame and left before we got to
     /// `connect`. The frame is still in the pipe.
     const CLIENT_ALREADY_LEFT: i32 = 232;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncReadExt;
     use tokio::net::windows::named_pipe::ServerOptions;
 
     let mut first = true;
@@ -102,8 +117,22 @@ where
             }
             let mut buf = vec![0u8; len];
             if server.read_exact(&mut buf).await.is_err() { return; }
-            let req: Request = match serde_json::from_slice(&buf) {
-                Ok(r) => r,
+            let req = match serde_json::from_slice(&buf) {
+                Ok(Incoming::Alert(req)) => req,
+                Ok(Incoming::Mod(ModMessage::Prompted { session_id })) => {
+                    presenter.prompted(&session_id);
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::AwaitReply { session_id })) => {
+                    let mut probe = [0u8; 1];
+                    let answer = tokio::select! {
+                        biased;
+                        a = presenter.await_reply(session_id) => a,
+                        _ = server.read(&mut probe) => return, // the session closed
+                    };
+                    respond(&mut server, &answer).await;
+                    return;
+                }
                 Err(_) => return,
             };
 
@@ -124,14 +153,19 @@ where
                 }
             };
 
-            // Write the response frame.
-            let resp = Response { decision };
-            let mut out = Vec::new();
-            if write_frame(&mut out, &resp).is_ok() {
-                let _ = server.write_all(&out).await;
-                let _ = server.flush().await;
-            }
+            respond(&mut server, &Response { decision }).await;
         });
+    }
+}
+
+async fn respond<T: serde::Serialize>(
+    pipe: &mut tokio::net::windows::named_pipe::NamedPipeServer, answer: &T,
+) {
+    use tokio::io::AsyncWriteExt;
+    let mut out = Vec::new();
+    if write_frame(&mut out, answer).is_ok() {
+        let _ = pipe.write_all(&out).await;
+        let _ = pipe.flush().await;
     }
 }
 
@@ -152,12 +186,20 @@ mod tests {
             tool: "Bash".into(),
             summary: "s".into(),
             detail: detail.into(),
-            last_message: String::new(),
-            has_background_tasks: false,
-            options: Vec::new(),
-            questions: Vec::new(),
-            recent_messages: Vec::new(),
+            ..Default::default()
         }
+    }
+
+    #[tokio::test]
+    async fn sub_agent_requests_reach_the_box_only_when_asked_for() {
+        let fp = FakePresenter { returns: Decision::Allow, saw_dangerous: Default::default() };
+        let from_sub = Request { agent_id: "a1".into(), ..req("npm test") };
+        let mut cfg = Config::default();
+        assert_eq!(handle_request(from_sub.clone(), &cfg, None, &fp).await, Decision::Ask);
+        assert_eq!(*fp.saw_dangerous.lock().unwrap(), None);
+        assert_eq!(handle_request(req("npm test"), &cfg, None, &fp).await, Decision::Allow);
+        cfg.subagent_alerts = true;
+        assert_eq!(handle_request(from_sub, &cfg, None, &fp).await, Decision::Allow);
     }
 
     struct FakePresenter { returns: Decision, saw_dangerous: std::sync::Mutex<Option<bool>> }
@@ -280,10 +322,8 @@ mod tests {
         let req = Request {
             kind: RequestKind::Notification,
             project: "p".into(), project_dir: "d".into(), tool: String::new(),
-            summary: "Claude is waiting for you".into(), detail: String::new(),
-            last_message: String::new(), has_background_tasks: true, options: Vec::new(),
-            questions: Vec::new(),
-            recent_messages: Vec::new(),
+            summary: "Claude is waiting for you".into(), has_background_tasks: true,
+            ..Default::default()
         };
         let cfg = Config::default(); // suppress_on_background_tasks defaults true
         let d = handle_request(req, &cfg, None, &fp).await;

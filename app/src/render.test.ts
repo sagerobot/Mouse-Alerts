@@ -24,13 +24,89 @@ describe("guardClicks", () => {
   });
 });
 
+describe("replying", () => {
+  const waiting: Payload = {
+    ...base, kind: "notification", summary: "Claude is waiting for you", detail: "",
+    canReply: true, message: "Shall I <b>merge</b> it?", quickReplies: ["sounds good"],
+  };
+  const setup = (send: (t: string) => Promise<void>, initial?: string) => {
+    const onDecision = vi.fn();
+    const draft = vi.fn();
+    const el = renderBox(waiting, onDecision, undefined, undefined, undefined, { send, draft, initial });
+    const field = el.querySelector("textarea")!;
+    return {
+      el, field, onDecision, draft,
+      sendButton: el.querySelector<HTMLButtonElement>('[data-action="reply"]')!,
+      type: (t: string) => { field.value = t; field.dispatchEvent(new Event("input")); },
+      press: (init: KeyboardEventInit) =>
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...init })),
+    };
+  };
+
+  it("sends the typed text once on Enter, without also dismissing the alert", async () => {
+    const send = vi.fn(() => new Promise<void>(() => {}));
+    const b = setup(send);
+    expect(b.sendButton.disabled).toBe(true);
+    b.press({});
+    b.type("yes, but keep the tests");
+    b.press({ shiftKey: true });
+    b.press({ isComposing: true });
+    expect(send).not.toHaveBeenCalled();
+    b.press({});
+    b.press({});
+    b.sendButton.click();
+    expect(send.mock.calls).toEqual([["yes, but keep the tests"]]);
+    expect(b.onDecision).not.toHaveBeenCalled();
+    expect(b.draft).toHaveBeenLastCalledWith("yes, but keep the tests", true);
+  });
+
+  it("holds the box open while the field is in use, and lets go when it is left empty", () => {
+    const b = setup(async () => {});
+    b.field.dispatchEvent(new Event("focus"));
+    expect(b.draft).toHaveBeenLastCalledWith("", true);
+    b.field.dispatchEvent(new Event("blur"));
+    expect(b.draft).toHaveBeenLastCalledWith("", false);
+    b.type("half a thought");
+    b.field.dispatchEvent(new Event("blur"));
+    expect(b.draft).toHaveBeenLastCalledWith("half a thought", true);
+  });
+
+  it("keeps the text and says so when it could not be delivered", async () => {
+    const send = vi.fn().mockRejectedValueOnce("Couldn't reach Claude.").mockResolvedValue(undefined);
+    const b = setup(send, "half-written");
+    b.sendButton.click();
+    await vi.waitFor(() => expect(b.el.querySelector(".ma-reply-note")?.textContent).toBe("Couldn't reach Claude."));
+    expect(b.field.value).toBe("half-written");
+    b.sendButton.click();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends a quick reply in one click, shows the message as plain text, keeps OK under the cursor", () => {
+    const send = vi.fn(async () => {});
+    const { el } = setup(send);
+    (el.querySelector(".ma-quick") as HTMLButtonElement).click();
+    expect(send.mock.calls).toEqual([["sounds good"]]);
+    expect(el.querySelector(".ma-message")?.textContent).toBe("Shall I <b>merge</b> it?");
+    expect(primaryButton(el)?.textContent).toBe("OK");
+  });
+
+  it("offers no reply field when the session can't take one", () => {
+    const el = renderBox({ ...waiting, canReply: false, message: null }, () => {}, undefined, undefined, undefined, { send: async () => {} });
+    expect(el.querySelector("textarea")).toBeNull();
+    expect(el.querySelector('[data-action="reply"]')).toBeNull();
+  });
+});
+
 describe("retarget", () => {
   it("drops an outdated summary and accepts the newer turn's", () => {
-    const p: Payload = { ...base, kind: "notification", turn: 1, aiSummary: "old news" };
+    const p: Payload = {
+      ...base, kind: "notification", source: "s1", turn: 1, aiSummary: "old news", canReply: true, message: "old",
+    };
     const el = renderBox(p, () => {});
-    expect(retarget(el, p, { project: "someone else", turn: 9 })).toBe(false);
+    expect(retarget(el, p, { source: "another session", turn: 9 })).toBe(false);
     expect(el.querySelector(".ma-summary")?.textContent).toBe("old news");
-    expect(retarget(el, p, { project: base.project, turn: 2 })).toBe(true);
+    expect(retarget(el, p, { source: "s1", turn: 2, message: "new" })).toBe(true);
+    expect(el.querySelector(".ma-message")?.textContent).toBe("new");
     expect(el.querySelector(".ma-summary")?.textContent).toBe("");
     expect(summaryEventMatches(p, { project: base.project, turn: 1, summary: "old" })).toBe(false);
     expect(summaryEventMatches(p, { project: base.project, turn: 2, summary: "new" })).toBe(true);

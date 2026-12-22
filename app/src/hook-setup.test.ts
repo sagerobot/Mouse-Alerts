@@ -16,6 +16,11 @@ describe("buildHookSetup", () => {
     expect(el.querySelector('[data-action="setup_hook"]')).toBeNull();
   });
 
+  it("offers to turn on replies when only alerts are connected", () => {
+    const el = buildHookSetup("repliesOff");
+    expect(el.querySelector('[data-action="setup_hook"]')?.textContent).toMatch(/replies/i);
+  });
+
   it("offers Set up (re-link) when the path is stale", () => {
     const el = buildHookSetup("stalePath");
     expect(el.textContent).toMatch(/re-link|needs/i);

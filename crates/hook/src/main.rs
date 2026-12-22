@@ -1,4 +1,6 @@
-use protocol::{read_frame, write_frame, Decision, Request, RequestKind, Response, PIPE_NAME};
+use protocol::{
+    read_frame, write_frame, Decision, ModMessage, ReplyAnswer, Request, RequestKind, Response, PIPE_NAME,
+};
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -87,7 +89,12 @@ fn parse_hook_input(v: &Value) -> Request {
     };
 
     let (project, project_dir) = resolve_project(&cwd);
-    Request { kind, project, project_dir, tool, summary, detail, last_message: String::new(), has_background_tasks: false, options, questions, recent_messages: Vec::new() }
+    Request {
+        kind, project, project_dir, tool, summary, detail, options, questions,
+        session_id: v["session_id"].as_str().unwrap_or("").to_string(),
+        agent_id: v["agent_id"].as_str().unwrap_or("").to_string(),
+        ..Default::default()
+    }
 }
 
 /// Map the user's box decision to the `PermissionRequest` hook's stdout JSON.
@@ -144,10 +151,28 @@ fn ask_daemon(req: &Request) -> Decision {
 /// Fire-and-forget: hand a request to the daemon and return WITHOUT waiting for a response.
 /// Used for Stop notifications — the Stop hook must not block Claude from ending its turn,
 /// so we just push the alert and exit. `write_frame` flushes before the pipe is dropped.
-fn notify_daemon(req: &Request) {
+fn notify_daemon(req: &impl serde::Serialize) {
     if let Ok(mut pipe) = open_pipe() {
         let _ = write_frame(&mut pipe, req);
     }
+}
+
+/// Hold on until the user answers `session_id`'s alert, then print the answer for our Claude Code
+/// mod. Any failure prints "no reply", which makes the mod stop asking.
+fn await_reply(session_id: String) {
+    let answer = open_pipe()
+        .and_then(|mut pipe| {
+            write_frame(&mut pipe, &ModMessage::AwaitReply { session_id })?;
+            read_frame::<_, ReplyAnswer>(&mut pipe)
+        })
+        .unwrap_or_default();
+    println!("{}", json!(answer));
+}
+
+/// Whether a reply typed in the box can reach this session: our mod announces itself through the
+/// first variable, and a one-shot `claude -p` run ends without ever taking another prompt.
+fn can_reply(mod_flag: Option<&str>, entrypoint: Option<&str>) -> bool {
+    mod_flag == Some("1") && entrypoint != Some("sdk-cli")
 }
 
 /// Append a one-line diagnostic to `%TEMP%\mouse-alerts-hook.log` (best-effort, never fails
@@ -317,13 +342,23 @@ fn stop_notification(v: &Value, provider: Provider) -> Request {
         detail: String::new(),
         last_message: read_last_message(v, transcript.as_deref()),
         has_background_tasks: has_background_tasks(v),
-        options: Vec::new(),
-        questions: Vec::new(),
         recent_messages: read_recent_messages(v, transcript.as_deref()),
+        session_id: v["session_id"].as_str().unwrap_or("").to_string(),
+        agent_id: v["agent_id"].as_str().unwrap_or("").to_string(),
+        ..Default::default()
     }
 }
 
 fn main() {
+    let mut args = std::env::args().skip(1);
+    match (args.next().as_deref(), args.next()) {
+        (Some("--await-reply"), Some(session)) => return await_reply(session),
+        (Some("--prompted"), Some(session_id)) => {
+            return notify_daemon(&ModMessage::Prompted { session_id });
+        }
+        _ => {}
+    }
+
     let provider = provider_from_args(std::env::args());
     let mut raw = String::new();
     if std::io::stdin().read_to_string(&mut raw).is_err() {
@@ -337,7 +372,12 @@ fn main() {
     // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
     // a Stop hook that writes decision JSON could prevent Claude from stopping.
     if v["hook_event_name"].as_str() == Some("Stop") {
-        let req = stop_notification(&v, provider);
+        let mut req = stop_notification(&v, provider);
+        req.can_reply = !req.session_id.is_empty()
+            && can_reply(
+                std::env::var("MOUSE_ALERTS_REPLY").ok().as_deref(),
+                std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref(),
+            );
         log_invocation(&format!("event=Stop project={} -> notify", req.project));
         notify_daemon(&req);
         return;
@@ -397,6 +437,28 @@ mod tests {
         assert_eq!(req.kind, RequestKind::Notification);
         assert_eq!(req.project, "Mouse Alerts");
         assert_eq!(req.summary, "Claude is waiting for you");
+    }
+
+    #[test]
+    fn requests_say_which_session_and_sub_agent_they_came_from() {
+        let from_sub = parse_hook_input(&json!({
+            "hook_event_name": "PermissionRequest", "session_id": "s1",
+            "agent_id": "ab41", "agent_type": "general-purpose",
+            "tool_name": "Bash", "cwd": "/p", "tool_input": { "command": "mkdir x" }
+        }));
+        assert_eq!((from_sub.session_id.as_str(), from_sub.agent_id.as_str()), ("s1", "ab41"));
+        let main = parse_hook_input(&json!({ "session_id": "s1", "tool_name": "Bash", "cwd": "/p", "tool_input": {} }));
+        assert!(main.agent_id.is_empty());
+        let stop = stop_notification(&json!({ "session_id": "s2", "cwd": "/p" }), Provider::Claude);
+        assert_eq!(stop.session_id, "s2");
+    }
+
+    #[test]
+    fn replies_need_the_mod_and_a_session_that_stays_open() {
+        assert!(can_reply(Some("1"), Some("cli")));
+        assert!(can_reply(Some("1"), Some("claude-vscode")));
+        assert!(!can_reply(Some("1"), Some("sdk-cli"))); // claude -p
+        assert!(!can_reply(None, Some("cli")));
     }
 
     #[test]

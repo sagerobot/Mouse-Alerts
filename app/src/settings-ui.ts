@@ -39,12 +39,13 @@ const TIPS = {
   keepSpotifyPlaying: "Leave Spotify playing when an alert pauses media — only a video or other player gets paused, your music keeps going. Turn off to pause Spotify too.",
   answerFromBox: "Click a question's option to answer it without leaving the mouse (single questions only).",
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
+  subagents: "Off: only the agent you are talking to can pop a box. If a helper it started needs permission, that waits in the terminal without telling you, so turn this on if your helpers get stuck.",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
   faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
   volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
   chime: "Which sound plays when an alert appears. Click Preview to hear the selected one.",
-  hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
+  hookSetup: "Register Mouse Alerts with Claude Code (writes the hook into ~/.claude/settings.json) so alerts fire, and add the small plugin in ~/.claude/skills/mouse-alerts that lets you reply from the box. One click instead of editing JSON. Restart Claude Code sessions after changing this.",
   codexHookSetup: "Register Mouse Alerts with the Codex CLI and VS Code extension (writes ~/.codex/hooks.json). Codex shares this configuration across both surfaces; review the hook with /hooks after setup.",
   codexCloud: "Poll your signed-in Codex CLI for cloud tasks and alert when a task completes, fails, or needs input. This uses the experimental 'codex cloud list --json' command every 30 seconds.",
   aiSuggest: "Suggest quick-reply text from a local (or OpenAI-compatible) model server, based on Claude's last message, in addition to the rules above. Configure models and run benchmarks in the AI window.",
@@ -112,6 +113,7 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
   },
   { id: "focus", title: "Focus", icon: "target", color: "sp-c-warn", body:
       row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg) +
+      row("Alerts from sub-agents", toggle("subagent_alerts"), TIPS.subagents) +
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +
       row("Exit fullscreen on alert", toggle("exit_fullscreen_on_alert"), TIPS.exitFullscreenOnAlert) +
       row("Keep Spotify playing", toggle("keep_spotify_playing"), TIPS.keepSpotifyPlaying) +

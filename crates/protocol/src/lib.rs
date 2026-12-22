@@ -4,9 +4,10 @@ use std::io::{self, Read, Write};
 
 pub const PIPE_NAME: &str = r"\\.\pipe\mouse-alerts";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RequestKind {
+    #[default]
     Approval,
     Question,
     /// A fire-and-forget alert that Claude has finished a turn and is waiting for the user
@@ -14,7 +15,7 @@ pub enum RequestKind {
     Notification,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Request {
     pub kind: RequestKind,
     pub project: String,
@@ -44,6 +45,42 @@ pub struct Request {
     /// Stop hook for AI reply suggestions. `#[serde(default)]` so older frames deserialize.
     #[serde(default)]
     pub recent_messages: Vec<RecentMessage>,
+    /// The agent session this came from (empty when the sender doesn't say).
+    #[serde(default)]
+    pub session_id: String,
+    /// Set when a sub-agent raised this rather than the agent the user is talking to.
+    #[serde(default)]
+    pub agent_id: String,
+    /// True when the session runs our Claude Code mod, so a reply typed in the box can reach it.
+    #[serde(default)]
+    pub can_reply: bool,
+}
+
+/// What our Claude Code mod tells the daemon (through the hook exe). See `claude-mod/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mod", rename_all = "snake_case")]
+pub enum ModMessage {
+    /// The session went idle: hold the line until its alert is answered. Gets a [`ReplyAnswer`].
+    AwaitReply { session_id: String },
+    /// The session was given a prompt, so an alert saying it is waiting is out of date.
+    Prompted { session_id: String },
+}
+
+/// The answer to [`ModMessage::AwaitReply`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyAnswer {
+    /// What the user typed; `None` when the alert ended without a reply (or there wasn't one).
+    pub reply: Option<String>,
+    /// The alert is still open but this wait has run its length: ask again.
+    pub again: bool,
+}
+
+/// Anything a client may send as its one frame.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Incoming {
+    Mod(ModMessage),
+    Alert(Request),
 }
 
 /// One selectable answer for an AskUserQuestion, shown as a card in the box.
@@ -115,11 +152,7 @@ mod tests {
             tool: "Bash".into(),
             summary: "Run the test suite".into(),
             detail: "npm test".into(),
-            last_message: String::new(),
-            has_background_tasks: false,
-            options: Vec::new(),
-            questions: Vec::new(),
-            recent_messages: Vec::new(),
+            ..Default::default()
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
@@ -145,10 +178,7 @@ mod tests {
             kind: RequestKind::Notification, project: "p".into(), project_dir: "d".into(),
             tool: String::new(), summary: "s".into(), detail: String::new(),
             last_message: "Pick option 1. Subagent-Driven".into(),
-            has_background_tasks: false,
-            options: Vec::new(),
-            questions: Vec::new(),
-            recent_messages: Vec::new(),
+            ..Default::default()
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
@@ -224,12 +254,12 @@ mod tests {
         let mut req = Request {
             kind: RequestKind::Notification, project: "p".into(), project_dir: "d".into(),
             tool: String::new(), summary: "s".into(), detail: String::new(),
-            last_message: "done".into(), has_background_tasks: false,
-            options: Vec::new(), questions: Vec::new(),
+            last_message: "done".into(),
             recent_messages: vec![
                 RecentMessage { role: "user".into(), text: "fix the bug".into() },
                 RecentMessage { role: "assistant".into(), text: "done — commit?".into() },
             ],
+            ..Default::default()
         };
         let mut buf = Vec::new();
         write_frame(&mut buf, &req).unwrap();
@@ -237,5 +267,15 @@ mod tests {
         req.recent_messages[0].role = "user".into();
         assert_eq!(back, req);
         assert_eq!(back.recent_messages.len(), 2);
+    }
+
+    #[test]
+    fn mod_messages_and_alerts_share_the_pipe_unambiguously() {
+        let wait = ModMessage::AwaitReply { session_id: "s".into() };
+        let parsed: Incoming = serde_json::from_slice(&serde_json::to_vec(&wait).unwrap()).unwrap();
+        assert_eq!(parsed, Incoming::Mod(wait));
+        let old_hook = br#"{"kind":"notification","project":"p","project_dir":"d","tool":"","summary":"s","detail":""}"#;
+        let Incoming::Alert(req) = serde_json::from_slice(old_hook).unwrap() else { panic!("not an alert") };
+        assert!(!req.can_reply && req.agent_id.is_empty());
     }
 }

@@ -19,6 +19,8 @@ pub const CODEX_PERMISSION_MATCHER: &str = "Bash|apply_patch|Edit|Write";
 pub enum HookStatus {
     NotSetUp,
     Connected,
+    /// Alerts work, but our Claude Code mod is missing or outdated, so replies don't.
+    RepliesOff,
     StalePath,
 }
 
@@ -26,6 +28,7 @@ pub fn hook_status_str(s: HookStatus) -> &'static str {
     match s {
         HookStatus::NotSetUp => "notSetUp",
         HookStatus::Connected => "connected",
+        HookStatus::RepliesOff => "repliesOff",
         HookStatus::StalePath => "stalePath",
     }
 }

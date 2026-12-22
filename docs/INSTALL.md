@@ -111,6 +111,11 @@ Two events drive the tool:
 > to *exec form*, spawning the `.exe` directly with no shell, which handles the spaced path
 > correctly. (Equivalent alternative: wrap the whole path in escaped quotes inside `command`.)
 
+**Replies from the box** need the plugin in `claude-mod/` as well. The **General** button installs it
+to `~/.claude/skills/mouse-alerts`; by hand, copy the folder there and replace
+`__MOUSE_ALERTS_HOOK__` in `hooks/register.js` with the path of the hook exe (double the
+backslashes). It needs Claude Code 2.1.287 or newer; older versions still get every alert.
+
 **The daemon (tray app) must be running** for the approval box to appear. If the daemon is
 not reachable the hook fails safe: it exits with the `ask` decision so Claude Code shows its
 own built-in prompt rather than silently auto-approving.

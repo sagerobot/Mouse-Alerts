@@ -1,0 +1,7 @@
+{
+  "name": "mouse-alerts",
+  "version": "0.2.0",
+  "description": "Lets you answer Claude from the Mouse Alerts box. Installed and updated by the Mouse Alerts app.",
+  "author": { "name": "sagerobot" },
+  "homepage": "https://github.com/sagerobot/Mouse-Alerts"
+}

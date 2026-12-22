@@ -1,0 +1,4 @@
+{
+  "description": "Carries replies typed in the Mouse Alerts box back to this session.",
+  "modules": ["./register.js"]
+}

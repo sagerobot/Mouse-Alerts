@@ -2,8 +2,8 @@
 //!
 //! - Approvals and questions block an agent, so they go ahead of "waiting for you" notifications
 //!   and take the box over from one that is already up.
-//! - A project has at most one notification waiting or showing: ten finished turns are one piece
-//!   of news, not ten boxes to click through.
+//! - A source (an agent session, or a project when the session is unknown) has at most one
+//!   notification waiting or showing: ten finished turns are one piece of news, not ten boxes.
 //! - Dropping a [`Permit`], or a waiting [`AlertQueue::admit`] future, always frees its place, so
 //!   an agent that gives up can never block the alerts behind it.
 
@@ -13,14 +13,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 
-/// After the user dismisses a project's notification, more from that project stay silent for this
+/// After the user dismisses a source's notification, more from that source stay silent for this
 /// long: they already know.
 pub const ACKNOWLEDGED_FOR: Duration = Duration::from_secs(10);
 
 struct Ticket {
     id: u64,
     kind: RequestKind,
-    project: String,
+    source: String,
 }
 
 struct Active {
@@ -58,10 +58,10 @@ impl State {
 }
 
 impl AlertQueue {
-    /// Wait for the box. `None` means this alert is redundant (its project already has a newer
+    /// Wait for the box. `None` means this alert is redundant (its source already has a newer
     /// notification, one on screen, or one the user just dismissed) and must not be shown.
-    pub async fn admit(self: &Arc<Self>, kind: RequestKind, project: &str) -> Option<Permit> {
-        let id = self.enqueue(kind, project)?;
+    pub async fn admit(self: &Arc<Self>, kind: RequestKind, source: &str) -> Option<Permit> {
+        let id = self.enqueue(kind, source)?;
         // Leaves the queue if this future is dropped or the alert turns out redundant.
         let _waiting = Waiting { queue: self, id };
         loop {
@@ -82,17 +82,17 @@ impl AlertQueue {
         }
     }
 
-    fn enqueue(&self, kind: RequestKind, project: &str) -> Option<u64> {
+    fn enqueue(&self, kind: RequestKind, source: &str) -> Option<u64> {
         let mut st = self.state.lock().unwrap();
         st.acknowledged.retain(|_, at| at.elapsed() < ACKNOWLEDGED_FOR);
         if is_notification(kind) {
             let showing = st.active.as_ref().is_some_and(|a| {
-                is_notification(a.ticket.kind) && a.ticket.project == project
+                is_notification(a.ticket.kind) && a.ticket.source == source
             });
-            if showing || st.acknowledged.contains_key(project) {
+            if showing || st.acknowledged.contains_key(source) {
                 return None;
             }
-            st.waiting.retain(|t| !(is_notification(t.kind) && t.project == project));
+            st.waiting.retain(|t| !(is_notification(t.kind) && t.source == source));
         } else if let Some(active) = &st.active {
             if is_notification(active.ticket.kind) {
                 active.preempt.notify_one();
@@ -100,15 +100,25 @@ impl AlertQueue {
         }
         st.last_id += 1;
         let id = st.last_id;
-        st.waiting.push(Ticket { id, kind, project: project.to_string() });
+        st.waiting.push(Ticket { id, kind, source: source.to_string() });
         drop(st);
         self.changed.notify_waiters();
         Some(id)
     }
 
-    /// The user dismissed `project`'s notification.
-    pub fn acknowledge(&self, project: &str) {
-        self.state.lock().unwrap().acknowledged.insert(project.to_string(), Instant::now());
+    /// The user dismissed `source`'s notification.
+    pub fn acknowledge(&self, source: &str) {
+        self.state.lock().unwrap().acknowledged.insert(source.to_string(), Instant::now());
+    }
+
+    /// `source` is working again: drop its waiting notification (whose `admit` returns `None`), and
+    /// let its next one through even if the user dismissed the last a moment ago.
+    pub fn resumed(&self, source: &str) {
+        let mut st = self.state.lock().unwrap();
+        st.waiting.retain(|t| !(is_notification(t.kind) && t.source == source));
+        st.acknowledged.remove(source);
+        drop(st);
+        self.changed.notify_waiters();
     }
 }
 
@@ -240,6 +250,29 @@ mod tests {
         let first = q.admit(Approval, "a").await.unwrap();
         let _second = wait_in_line(&q, Approval, "b").await;
         assert!(timeout(Duration::from_millis(50), first.preempted()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn answering_in_the_terminal_withdraws_only_that_notification() {
+        let q = queue();
+        let busy = q.admit(Approval, "x").await.unwrap();
+        let stale = wait_in_line(&q, Notification, "a").await;
+        let approval = wait_in_line(&q, Approval, "a").await;
+        let other = wait_in_line(&q, Notification, "b").await;
+        q.resumed("a");
+        assert!(timeout(SOON, stale).await.unwrap().unwrap().is_none());
+        drop(busy);
+        assert!(timeout(SOON, approval).await.unwrap().unwrap().is_some());
+        assert!(timeout(SOON, other).await.unwrap().unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn a_quick_turn_after_a_dismissal_still_alerts() {
+        let q = queue();
+        q.acknowledge("a");
+        assert!(q.admit(Notification, "a").await.is_none());
+        q.resumed("a");
+        assert!(q.admit(Notification, "a").await.is_some());
     }
 
     #[tokio::test]

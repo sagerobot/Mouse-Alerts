@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager, PhysicalPosition};
-use crate::hook_setup;
+use crate::{claude_mod, hook_setup};
 
 /// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
 /// clicking the tray while the panel is open first deactivates it (Windows fires
@@ -224,6 +224,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
+        "subagent_alerts" => { if let Some(b) = value.as_bool() { cfg.subagent_alerts = b; } }
         "codex_cloud_enabled" => { if let Some(b) = value.as_bool() { cfg.codex_cloud_enabled = b; } }
         "theme_faithful" => { if let Some(b) = value.as_bool() { cfg.theme_faithful = b; } }
         "sound_volume"   => { if let Some(n) = value.as_f64()  { cfg.sound_volume = n; } }
@@ -265,6 +266,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
+        "subagentAlerts": cfg.subagent_alerts,
         "codexCloudEnabled": cfg.codex_cloud_enabled,
         "themeFaithful": cfg.theme_faithful,
         "soundVolume": cfg.sound_volume,
@@ -488,6 +490,17 @@ fn hook_exe_path() -> Option<std::path::PathBuf> {
     if sib.exists() { Some(sib) } else { None }
 }
 
+fn claude_mod_dir() -> Option<std::path::PathBuf> {
+    Some(claude_mod::dir(&dirs::home_dir()?))
+}
+
+/// Bring an installed Claude Code mod up to date with this version of the app.
+pub fn refresh_claude_mod() {
+    if let (Some(dir), Some(exe)) = (claude_mod_dir(), hook_exe_path()) {
+        claude_mod::refresh(&dir, &exe.to_string_lossy());
+    }
+}
+
 fn claude_settings_json_path() -> Option<std::path::PathBuf> {
     Some(dirs::home_dir()?.join(".claude").join("settings.json"))
 }
@@ -542,9 +555,16 @@ fn write_codex_hooks_with(f: impl FnOnce(&mut Value)) -> Result<(), String> {
 pub fn get_hook_status() -> String {
     match hook_exe_path() {
         None => "noHook".to_string(),
-        Some(exe) => hook_setup::hook_status_str(
-            hook_setup::status(&read_claude_settings(), &exe.to_string_lossy())
-        ).to_string(),
+        Some(exe) => {
+            let exe = exe.to_string_lossy();
+            let mut status = hook_setup::status(&read_claude_settings(), &exe);
+            if status == hook_setup::HookStatus::Connected
+                && !claude_mod_dir().is_some_and(|d| claude_mod::is_current(&d, &exe))
+            {
+                status = hook_setup::HookStatus::RepliesOff;
+            }
+            hook_setup::hook_status_str(status).to_string()
+        }
     }
 }
 
@@ -553,12 +573,17 @@ pub fn setup_hook() -> Result<String, String> {
     let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
     let exe = exe.to_string_lossy().to_string();
     write_claude_settings_with(|s| hook_setup::register(s, &exe))?;
+    let dir = claude_mod_dir().ok_or("Could not locate your home folder")?;
+    claude_mod::install(&dir, &exe).map_err(|e| format!("Alerts are on, but replies are not: {e}"))?;
     Ok(get_hook_status())
 }
 
 #[tauri::command]
 pub fn remove_hook() -> Result<String, String> {
     write_claude_settings_with(hook_setup::remove)?;
+    if let Some(dir) = claude_mod_dir() {
+        claude_mod::remove(&dir).map_err(|e| e.to_string())?;
+    }
     Ok(get_hook_status())
 }
 

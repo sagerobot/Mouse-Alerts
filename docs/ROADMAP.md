@@ -24,6 +24,8 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Media controls on the box** (2026-07-01): auto-pause media when a *question* appears and
   resume once it's resolved — staying paused only when you head to the terminal (OK / click into
   VS Code); plus a manual pause/play button. "Waiting" notifications pause only on the OK click.
+- **Reply to Claude from the box** (2026-12): the "waiting for you" box shows what Claude said and
+  takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
 - Autostarts at login (system-tray app).

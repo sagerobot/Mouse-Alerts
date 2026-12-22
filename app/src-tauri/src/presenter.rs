@@ -1,11 +1,12 @@
 use classify::{Classification, category};
-use protocol::{Decision, Request, RequestKind};
+use protocol::{Decision, ReplyAnswer, Request, RequestKind};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
+use server::reply::ReplyDesk;
 use server::Presenter;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -30,13 +31,28 @@ const MEDIA_TIMEOUT: Duration = Duration::from_secs(2);
 /// The alert that owns the box right now.
 struct ActiveBox {
     id: u64,
-    decide: Option<oneshot::Sender<Decision>>,
+    /// The session a "waiting for you" alert is about; `None` for approvals and questions.
+    waiting_session: Option<String>,
+    /// The reply field is in use: it has the cursor, or text in it.
+    drafting: bool,
+    decide: Option<oneshot::Sender<Verdict>>,
     shown: Option<oneshot::Sender<()>>,
+}
+
+/// What resolved the box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    Decision(Decision),
+    /// The user's reply was handed to the session.
+    Replied,
+    /// The session was given a prompt somewhere else.
+    Withdrawn,
 }
 
 /// The queue for the single alert box, and the state of whatever is in it.
 pub struct Pending {
     pub queue: Arc<AlertQueue>,
+    replies: Arc<ReplyDesk>,
     active: Mutex<Option<ActiveBox>>,
     /// Whether the box page has loaded and is listening for `ma://show`.
     page_ready: AtomicBool,
@@ -48,6 +64,7 @@ impl Default for Pending {
     fn default() -> Self {
         Self {
             queue: Arc::default(),
+            replies: Arc::default(),
             active: Mutex::new(None),
             page_ready: AtomicBool::new(false),
             page_ready_changed: Notify::new(),
@@ -57,11 +74,11 @@ impl Default for Pending {
 }
 
 impl Pending {
-    fn open(&self, id: u64) -> (oneshot::Receiver<Decision>, oneshot::Receiver<()>) {
+    fn open(&self, id: u64, waiting_session: Option<String>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
         let (decide, decided) = oneshot::channel();
         let (shown_tx, shown) = oneshot::channel();
         *self.active.lock().unwrap() =
-            Some(ActiveBox { id, decide: Some(decide), shown: Some(shown_tx) });
+            Some(ActiveBox { id, waiting_session, drafting: false, decide: Some(decide), shown: Some(shown_tx) });
         (decided, shown)
     }
 
@@ -77,6 +94,14 @@ impl Pending {
         self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id)
     }
 
+    fn waiting_session(&self, id: u64) -> Option<String> {
+        self.active.lock().unwrap().as_ref().filter(|a| a.id == id)?.waiting_session.clone()
+    }
+
+    fn is_drafting(&self, id: u64) -> bool {
+        self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id && a.drafting)
+    }
+
     fn mark_shown(&self, id: u64) {
         if let Some(a) = self.active.lock().unwrap().as_mut().filter(|a| a.id == id) {
             if let Some(tx) = a.shown.take() {
@@ -87,11 +112,11 @@ impl Pending {
 
     /// Deliver a click to the alert it was made on. False when that alert is no longer the one
     /// in the box: the click must not answer whatever replaced it.
-    fn decide(&self, id: u64, decision: Decision) -> bool {
+    fn decide(&self, id: u64, verdict: Verdict) -> bool {
         let mut active = self.active.lock().unwrap();
         let Some(a) = active.as_mut().filter(|a| a.id == id) else { return false };
         match a.decide.take() {
-            Some(tx) => tx.send(decision).is_ok(),
+            Some(tx) => tx.send(verdict).is_ok(),
             None => false,
         }
     }
@@ -99,7 +124,7 @@ impl Pending {
     /// Resolve the current alert, if any, as Ask.
     pub fn defer_current(&self) {
         if let Some(tx) = self.active.lock().unwrap().as_mut().and_then(|a| a.decide.take()) {
-            let _ = tx.send(Decision::Ask);
+            let _ = tx.send(Verdict::Decision(Decision::Ask));
         }
     }
 
@@ -311,6 +336,26 @@ impl Presenter for TauriPresenter {
             &self.app, req.project.clone(), turn, &req.last_message, req.recent_messages.clone());
     }
 
+    fn await_reply(&self, session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
+        let replies = self.app.state::<Pending>().replies.clone();
+        Box::pin(async move { replies.wait(&session).await })
+    }
+
+    fn prompted(&self, session: &str) {
+        let pending = self.app.state::<Pending>();
+        pending.queue.resumed(session);
+        let showing = pending.active.lock().unwrap().as_ref()
+            .filter(|a| a.waiting_session.as_deref() == Some(session))
+            .map(|a| a.id);
+        if let Some(id) = showing {
+            // A finished background task can wake the session while the user is mid-sentence. Let
+            // them finish: Claude Code queues a reply that arrives while it is busy.
+            if !is_typing(&self.app, id) {
+                pending.decide(id, Verdict::Withdrawn);
+            }
+        }
+    }
+
     fn present(
         &self,
         req: Request,
@@ -325,26 +370,37 @@ impl Presenter for TauriPresenter {
                     return Decision::Ask; // global mute: defer without showing
                 }
             }
-            let queue = app.state::<Pending>().queue.clone();
+            let (queue, replies) = {
+                let pending = app.state::<Pending>();
+                (pending.queue.clone(), pending.replies.clone())
+            };
+            let source = alert_source(&req);
+            // While this exists, the session's mod holds on for a reply.
+            let _open = req.can_reply.then(|| replies.alert(&req.session_id));
+            // Survives being bumped off the box by an approval, so a half-written reply does too.
+            static ALERTS: AtomicU64 = AtomicU64::new(0);
+            let alert = ALERTS.fetch_add(1, Ordering::Relaxed);
             loop {
-                let Some(permit) = queue.admit(req.kind, &req.project).await else {
-                    // This project's notification is already up: point it at the newer turn, so
+                let Some(permit) = queue.admit(req.kind, source).await else {
+                    // This session's notification is already up: point it at the newer turn, so
                     // it shows that turn's summary instead of a stale one.
                     let turn = app.state::<crate::settings_window::AppState>()
                         .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
                     if let Some(turn) = turn {
-                        emit_to_box(&app, "ma://retarget", json!({ "project": req.project, "turn": turn }));
+                        emit_to_box(&app, "ma://retarget", json!({
+                            "source": source, "turn": turn, "message": reply_message(&req),
+                        }));
                     }
                     return Decision::Ask;
                 };
-                match show(&app, &req, &class, &permit).await {
+                match show(&app, &req, &class, &permit, alert).await {
                     Outcome::Decided(d) => {
                         if matches!(req.kind, RequestKind::Notification) {
-                            queue.acknowledge(&req.project);
+                            queue.acknowledge(source);
                         }
                         return d;
                     }
-                    Outcome::Deferred => return Decision::Ask,
+                    Outcome::Deferred | Outcome::Replied => return Decision::Ask,
                     Outcome::Preempted => {} // back in line, behind the approval
                 }
             }
@@ -352,8 +408,39 @@ impl Presenter for TauriPresenter {
     }
 }
 
+/// Which queue slot a notification uses: its session, so two agents in one project each get their
+/// own box and a reply can't go to the wrong one. The project when the session is unknown.
+fn alert_source(req: &Request) -> &str {
+    if req.session_id.is_empty() { &req.project } else { &req.session_id }
+}
+
+/// What to show above the reply field: the end of what the agent said, which is where it asks.
+fn reply_message(req: &Request) -> Option<&str> {
+    const MAX_CHARS: usize = 4000;
+    let text = req.last_message.trim();
+    if !req.can_reply || text.is_empty() {
+        return None;
+    }
+    let start = text.char_indices().rev().nth(MAX_CHARS - 1).map_or(0, |(i, _)| i);
+    Some(&text[start..])
+}
+
+/// The user is writing a reply in alert `id` right now, so nothing may take the box away.
+fn is_typing(app: &AppHandle, id: u64) -> bool {
+    app.state::<Pending>().is_drafting(id)
+        && app.get_webview_window("box").is_some_and(|w| w.is_focused().unwrap_or(false))
+}
+
+async fn until_not_typing(app: &AppHandle, id: u64) {
+    while is_typing(app, id) {
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+}
+
 /// How one showing of a box ended.
 enum Outcome {
+    /// The user answered the agent from the box.
+    Replied,
     /// The user clicked something.
     Decided(Decision),
     /// Nobody answered here (moved on, timed out, or the box can't be shown): ask in the terminal.
@@ -363,7 +450,7 @@ enum Outcome {
 }
 
 /// Show one alert in the box and wait for it to be resolved.
-async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &Permit) -> Outcome {
+async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &Permit, alert: u64) -> Outcome {
     let id = permit.id();
     let project = req.project.clone();
     // Read after queueing, so a setting changed meanwhile applies.
@@ -383,7 +470,8 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         st.stay_paused_on_hide.store(false, Ordering::Relaxed);
     }
 
-    let (decided, shown) = app.state::<Pending>().open(id);
+    let (decided, shown) = app.state::<Pending>().open(
+        id, matches!(req.kind, RequestKind::Notification).then(|| req.session_id.clone()));
     let _cleanup = BoxCleanup { app: app.clone(), id, keep_spotify };
 
     // Auto-pause media when a question appears (notifications pause on the OK click instead).
@@ -413,6 +501,8 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         let st = app.state::<crate::settings_window::AppState>();
         let turns = st.turns.lock().unwrap();
         turns.get(&project)
+            // The cache is per project: don't put another session's summary over this message.
+            .filter(|e| !req.can_reply || e.last_message == req.last_message)
             .map(|e| (e.turn, e.ai_summary.clone(), !e.recent_messages.is_empty()))
             .unwrap_or((0, None, false))
     };
@@ -448,6 +538,15 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "summaryPending": summary_expected && cached_summary.is_none(),
         "aiSummary":      if summary_expected { cached_summary } else { None },
         "turn":           turn,
+        "source":         alert_source(req),
+        "alert":          alert,
+        "canReply":       req.can_reply,
+        "message":        reply_message(req),
+        "quickReplies":   if req.can_reply && cfg.quick_reply.enabled {
+            classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply)
+        } else {
+            Vec::new()
+        },
     });
 
     // The page resizes the hidden window to fit, then invokes box_ready, which positions and
@@ -459,9 +558,13 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
 
     tokio::select! {
         biased;
-        d = decided => Outcome::Decided(d.unwrap_or(Decision::Ask)),
-        _ = permit.preempted() => Outcome::Preempted,
-        reason = watch_for_dismiss(app, &project, cfg.suppress_in_vscode) => {
+        verdict = decided => match verdict {
+            Ok(Verdict::Decision(d)) => Outcome::Decided(d),
+            Ok(Verdict::Replied) => Outcome::Replied,
+            Ok(Verdict::Withdrawn) | Err(_) => Outcome::Deferred,
+        },
+        _ = async { permit.preempted().await; until_not_typing(app, id).await } => Outcome::Preempted,
+        reason = watch_for_dismiss(app, id, &project, cfg.suppress_in_vscode) => {
             if matches!(reason, DismissReason::VsCodeFocus) {
                 // Going to the terminal to deal with it there: keep media paused.
                 app.state::<crate::settings_window::AppState>()
@@ -469,7 +572,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
             }
             Outcome::Deferred
         }
-        _ = tokio::time::sleep(BACKSTOP) => Outcome::Deferred,
+        _ = async { tokio::time::sleep(BACKSTOP).await; until_not_typing(app, id).await } => Outcome::Deferred,
     }
 }
 
@@ -479,6 +582,8 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
 ///    the terminal) — because in that mode the box only shows when *not* in that window, any
 ///    such foreground is a fresh switch; or
 ///  - the cursor stays outside the box (plus a buffer) continuously for 5 seconds.
+///
+/// Neither applies once a reply has been started: that box stays until it is sent or closed.
 ///
 /// With `suppress_in_vscode` OFF the box is meant to stay up until the user acts (e.g.
 /// single-monitor / step-away use, watching a video on the same screen): ALL proactive
@@ -497,7 +602,7 @@ enum DismissReason {
     MouseAway,
 }
 
-async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: bool) -> DismissReason {
+async fn watch_for_dismiss(app: &AppHandle, id: u64, project: &str, suppress_in_vscode: bool) -> DismissReason {
     use std::time::{Duration, Instant};
     const POLL: Duration = Duration::from_millis(150);
     const DISMISS_AFTER: Duration = Duration::from_secs(5);
@@ -511,6 +616,10 @@ async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: b
     let mut away_since: Option<Instant> = None;
     loop {
         tokio::time::sleep(POLL).await;
+        if app.state::<Pending>().is_drafting(id) {
+            away_since = None;
+            continue;
+        }
 
         // Fast path: the user went to answer in that project's VS Code terminal. (Only reached
         // when suppression is on; with it off we returned into `pending` above.)
@@ -678,6 +787,36 @@ pub fn answer_question(app: AppHandle, index: usize) {
     }
 }
 
+/// Whether the reply field of alert `id` is in use (has the cursor, or text in it).
+#[tauri::command]
+pub fn set_drafting(app: AppHandle, id: u64, drafting: bool) {
+    if let Some(a) = app.state::<Pending>().active.lock().unwrap().as_mut().filter(|a| a.id == id) {
+        a.drafting = drafting;
+    }
+}
+
+/// Send what the user typed in alert `id` to the session it is about, then close the box and put
+/// them back where they were. An error means it was NOT sent; the box stays up with their text.
+#[tauri::command]
+pub async fn submit_reply(app: AppHandle, id: u64, text: String) -> Result<(), String> {
+    if id == TEST_BOX_ID {
+        submit_decision(app, id, "ask".into()); // the preview has nobody to answer: just close
+        return Ok(());
+    }
+    let (session, replies) = {
+        let pending = app.state::<Pending>();
+        (pending.waiting_session(id), pending.replies.clone())
+    };
+    let session = session.ok_or("That alert has already closed.")?;
+    replies.send(&session, text).await?;
+    let back_to = *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap();
+    if let Some(hwnd) = back_to {
+        foreground::focus_window(hwnd);
+    }
+    app.state::<Pending>().decide(id, Verdict::Replied);
+    Ok(())
+}
+
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
 /// `decision` is one of "allow", "deny", or "ask"; `id` is the alert the button belonged to.
 #[tauri::command]
@@ -688,7 +827,7 @@ pub fn submit_decision(app: AppHandle, id: u64, decision: String) {
         _ => Decision::Ask,
     };
     let pending = app.state::<Pending>();
-    if pending.decide(id, d) {
+    if pending.decide(id, Verdict::Decision(d)) {
         return;
     }
     if pending.is_busy() {
@@ -706,27 +845,45 @@ mod tests {
     #[test]
     fn a_click_only_answers_the_alert_it_was_made_on() {
         let p = Pending::default();
-        let (mut first, _) = p.open(1);
-        assert!(p.decide(1, Decision::Allow));
-        assert_eq!(first.try_recv(), Ok(Decision::Allow));
+        let (mut first, _) = p.open(1, None);
+        assert!(p.decide(1, Verdict::Decision(Decision::Allow)));
+        assert_eq!(first.try_recv(), Ok(Verdict::Decision(Decision::Allow)));
 
         // The second click of a double-click lands after the next alert took the box.
-        let (mut second, _) = p.open(2);
-        assert!(!p.decide(1, Decision::Allow));
-        assert!(!p.decide(TEST_BOX_ID, Decision::Allow));
+        let (mut second, _) = p.open(2, None);
+        assert!(!p.decide(1, Verdict::Decision(Decision::Allow)));
+        assert!(!p.decide(TEST_BOX_ID, Verdict::Decision(Decision::Allow)));
         assert!(second.try_recv().is_err());
-        assert!(p.decide(2, Decision::Deny));
-        assert_eq!(second.try_recv(), Ok(Decision::Deny));
+        assert!(p.decide(2, Verdict::Decision(Decision::Deny)));
+        assert_eq!(second.try_recv(), Ok(Verdict::Decision(Decision::Deny)));
     }
 
     #[test]
     fn closing_an_old_alert_leaves_the_current_one() {
         let p = Pending::default();
-        let _first = p.open(1);
-        let _second = p.open(2);
+        let _first = p.open(1, None);
+        let _second = p.open(2, None);
         p.close(1);
         assert!(p.is_active(2));
         p.close(2);
         assert!(!p.is_busy());
+    }
+
+    #[test]
+    fn the_reply_box_shows_the_end_of_a_long_message() {
+        let mut req = Request { can_reply: true, last_message: "é".repeat(5000) + " Merge it?\n", ..Default::default() };
+        let shown = reply_message(&req).unwrap();
+        assert_eq!(shown.chars().count(), 4000);
+        assert!(shown.ends_with("Merge it?"));
+        req.can_reply = false;
+        assert!(reply_message(&req).is_none());
+    }
+
+    #[test]
+    fn two_sessions_in_one_project_do_not_share_a_box() {
+        let a = Request { project: "p".into(), session_id: "a".into(), ..Default::default() };
+        let b = Request { project: "p".into(), session_id: "b".into(), ..Default::default() };
+        assert_ne!(alert_source(&a), alert_source(&b));
+        assert_eq!(alert_source(&Request { project: "p".into(), ..Default::default() }), "p");
     }
 }

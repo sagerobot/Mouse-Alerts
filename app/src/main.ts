@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type Payload, type SummaryEvent } from "./render";
+import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -38,21 +38,38 @@ listen<SummaryEvent>("ma://alert-summary", (e) => {
   applySummary(current.box, e.payload.summary);
 });
 
-listen<{ project: string; turn: number }>("ma://retarget", (e) => {
+listen<RetargetEvent>("ma://retarget", (e) => {
   if (!current || !retarget(current.box, current.payload, e.payload)) return;
   const { box } = current;
+  showEndOfMessage(box);
   clearTimeout(summaryTimer);
   summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
 });
 
+/** A long message opens at its end: that is where the agent asks for something. */
+function showEndOfMessage(box: HTMLElement) {
+  const said = box.querySelector<HTMLElement>(".ma-message");
+  if (said) said.scrollTop = said.scrollHeight;
+}
+
+// The unsent reply, and which alert it belongs to: an approval can take the box over for a moment.
+let draft: { alert?: number; text: string } = { text: "" };
+
 listen<Payload>("ma://show", async (e) => {
-  const { id } = e.payload;
+  const { id, alert } = e.payload;
+  const setDraft = (text: string, active: boolean) => {
+    draft = { alert, text };
+    invoke("set_drafting", { id, drafting: active });
+  };
+  const unsent = e.payload.canReply && draft.alert === alert ? draft.text : "";
+  if (unsent) setDraft(unsent, true);
   const box = renderBox(
     e.payload,
     (d) => invoke("submit_decision", { id, decision: d }),
     () => invoke("engage_alert"),
     (index) => invoke("answer_question", { index }),
     () => invoke("toggle_media"),
+    { send: (text) => invoke("submit_reply", { id, text }), draft: setDraft, initial: unsent },
   );
   const allowClicks = guardClicks(box);
   clearTimeout(summaryTimer);
@@ -63,6 +80,7 @@ listen<Payload>("ma://show", async (e) => {
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
   root.replaceChildren(box);
+  showEndOfMessage(box);
   // Size the window to the content, then show it. We measure synchronously:
   // getBoundingClientRect forces a layout reflow, which works even when the window has
   // never been painted. (requestAnimationFrame does NOT fire on a cold/hidden WebView2

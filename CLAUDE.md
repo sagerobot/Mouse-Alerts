@@ -10,7 +10,7 @@ and behavior reference for an agent working in the repo.
 
 Cargo workspace + a Tauri app. One alert is shown at a time (`server::queue::AlertQueue`:
 approvals and questions go ahead of notifications and take the box over from one; at most one
-notification per project). The daemon never auto-decides — on any failure it falls back to the
+notification per agent session, or per project when the session is unknown). The daemon never auto-decides — on any failure it falls back to the
 terminal prompt. Every alert has an id that the box page sends back with each click
 (`submit_decision`), so a click can only answer the alert it was made on; keep it that way.
 
@@ -27,6 +27,8 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
 - `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain).
 - `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code or Codex runs; reads the
   hook JSON on stdin and sends a `Request` over the pipe.
+- `claude-mod/` — the Claude Code mod that carries replies back (see "Replying from the box");
+  embedded in the daemon and installed by `claude_mod.rs`.
 - `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
   `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
@@ -119,6 +121,33 @@ via `server::suppress_notification` when `classify::Config.suppress_on_backgroun
 (default `true`, toggled in the tray panel's **Attention** drawer) is on. Only Notifications
 are affected (Approval/Question never carry the flag); older Claude Code omits the field, so
 it degrades to always-notify. This is why a `Stop` notification can legitimately show no box.
+
+**Sub-agents:** a hook payload raised inside a sub-agent carries `agent_id`. Those requests are
+left to the terminal (`server::suppress_subagent`) unless `Config.subagent_alerts` (default
+`false`) is on; the cost is that a blocked sub-agent waits unseen. A sub-agent *finishing* fires
+`SubagentStop`, which we don't register. While sub-agents run, the main agent's own `Stop` lists them
+in `background_tasks`, so the suppression above covers it.
+
+## Replying from the box (Claude Code only)
+
+The `Stop` hook still raises the alert and still never waits. The mod only carries the answer:
+
+1. `session.start` sets `MOUSE_ALERTS_REPLY=1`; the hook exe inherits it and sends `can_reply`
+   (not for `claude -p`, which never takes another prompt).
+2. `turn.complete` (main agent, not aborted) runs `mouse-alerts-hook.exe --await-reply <session>`,
+   which holds a pipe connection until that session's alert ends. `server::reply::ReplyDesk` matches
+   the two by session id. The daemon answers `again` after 540 s because `$.process.run` stops at 600.
+3. The box's `submit_reply` hands the text over; the mod calls
+   `$.prompt.submit({ text, asUser: true })`. An undelivered reply keeps the box open with the text.
+4. `prompt.submit` runs `--prompted <session>`, which withdraws an alert that is out of date.
+
+Don't move this to the Stop hook: a hook's output reaches Claude as "not user input", and a Stop
+hook that waits freezes the terminal. Don't use the mod API's `consent` either; that is only for
+presses on the plugin's own UI. While the reply field is in use (`set_drafting`) nothing closes the
+box, and an approval only takes it over once the user has left the field; the draft comes back.
+
+After editing `claude-mod/`: `claude plugin validate claude-mod`. The daemon refreshes an installed
+copy at startup.
 
 Settings live in `classify::Config` → persisted to
 `%APPDATA%\mouse-alerts\config.toml`, edited in the tray panel.

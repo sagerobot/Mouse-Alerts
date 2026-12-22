@@ -82,6 +82,10 @@ pub struct Config {
     /// when it was raised only because Claude paused on a background task it started.
     #[serde(default = "default_suppress_on_background_tasks")]
     pub suppress_on_background_tasks: bool,
+    /// When false (default), requests raised by a sub-agent are left to the terminal: only the agent
+    /// the user is talking to gets the box.
+    #[serde(default)]
+    pub subagent_alerts: bool,
     /// Poll the experimental Codex Cloud CLI task list for attention-worthy state changes.
     #[serde(default = "default_codex_cloud_enabled")]
     pub codex_cloud_enabled: bool,
@@ -308,6 +312,7 @@ impl Default for Config {
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
+            subagent_alerts: false,
             codex_cloud_enabled: default_codex_cloud_enabled(),
             theme_faithful: default_theme_faithful(),
             sound_volume: default_sound_volume(),

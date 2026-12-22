@@ -22,6 +22,24 @@ export type Payload = {
   summaryPending?: boolean;
   aiSummary?: string | null;
   turn?: number;
+  /** Which session (or project, if unknown) a notification is about. */
+  source?: string;
+  /** This alert, across every time it is put in the box (`id` changes each time). */
+  alert?: number;
+  /** The session can take a reply typed here. */
+  canReply?: boolean;
+  /** The end of what the agent said; only sent along with `canReply`. */
+  message?: string | null;
+  quickReplies?: string[];
+};
+
+export type ReplyHandlers = {
+  /** Rejects with a message to show when the reply was not delivered. */
+  send: (text: string) => Promise<void>;
+  /** Called when the field is entered, edited or left. `active`: it has the cursor or text in it. */
+  draft?: (text: string, active: boolean) => void;
+  /** What was already written before an approval took the box over. */
+  initial?: string;
 };
 
 export function basename(p: string): string {
@@ -81,6 +99,7 @@ export function renderBox(
   onEngage?: () => void | Promise<void>,
   onAnswer?: (index: number) => void | Promise<void>,
   onToggleMedia?: () => void | Promise<void>,
+  reply?: ReplyHandlers,
 ): HTMLElement {
   const cat = p.category || (p.kind === "notification" ? "wait" : p.kind === "question" ? "ask" : "run");
   const meta = categoryMeta(cat); // normalise before setting data-attribute
@@ -143,6 +162,13 @@ export function renderBox(
       slot.innerHTML = SUMMARY_DOTS;
     }
     box.appendChild(slot);
+  }
+
+  if (p.kind === "notification" && p.message) {
+    const said = document.createElement("div");
+    said.className = "ma-message";
+    said.textContent = p.message;
+    box.appendChild(said);
   }
 
   // Question options as cards (label + description); else the plain detail block.
@@ -212,7 +238,9 @@ export function renderBox(
         /* best-effort: ignore media-toggle failures */
       }
     });
-    box.appendChild(actions([mediaToggle, ok]));
+    const send = p.kind === "notification" && p.canReply && reply
+      ? replyForm(box, p.quickReplies ?? [], reply) : null;
+    box.appendChild(actions(send ? [mediaToggle, ok, send] : [mediaToggle, ok]));
     return box;
   }
 
@@ -228,11 +256,71 @@ export function renderBox(
   return box;
 }
 
+const REPLY_HINT = "Enter sends, Shift+Enter for a new line";
+
+/** Add the reply field and one-click replies to `box`; returns the Send button. */
+function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTMLButtonElement {
+  const field = document.createElement("textarea");
+  field.className = "ma-reply";
+  field.rows = 2;
+  field.placeholder = "Reply to Claude…";
+  field.setAttribute("aria-label", "Reply to Claude");
+  field.value = reply.initial ?? "";
+  const note = document.createElement("div");
+  note.className = "ma-reply-note";
+  note.setAttribute("role", "status");
+  note.textContent = REPLY_HINT;
+  const send = button("allow", "Send");
+  send.dataset.action = "reply";
+  const chips = document.createElement("div");
+  chips.className = "ma-replies";
+
+  let sending = false;
+  const update = () => { send.disabled = sending || !field.value.trim(); };
+  const submit = async (text: string) => {
+    if (sending || !text.trim()) return;
+    sending = true;
+    field.readOnly = true;
+    note.classList.remove("ma-reply-failed");
+    note.textContent = "Sending…";
+    update();
+    try {
+      await reply.send(text);
+    } catch (e) {
+      note.classList.add("ma-reply-failed");
+      note.textContent = typeof e === "string" ? e : "That didn't send. Your text is still here.";
+      sending = false;
+      field.readOnly = false;
+      update();
+    }
+  };
+  field.addEventListener("input", () => { update(); reply.draft?.(field.value, true); });
+  field.addEventListener("focus", () => reply.draft?.(field.value, true));
+  field.addEventListener("blur", () => reply.draft?.(field.value, !!field.value.trim()));
+  field.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    void submit(field.value);
+  });
+  send.addEventListener("click", () => submit(field.value));
+  for (const text of quick) {
+    const chip = document.createElement("button");
+    chip.className = "ma-quick";
+    chip.textContent = text;
+    chip.title = `Send: ${text}`;
+    chip.addEventListener("click", () => submit(text));
+    chips.appendChild(chip);
+  }
+  update();
+  box.append(field, ...(quick.length ? [chips] : []), note);
+  return send;
+}
+
 /** The button the alert window anchors under the cursor: the primary action, never a
  *  secondary control like the media toggle. Approve on approvals, OK on notification/question. */
 export function primaryButton(box: HTMLElement): HTMLElement | null {
-  return box.querySelector<HTMLElement>(".ma-btn-allow")
-    ?? box.querySelector<HTMLElement>(".ma-btn-ask")
+  return box.querySelector<HTMLElement>(".ma-btn-ask")
+    ?? box.querySelector<HTMLElement>(".ma-btn-allow")
     ?? box.querySelector<HTMLElement>(".ma-btn");
 }
 
@@ -255,11 +343,15 @@ export function fadeSummary(box: HTMLElement): void {
   slot.classList.add("ma-summary-faded");
 }
 
-/** The visible notification's project finished another turn: wait for that turn's summary instead
- *  of keeping one that is now out of date. Returns false when the box isn't about that project. */
-export function retarget(box: HTMLElement, p: Payload, e: { project: string; turn: number }): boolean {
-  if (p.kind !== "notification" || p.project !== e.project) return false;
+export type RetargetEvent = { source: string; turn: number; message?: string | null };
+
+/** The visible notification's session finished another turn: show what it says now, and wait for
+ *  that turn's summary. Returns false when the box isn't about that session. */
+export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent): boolean {
+  if (p.kind !== "notification" || p.source !== e.source) return false;
   p.turn = e.turn;
+  const said = box.querySelector<HTMLElement>(".ma-message");
+  if (said && e.message) said.textContent = e.message;
   const slot = box.querySelector<HTMLElement>(".ma-summary");
   if (slot) {
     slot.className = "ma-summary ma-summary-pending";
