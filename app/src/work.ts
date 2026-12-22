@@ -29,7 +29,7 @@ function pieces(todos: Todo[]): HTMLElement {
   }));
 }
 
-function avatar(name: string): HTMLElement {
+export function avatar(name: string): HTMLElement {
   const words = name.match(/[\p{L}\p{N}]+/gu) ?? ["?"];
   const letters = words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join("");
   const face = element("span", "helper-face", letters.toUpperCase());
@@ -104,6 +104,7 @@ function helperCard(h: Helper, now: number, opened: Opened): HTMLElement {
   const isOpen = opened.has(h.name);
   const card = element("button", "helper-card");
   card.setAttribute("aria-expanded", String(isOpen));
+  card.dataset.name = h.name;
   card.append(element("div", "helper-top", avatar(h.name), element("b", "", h.name), ...(h.since ? [element("small", "", time(h.since, now))] : [])));
   if (h.task) card.append(element("div", "helper-task", h.task));
   const doing = element("div", "helper-now", h.now?.text ?? "Thinking");

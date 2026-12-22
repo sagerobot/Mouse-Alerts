@@ -688,7 +688,14 @@ impl Transcript {
         self.items.iter().rev().take_while(|i| i.who != Who::User).find(|i| i.who == Who::Agent).map(|i| i.text.as_str())
     }
 
-    fn sub_agents(&mut self, started: SystemTime) -> (Vec<SubAgent>, usize, Vec<Finished>) {
+    /// The names of the sub-agents at work, as in [`Glimpse::agents`], without reading what they do.
+    pub fn helpers(&self, started: SystemTime) -> Vec<String> {
+        self.subs_since(started).0.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// The files and names of the sub-agents at work, and of those that are done, with when that was.
+    #[allow(clippy::type_complexity)]
+    fn subs_since(&self, started: SystemTime) -> (Vec<(PathBuf, String)>, Vec<(SystemTime, PathBuf, String)>) {
         let folder = self.path.with_extension("");
         let folder = if self.agent == Agent::Claude { folder.join("subagents") } else { folder };
         let (mut at_work, mut done) = (Vec::new(), Vec::new());
@@ -716,8 +723,17 @@ impl Transcript {
             };
             if is_done {
                 done.push((touched, file, name));
-                continue;
+            } else {
+                at_work.push((file, name));
             }
+        }
+        (at_work, done)
+    }
+
+    fn sub_agents(&mut self, started: SystemTime) -> (Vec<SubAgent>, usize, Vec<Finished>) {
+        let (files, mut done) = self.subs_since(started);
+        let mut at_work = Vec::new();
+        for (file, name) in files {
             let sub = self.sub(file);
             if sub.file.update().is_ok() {
                 let t = &sub.file;

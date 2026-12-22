@@ -247,13 +247,15 @@ fn home_dir() -> Result<std::path::PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "Could not locate your home folder".to_string())
 }
 
-/// What to ask of agents, going by the settings: nothing if the box wouldn't show the buttons.
-fn agent_rule(cfg: &classify::Config) -> Option<&'static str> {
-    (cfg.agent_choices && cfg.quick_reply.enabled).then_some(CHOICES_RULE)
+/// What to tell agents, going by the settings: nothing of choices if the box wouldn't show the buttons.
+fn agent_rule(cfg: &classify::Config) -> Option<String> {
+    let choices = (cfg.agent_choices && cfg.quick_reply.enabled).then(|| CHOICES_RULE.to_string());
+    let all: Vec<String> = choices.into_iter().chain(crate::drawer::rule().filter(|_| cfg.dock)).collect();
+    (!all.is_empty()).then(|| all.join("\n\n"))
 }
 
 fn omp_addon(state: &AppState) -> Result<Addon, String> {
-    Ok(Addon::omp(&home_dir()?, agent_rule(&state.config.lock().unwrap())))
+    Ok(Addon::omp(&home_dir()?, agent_rule(&state.config.lock().unwrap()).as_deref()))
 }
 
 pub fn has_omp_addon(app: &tauri::AppHandle) -> bool {
@@ -261,7 +263,7 @@ pub fn has_omp_addon(app: &tauri::AppHandle) -> bool {
 }
 
 fn claude_addon(state: &AppState, hook_exe: &str) -> Result<Addon, String> {
-    Ok(Addon::claude(&home_dir()?, hook_exe, agent_rule(&state.config.lock().unwrap())))
+    Ok(Addon::claude(&home_dir()?, hook_exe, agent_rule(&state.config.lock().unwrap()).as_deref()))
 }
 
 /// Bring the installed agent add-ons up to date with this version of the app and the settings.

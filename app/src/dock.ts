@@ -9,6 +9,8 @@ import { icons, loadIcons, onIconChange } from "./icons";
 import { halfAt, inOrder, type Half, type Halves } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
+import { renderBrood } from "./brood";
+import { rightClickPastes } from "./paste";
 
 type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
 
@@ -114,6 +116,9 @@ function arrange(): void {
   bubbles.forEach((b, i) => {
     b.style.setProperty("--x", `${spots[i]?.x ?? 0}px`);
     b.style.setProperty("--y", `${spots[i]?.y ?? 0}px`);
+    const brood = b.nextElementSibling as HTMLElement;
+    if (!brood.matches(".brood")) return;
+    for (const at of ["--x", "--y"]) brood.style.setProperty(at, b.style.getPropertyValue(at));
   });
   const reach = Math.max(100, ...spots.map((s) => Math.max(s.x, s.y))) + HALF_PX;
   dock.style.setProperty("--reach", `${reach}px`);
@@ -128,9 +133,10 @@ async function refresh(): Promise<void> {
   halves = state.halves ?? "edge";
   applyLook(state);
   applyPlace(state.place);
-  for (const old of dock.querySelectorAll(".agent, .tools")) old.remove();
+  for (const old of dock.querySelectorAll(".agent, .brood, .tools")) old.remove();
   // The card stays put, or its field would lose the keyboard.
-  card.before(...renderAgents(agents, Date.now(), open, icons), renderTools((view) => { invoke("chat_home", { view }); }));
+  const bubbles = renderAgents(agents, Date.now(), open, icons).flatMap((b, i) => [b, ...renderBrood(agents[i], i, openHelper)]);
+  card.before(...bubbles, renderTools((view) => { invoke("chat_home", { view }); }));
   loadIcons(agents.map((a) => a.session), refresh);
   arrange();
   showCard();
@@ -138,6 +144,12 @@ async function refresh(): Promise<void> {
   const what = news(agents);
   if (what) document.body.dataset.news = what;
   else delete document.body.dataset.news;
+}
+
+/** The chat shows what this helper does. */
+function openHelper(session: string, helper: string): void {
+  localStorage.setItem("helper", helper); // taken by the chat once it is out
+  open(session);
 }
 
 async function open(session: string): Promise<void> {
@@ -265,17 +277,24 @@ function lookAt(session: string | undefined): void {
 
 window.setInterval(look, LOOK_MS);
 window.addEventListener("resize", showCard);
+/** The bubble the mouse is on, or whose helpers it is on. */
+function bubbleAt(e: Event): HTMLElement | null {
+  const at = (e.target as Element).closest<HTMLElement>(".agent, .brood");
+  return at?.matches(".brood") ? at.previousElementSibling as HTMLElement : at;
+}
+const halfUnder = (e: MouseEvent, bubble: HTMLElement) =>
+  (e.target as Element).closest(".brood") ? "work" : halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY);
 dock.addEventListener("mouseover", (e) => {
   if ((e.target as Element).closest(".tools") && !jotting && !isPeeking()) return lookAt(undefined);
-  const bubble = (e.target as Element).closest<HTMLElement>(".agent");
+  const bubble = bubbleAt(e);
   if (!bubble || jotting) return;
   if (isPeeking()) comeOut();
-  if (bubble.dataset.session !== looking) turnTo(halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY) ?? half);
+  if (bubble.dataset.session !== looking) turnTo(halfUnder(e, bubble) ?? half);
   lookAt(bubble.dataset.session);
 });
 dock.addEventListener("mousemove", (e) => {
-  const bubble = (e.target as Element).closest<HTMLElement>(".agent");
-  const to = bubble && !jotting && !isPeeking() ? halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY) : half;
+  const bubble = bubbleAt(e);
+  const to = bubble && !jotting && !isPeeking() ? halfUnder(e, bubble) : half;
   if (!to) return;
   if (to === half) {
     window.clearTimeout(switching);
@@ -513,7 +532,7 @@ end.addEventListener("click", async () => {
   await invoke("session_end", { session: looking }).then(() => stopJotting(true), (error) => say(String(error), true));
 });
 dock.addEventListener("contextmenu", (e) => {
-  const session = (e.target as Element).closest<HTMLElement>(".agent")?.dataset.session;
+  const session = bubbleAt(e)?.dataset.session;
   if (!session) return;
   if (jotting && session === looking) stopJotting(true);
   else startJotting(session);
@@ -610,7 +629,10 @@ dragOrClick(dock, drag, () => {
   invoke("dock_drop");
   if (!dock.matches(":hover")) leave();
 });
-document.addEventListener("contextmenu", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => {
+  if (e.target !== field) e.preventDefault();
+});
+rightClickPastes();
 
 // The chat took its place.
 listen("ma://tuck", () => {

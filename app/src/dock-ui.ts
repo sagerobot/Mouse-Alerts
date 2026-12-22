@@ -18,6 +18,8 @@ export type Agent = {
   about?: string | null;
   /** It runs without a terminal. */
   background?: boolean;
+  /** The names of its helpers at work. */
+  helpers?: string[];
 };
 
 /** What the user or the project put on its bubble. */

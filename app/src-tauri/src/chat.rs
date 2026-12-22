@@ -38,6 +38,8 @@ pub struct Chats {
     before: Mutex<Option<isize>>,
     /// The middle of the dock it popped out of, in physical px down the desktop.
     level: Mutex<f64>,
+    /// How far the drawer sticks out of the chat, in CSS px; 0 while it is shut.
+    drawer: Mutex<f64>,
 }
 
 pub fn homes() -> Option<Homes> {
@@ -184,8 +186,14 @@ pub fn left(app: &AppHandle) {
     let _ = app.emit_to(LABEL, "ma://chat-away", ());
 }
 
-/// The size of the window on a monitor of size `whole`, in CSS px, with room for its shadow.
+/// The size of the window on a monitor of size `whole`, in CSS px: the chat, and the drawer on its far side.
 fn size(app: &AppHandle, whole: (f64, f64)) -> (f64, f64) {
+    let ((width, height), drawer) = (chat_size(app, whole), *app.state::<Chats>().drawer.lock().unwrap());
+    if is_flat(app) { (width, (height + drawer).min(whole.1)) } else { ((width + drawer).min(whole.0), height) }
+}
+
+/// That of the chat, with room for its shadow.
+fn chat_size(app: &AppHandle, whole: (f64, f64)) -> (f64, f64) {
     const USUAL: (f64, f64) = (740.0, 960.0);
     let chosen = app.state::<AppState>().config.lock().unwrap().chat_size;
     let (width, height) = chosen.map_or((USUAL.0, USUAL.1.min(whole.1 * 0.9)), |s| (s.width, s.height));
@@ -243,7 +251,8 @@ pub fn chat_resize(app: AppHandle, side: bool, end: i8, x: f64, y: f64) -> f64 {
         let whole = (area.size.width as f64 / scale, area.size.height as f64 / scale);
         let across = (cursor.x - area.position.x as f64) / scale;
         let down = (cursor.y - area.position.y as f64) / scale;
-        let (mut width, mut height) = size(&app, whole);
+        let (mut width, mut height) = chat_size(&app, whole);
+        let x = x - *app.state::<Chats>().drawer.lock().unwrap();
         let along = |at: f64, whole: f64| {
             let (to, level) = if end > 0 { (at, place.y) } else { (whole - at, 1.0 - place.y) };
             reaching(to + y, level * whole)
@@ -274,6 +283,18 @@ pub fn chat_resize(app: AppHandle, side: bool, end: i8, x: f64, y: f64) -> f64 {
         if let (Some((at, size)), Ok(hwnd)) = (crate::dock::spot(&app, |whole| size(&app, whole), 0.0), win.hwnd()) {
             foreground::place_window(hwnd.0 as isize, (at.x, at.y), (size.width, size.height));
         }
+    }
+    below(&app, &win)
+}
+
+/// The drawer comes out this far, or goes back (0). Returns the new [`below`].
+#[tauri::command]
+pub fn chat_drawer(app: AppHandle, room: f64) -> f64 {
+    const MOST: f64 = 600.0;
+    *app.state::<Chats>().drawer.lock().unwrap() = room.clamp(0.0, MOST);
+    let Some(win) = app.get_webview_window(LABEL) else { return 0.0 };
+    if let (Some((at, size)), Ok(hwnd)) = (crate::dock::spot(&app, |whole| size(&app, whole), 0.0), win.hwnd()) {
+        foreground::place_window(hwnd.0 as isize, (at.x, at.y), (size.width, size.height));
     }
     below(&app, &win)
 }

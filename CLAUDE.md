@@ -216,6 +216,9 @@ free. Finished turns still pop a box; the user wants to be told.
   the mouse, in the color of its company; the number warns.
 - **Sizes:** `--s` is the text, `--b` the bubbles, `--t` the small buttons and `--w` how wide the strip of bubbles is
   (`dock.css`). The chat uses the same ones, or its strip wouldn't fit over the dock.
+- **Helpers** (sub-agents at work) are small bubbles under their agent's: `brood.ts`, names from `news.rs`, which
+  reads every session once a second anyway. Clicking one opens the chat with that helper's card open. In a corner
+  there is only room for how many there are.
 - **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with
   `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The
   page asks once a second; only what was added is read and sent. OMP's file is a tree (going back starts a
@@ -240,11 +243,28 @@ free. Finished turns still pop a box; the user wants to be told.
   asked to read the file instead.
   One with a role speaks first: `OPENER` asks it for a quick look, a hello and a few suggestions. OMP gets that as a
   hidden message from our extension (`MOUSE_ALERTS_OPENER`), the others as their first prompt.
+- **Right-clicking a field** pastes (`paste.ts`): the app presses Ctrl+V, so pictures work too. With text selected
+  the usual menu comes, to copy it.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
   no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
   the line of its alert, once it is done.
 - **Answered in the terminal:** a session that goes from waiting to working takes its approval or question
   off the screen.
+
+## The project drawer
+
+`drawer.rs` + `drawer.ts`: agents describe buttons and controls for a project in `<project>/.mouse-alerts/drawer.json`;
+the arrow beside the chat only shows for a project that has one. `app/src-tauri/drawer-guide.md` is the format, written
+for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer::rule` (in the add-ons, next to
+`CHOICES_RULE`) points to it. Change the guide together with the code; a test reads its example.
+
+- **Agents write that file**, so nothing in it runs before the user has seen the exact command and agreed. What they
+  agreed to is in `%APPDATA%\mouse-alerts\drawers.json`, by project and command, never in the project. The page sends
+  the item back, and Rust looks it up in the file again: keep both checks.
+- Paths stay in the project, also through links. A control changes one value in a `.json` file and nothing around it,
+  and never one in a dot-folder.
+- A worktree without a drawer of its own has that of the main checkout.
+- The window grows by the drawer (`chat_drawer`), on the side away from the screen's edge; `--d` keeps the chat its width.
 
 ## OMP
 

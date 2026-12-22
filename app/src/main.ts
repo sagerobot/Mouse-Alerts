@@ -9,6 +9,9 @@ import { picturesLoaded, type MessageHandlers } from "./markdown";
 import { readPicture } from "./picture";
 import { micButton } from "./voice";
 import { popFrom } from "./zoom";
+import { rightClickPastes } from "./paste";
+
+rightClickPastes();
 
 const root = document.getElementById("app")!;
 

@@ -515,6 +515,14 @@ fn reply_message(req: &Request) -> Option<&str> {
     Some(&text[paragraph..])
 }
 
+/// The user right-clicked a field.
+#[tauri::command]
+pub fn paste(window: tauri::WebviewWindow) {
+    if window.is_focused().unwrap_or(false) { // or it would go to another program
+        foreground::paste();
+    }
+}
+
 /// Open a link from the agent's message in the browser.
 #[tauri::command]
 pub fn open_link(url: String) {

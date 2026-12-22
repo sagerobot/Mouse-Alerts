@@ -1,0 +1,71 @@
+/* The drawer of a project, which slides out from behind the chat on the side away from the screen's edge. --d is
+   the room the window has for it. */
+main { margin-right: var(--d, 0px); }
+#drawer {
+  position: fixed; right: 26px; bottom: 30px; box-sizing: border-box; width: var(--d, 0px); max-height: calc(100% - 60px); overflow: hidden auto; padding: 12px 14px 12px 20px;
+  border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--r-l) var(--r-l) 0; background: var(--pane); box-shadow: 0 6px 22px rgba(0, 0, 0, .5);
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent;
+  translate: -100% 0; opacity: 0; transition: translate 240ms cubic-bezier(.4, 0, .6, 1), opacity 60ms 180ms;
+}
+.popped.drawn #drawer { translate: 0; opacity: 1; transition: translate 300ms cubic-bezier(.2, .85, .25, 1), opacity 60ms; }
+#drawer-tab {
+  position: fixed; z-index: 2; right: 7px; bottom: 44px; width: 19px; height: 46px; padding: 0; border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--r-s) var(--r-s) 0;
+  background: var(--ma-bg-solid); color: var(--ma-fg); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 80ms;
+}
+.popped #drawer-tab { opacity: 1; pointer-events: auto; transition: opacity 200ms 200ms; }
+#drawer-tab::before { content: ""; position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; border: solid currentColor; border-width: 1.8px 1.8px 0 0; translate: -75% -50%; rotate: 45deg; opacity: .7; }
+#drawer-tab[aria-expanded="true"]::before { rotate: 225deg; translate: -25% -50%; }
+#drawer-tab:hover { color: var(--accent); }
+.edge { margin-right: var(--d, 0px); }
+
+.right :is(main, .edge) { margin: 0 0 0 var(--d, 0px); }
+.right #drawer { left: 26px; right: auto; padding: 12px 20px 12px 14px; border: 1px solid var(--line); border-right: 0; border-radius: var(--r-l) 0 0 var(--r-l); translate: 100% 0; }
+.right #drawer-tab { left: 7px; right: auto; scale: -1 1; }
+
+.flat main, .flat .edge { margin: 0 0 var(--d, 0px); }
+.flat #drawer { left: 40px; right: 40px; bottom: 26px; width: auto; height: var(--d, 0px); max-height: none; padding: 16px 16px 10px; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-l) var(--r-l); translate: 0 -100%; }
+.flat #drawer-tab { left: auto; right: 58px; bottom: 7px; width: 46px; height: 19px; scale: none; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--r-s) var(--r-s); }
+.flat #drawer-tab::before { rotate: 135deg; translate: -50% -75%; }
+.flat #drawer-tab[aria-expanded="true"]::before { rotate: -45deg; translate: -50% -25%; }
+.flat.bottom main, .flat.bottom .edge { margin: var(--d, 0px) 0 0; }
+.flat.bottom #drawer { top: 26px; bottom: auto; padding: 10px 16px 16px; border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r-l) var(--r-l) 0 0; translate: 0 100%; }
+.flat.bottom #drawer-tab { top: 7px; bottom: auto; scale: 1 -1; }
+.flat.popped.drawn #drawer { translate: 0; }
+[data-still] #drawer { transition: none; }
+
+#drawer h2 { margin: 0 0 10px; font-size: 1.05em; font-weight: 600; overflow-wrap: anywhere; }
+.entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(112px * var(--s)), 1fr)); gap: 7px; }
+.entries h3 { margin: 9px 0 0; font-size: .88em; font-weight: 600; opacity: .65; }
+.wide { grid-column: 1 / -1; }
+.flat .entries { grid-template-columns: repeat(auto-fill, minmax(calc(190px * var(--s)), 1fr)); }
+.flat .entries .wide:not(h3) { grid-column: auto; }
+.entry { min-width: 0; font-size: .95em; line-height: 1.35; overflow-wrap: anywhere; }
+.entry small { opacity: .65; }
+.tile { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; height: 100%; min-height: calc(42px * var(--s)); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 6%, transparent); text-align: left; cursor: pointer; }
+.entry.wide .tile { height: auto; }
+.tile:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tile-icon { flex: none; font-size: 1.35em; }
+.tile-text { min-width: 0; }
+.tile-text b { display: block; font-weight: 600; }
+.tile-text small { display: block; }
+#drawer pre { max-height: 130px; margin: 6px 0; overflow: auto; padding: 7px 9px; border-radius: var(--r-s); background: var(--well); font-family: var(--ma-mono); font-size: .86em; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.sure { margin-top: 7px; padding: 9px 10px; border: 1px solid var(--ask); border-radius: var(--r-m); }
+.sure small { display: block; margin-top: 3px; }
+.sure-buttons { display: flex; gap: 7px; margin-top: 9px; }
+.sure-buttons button { flex: 1; min-height: 34px; border: 1px solid var(--line); border-radius: var(--r-s); background: none; cursor: pointer; }
+.sure-buttons .yes { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.run-state { display: flex; align-items: center; justify-content: space-between; margin-top: 5px; color: var(--work); }
+.run-state button { padding: 3px 11px; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: var(--ma-fg); cursor: pointer; }
+.wrong { margin-top: 4px; color: var(--ma-danger); font-size: .92em; }
+.control { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; min-height: calc(30px * var(--s)); }
+.control input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+.control input[type="checkbox"] { width: calc(18px * var(--s)); height: calc(18px * var(--s)); }
+.control input[type="range"] { grid-column: 1 / -1; width: 100%; }
+.control select { max-width: calc(130px * var(--s)); padding: 4px 6px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--ma-bg-solid); color: inherit; font: inherit; }
+.control output { font-variant-numeric: tabular-nums; opacity: .8; }
+.control .wrong { grid-column: 1 / -1; }
+.status > div { white-space: pre-wrap; user-select: text; }
+.drawer-picture { display: block; width: 100%; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-s); overflow: hidden; background: var(--well); cursor: zoom-in; }
+.drawer-picture img { display: block; width: 100%; max-height: 220px; object-fit: contain; }
+.ask-for { margin-top: 11px; padding: 0; border: 0; background: none; color: var(--accent); font-size: .92em; text-align: left; cursor: pointer; }
+.ask-for:hover { text-decoration: underline; }

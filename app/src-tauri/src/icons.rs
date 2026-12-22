@@ -71,10 +71,14 @@ fn as_url(path: &Path) -> Option<String> {
     Some(format!("data:{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// Where `session` works.
+pub async fn folder_of(app: &AppHandle, session: &str) -> Option<String> {
+    crate::chat::read(app, session.into(), |t, _| t.cwd().to_string()).await.ok()
+        .filter(|f| !f.is_empty()).or_else(|| crate::omp::folder(app, session))
+}
+
 async fn project_of(app: &AppHandle, session: &str) -> Option<PathBuf> {
-    let folder = crate::chat::read(app, session.into(), |t, _| t.cwd().to_string()).await.ok()
-        .filter(|f| !f.is_empty()).or_else(|| crate::omp::folder(app, session))?;
-    Some(root(Path::new(&folder)))
+    Some(root(Path::new(&folder_of(app, session).await?)))
 }
 
 /// What goes on the bubble of `session`: `{ emoji }`, `{ url }`, or neither. `chosen`: the user picked it.

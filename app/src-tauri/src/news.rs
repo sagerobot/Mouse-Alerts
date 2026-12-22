@@ -57,6 +57,8 @@ pub struct News {
     awaited: Mutex<HashMap<String, Awaited>>,
     /// By session, the last message that [`News::progress`] gave out.
     told: Mutex<HashMap<String, u64>>,
+    /// The names of the helpers each session has at work.
+    helpers: Mutex<HashMap<String, Vec<String>>>,
 }
 
 /// Never 0.
@@ -67,6 +69,10 @@ fn mark(item: &Item) -> u64 {
 }
 
 impl News {
+    pub fn helpers(&self, session: &str) -> Vec<String> {
+        self.helpers.lock().unwrap().get(session).cloned().unwrap_or_default()
+    }
+
     pub fn count(&self, session: &str) -> usize {
         self.unread.lock().unwrap().get(session).map_or(0, |u| u.messages.len())
     }
@@ -203,24 +209,30 @@ pub async fn run(app: AppHandle) {
         let sessions = crate::dock::listed(&app);
         news.awaited.lock().unwrap().retain(|session, _| sessions.contains(session));
         news.told.lock().unwrap().retain(|session, _| sessions.contains(session));
+        news.helpers.lock().unwrap().retain(|session, _| sessions.contains(session));
         let shows_all = app.state::<AppState>().config.lock().unwrap().dock_messages;
-        let mut is_new = false;
+        let (mut is_new, mut is_other) = (false, false);
         for session in sessions {
+            let started = crate::dock::started(&app, &session);
             let look = {
                 let (app, session) = (app.clone(), session.clone());
                 move |t: &mut Transcript, _: &_| {
                     let news = app.state::<News>();
-                    (news.take_in(&session, t), news.answer(&session, t), news.progress(&session, t))
+                    (news.take_in(&session, t), news.answer(&session, t), news.progress(&session, t), t.helpers(started))
                 }
             };
-            let Ok((more, answer, progress)) = crate::chat::read(&app, session.clone(), look).await else { continue };
+            let Ok((more, answer, progress, helpers)) = crate::chat::read(&app, session.clone(), look).await else { continue };
             is_new |= more;
+            is_other |= news.helpers(&session) != helpers;
+            news.helpers.lock().unwrap().insert(session.clone(), helpers);
             for item in answer.into_iter().chain(progress.into_iter().filter(|_| shows_all)) {
                 crate::dock::pop(&app, &session, message(&item));
             }
         }
         if is_new {
             save(&app);
+        }
+        if is_new || is_other {
             crate::dock::changed(&app);
         }
         let pause = if news.awaited.lock().unwrap().is_empty() { TICK } else { SOON };

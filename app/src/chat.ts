@@ -17,11 +17,16 @@ import { readPicture, type Picture } from "./picture";
 import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
+import { height, renderBrood } from "./brood";
+import { projectDrawer } from "./drawer";
+import { rightClickPastes } from "./paste";
 
 type State = Look & { agents: Agent[]; place: DockPlace | null };
 type Draft = { text: string; pictures: Picture[] };
 
 const LOOK_MS = 1000;
+/** How often to read the project's drawer. */
+const DRAWER_MS = 1500;
 /** How often to see what is on the screen. */
 const SEE_MS = 250;
 const SLIDE_MS = 230;
@@ -78,8 +83,22 @@ async function refresh(): Promise<void> {
   }
   const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
   tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
-  $("agents").replaceChildren(...bubbles, tools);
-  document.body.style.setProperty("--count", String(bubbles.length));
+  $("agents").replaceChildren(...bubbles.flatMap((b, i) => [b, ...renderBrood(agents[i], i, openHelper)]), tools);
+  document.body.style.setProperty("--count", String(height(agents)));
+}
+
+/** The helper to show once its card is there. */
+let wanted = "";
+/** Show what `helper` of `which` does, or all of them. */
+async function openHelper(which: string, helper: string): Promise<void> {
+  await pick(which);
+  if (which !== session) return;
+  const opened = openedIn(session, drawWork);
+  if (helper && !opened.has(helper)) opened.toggle(helper);
+  wanted = helper;
+  drawnWork = "";
+  work.open = true;
+  drawWork();
 }
 
 /** Show the conversation of `which`; resolves once it is there. */
@@ -100,6 +119,7 @@ async function pick(which: string): Promise<void> {
   arrive();
   showDraft();
   refresh();
+  drawer.look(session);
   invoke<Live | null>("omp_live", { session: which }).then((now) => {
     if (which !== session || !now) return;
     notesFrom = now.notes.at(-1)?.id ?? 0; // older ones were about something else
@@ -133,6 +153,7 @@ async function goHome(which: View): Promise<void> {
   session = "";
   setView(which);
   refresh();
+  drawer.look("");
   $("name").textContent = { new: "Start an agent", past: "Earlier chats", settings: "Settings" }[which];
   $("doing").textContent = { new: "In three steps", past: "", settings: "Mouse Alerts" }[which];
   $("doing").dataset.doing = "";
@@ -330,12 +351,18 @@ $("more").addEventListener("click", () => {
       tuck(true);
     }),
   ];
+  if (writable && !drawer.has()) all.push(choice("Make a drawer", "buttons and controls for this project", makeDrawer));
   if (!isClaude) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
   if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
   if (isClaude || agent.background) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
   all.push(choice("End session", "you find it under earlier chats", end, busy || "Sure? End it"));
   openSheet(name(agent), ...all);
 });
+
+async function makeDrawer(): Promise<void> {
+  send(`Make a drawer for this project: buttons and controls beside this chat that I can use. Read ${await invoke<string>("drawer_guide")} for how. `
+    + "Look at what there is to launch, open or adjust here, put the few most useful things in, and tell me what they do.");
+}
 
 async function end(): Promise<boolean> {
   tell("Ending it…");
@@ -589,6 +616,10 @@ function drawWork(): void {
   const at = body.scrollTop;
   body.replaceChildren(...(g && work.open ? renderWorkPanel(g, Date.now(), openedIn(session, drawWork)) : []));
   body.scrollTop = at;
+  const card = wanted && [...body.querySelectorAll<HTMLElement>(".helper-card")].find((c) => c.dataset.name === wanted);
+  if (!card) return;
+  wanted = "";
+  card.scrollIntoView({ block: "nearest" });
 }
 work.addEventListener("toggle", drawWork);
 
@@ -745,6 +776,27 @@ document.addEventListener("contextmenu", (e) => {
   if (!getSelection()?.toString() && !(e.target as Element).closest("textarea, input")) e.preventDefault();
 });
 
+rightClickPastes();
+
+const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
+  send,
+  write(text) {
+    field.value = draft.text = text;
+    showDraft();
+    field.focus();
+  },
+  async room(px) {
+    room = px;
+    level(await invoke<number>("chat_drawer", { room: px }));
+    makeRoom(); // when the window didn't change
+  },
+  picture: handlers.picture,
+  enlarge: (path, from) => handlers.enlarge!(path, from),
+});
+let room = 0;
+const makeRoom = () => document.body.style.setProperty("--d", `${room}px`);
+window.addEventListener("resize", makeRoom); // at once with the window, so that the chat keeps its width
+
 // ---- out of the dock and back ----
 
 let isOut = false;
@@ -782,6 +834,9 @@ async function pop(): Promise<void> {
   document.body.classList.add("out", "instant");
   const { session: which, view: home } = await invoke<Place>("chat_session");
   await Promise.race([home ? goHome(home) : pick(which), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
+  const helper = localStorage.getItem("helper");
+  localStorage.removeItem("helper");
+  if (helper !== null && which) openHelper(which, helper);
   level(await invoke<number>("chat_pop"));
   (view === "past" ? search : field).focus();
   // A hidden window has drawn nothing yet: start from a frame that is on the screen.
@@ -841,6 +896,7 @@ listen("ma://dock", refresh).then(refresh).then(async () => {
   if (place.session || place.view) pop(); // clicked before this page was there
 });
 window.setInterval(look, LOOK_MS);
+window.setInterval(() => { if (isOut) drawer.look(session); }, DRAWER_MS);
 const showMedia = mediaButton($<HTMLButtonElement>("media"));
 const showUsage = usageMeter($<HTMLButtonElement>("usage"), $("limits"));
 window.setInterval(() => {

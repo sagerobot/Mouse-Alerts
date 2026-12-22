@@ -410,6 +410,7 @@ pub fn dock_state(app: AppHandle) -> Value {
             "message": said,
             "about": ask.map(|a| &a.about),
             "unread": news.count(&a.session),
+            "helpers": news.helpers(&a.session),
             "background": crate::omp::has(&app, &a.session),
         })
     }).collect();

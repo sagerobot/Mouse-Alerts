@@ -8,6 +8,7 @@ mod boxlog;
 mod chat;
 mod cloud_watch;
 mod dock;
+mod drawer;
 mod hook_setup;
 pub mod host;
 mod icons;
@@ -322,6 +323,7 @@ pub fn run() {
         .manage(icons::Icons::default())
         .manage(usage::Usage::default())
         .manage(voice::Voice::default())
+        .manage(drawer::Drawers::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -372,6 +374,13 @@ pub fn run() {
             icons::save_icon,
             usage::usage,
             voice::dictate,
+            drawer::drawer,
+            drawer::drawer_do,
+            drawer::drawer_stop,
+            drawer::drawer_set,
+            drawer::drawer_guide,
+            presenter::paste,
+            chat::chat_drawer,
             voice::dictate_stop,
             voice::microphone,
             voice::say,
@@ -431,6 +440,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             settings_window::refresh_addons(&app.state::<settings_window::AppState>());
+            drawer::write_guide();
             pictures::clean_up();
 
             // Register the daemon to launch at login.
