@@ -45,6 +45,11 @@ function words(token: Token): string {
 
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 
+/** The first paragraph of `message`, without its formatting. */
+export function opening(message: string): string {
+  return parse(message).filter((t) => t.type === "paragraph").map((t) => tidy(words(t))).find(Boolean) ?? "";
+}
+
 /** The outcome of `message` in a few words, however short it is. */
 export function outcome(message: string): string | undefined {
   return headline(parse(message));

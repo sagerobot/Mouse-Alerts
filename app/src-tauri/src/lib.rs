@@ -6,6 +6,7 @@ use tauri::{Emitter, Manager, PhysicalPosition};
 mod addon;
 mod benchmark;
 mod boxlog;
+mod chat;
 mod cloud_watch;
 mod dock;
 mod enhance;
@@ -328,6 +329,7 @@ pub fn run() {
         .manage(Pending::default())
         .manage(viewer::Viewer::default())
         .manage(dock::Dock::default())
+        .manage(chat::Chats::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -362,6 +364,7 @@ pub fn run() {
             dock::dock_drag,
             dock::dock_drop,
             dock::dock_open,
+            chat::glimpse,
             viewer::view_picture,
             viewer::viewer_opening,
             viewer::viewer_picture,

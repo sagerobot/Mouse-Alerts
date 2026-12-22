@@ -1,5 +1,5 @@
 import { describe as suite, it, expect, vi } from "vitest";
-import { describe, dragOrClick, face, news, renderAgents, type Agent } from "./dock-ui";
+import { describe, dragOrClick, face, nearby, news, renderAgents, renderCard, type Agent, type Glimpse, type Todo } from "./dock-ui";
 
 const agent = (more: Partial<Agent> = {}): Agent =>
   ({ session: "s", project: "Mouse Alerts", title: "", doing: "working", since: 0, seen: false, ...more });
@@ -41,7 +41,7 @@ suite("renderAgents", () => {
       agent({ title: "Mouse Alerts" }),
       agent({ session: "b", title: "Fix the login", doing: "done", seen: true }),
     ], 0, open);
-    expect([first, second].map((a) => a.querySelector(".who")!.textContent)).toEqual(["Mouse Alerts", "Mouse Alerts · Fix the login"]);
+    expect([first, second].map((a) => a.getAttribute("aria-label"))).toEqual(["Mouse Alerts: Working", "Mouse Alerts · Fix the login: Waiting for you"]);
     expect([first.className, second.className]).toEqual(["agent", "agent seen"]);
     second.click();
     expect(open.mock.calls).toEqual([["b"]]);
@@ -49,9 +49,53 @@ suite("renderAgents", () => {
 
   it("shows what agents write as text", () => {
     const evil = "<img src=x onerror=alert(1)>";
-    const [bubble] = renderAgents([agent({ project: evil, title: evil, doing: "asking", about: evil })], 0, vi.fn());
-    expect(bubble.querySelector("img")).toBeNull();
-    expect(bubble.querySelector(".what")!.textContent).toContain(evil);
+    const a = agent({ project: evil, title: evil, doing: "asking", about: evil });
+    const card = document.createElement("div");
+    card.append(...renderAgents([a], 0, vi.fn()), ...renderCard(a, {
+      said: evil, todos: [{ text: evil, progress: "doing" }], agents: [{ name: evil, now: { text: evil, at: "" } }], agents_done: 0,
+    }, 0));
+    expect(card.querySelector("img")).toBeNull();
+    expect([".what", ".todo", ".helper"].map((c) => card.querySelector(c)!.textContent!.includes(evil))).toEqual([true, true, true]);
+  });
+});
+
+suite("renderCard", () => {
+  const NOW = Date.parse("2026-01-01T00:10:00Z");
+  const glimpse = (more: Partial<Glimpse> = {}): Glimpse => ({ todos: [], agents: [], agents_done: 0, ...more });
+  const lines = (a: Agent, g?: Glimpse) => renderCard(a, g, NOW).map((e) => e.textContent);
+
+  it("says what a working agent does this moment", () => {
+    const now = { text: "Running the tests", at: "2026-01-01T00:07:00Z" };
+    expect(lines(agent(), glimpse({ now, said: "**Found it.** Fixing it now.\n\nThe rest follows." }))).toEqual(["Mouse Alerts", "Running the tests (3 min)", "Found it. Fixing it now."]);
+    expect(lines(agent(), glimpse())).toEqual(["Mouse Alerts", "Thinking"]);
+    expect(lines(agent({ doing: "asking", about: "Red or blue?" }), glimpse({ now, said: "x" }))).toEqual(["Mouse Alerts", "Needs you: Red or blue?"]);
+  });
+
+  it("counts what is done, without what was dropped", () => {
+    const todos: Todo[] = [{ text: "A", progress: "done" }, { text: "B", progress: "dropped" }, { text: "C", progress: "doing" }];
+    const [, , list] = renderCard(agent(), glimpse({ todos }), NOW);
+    expect(list.querySelector("h3")!.textContent).toBe("To do: 1 of 2 done");
+    expect(list.querySelector<HTMLElement>(".bar")!.style.getPropertyValue("--part")).toBe("0.5");
+  });
+
+  it("lists the helpers at work, up to a point", () => {
+    const agents = Array.from({ length: 8 }, (_, i) => ({ name: `Helper ${i}`, now: null }));
+    const [, , list] = renderCard(agent(), glimpse({ agents, agents_done: 2 }), NOW);
+    expect(list.querySelector("h3")!.textContent).toBe("Helpers: 8 at work, 2 done");
+    expect(list.querySelectorAll(".helper").length).toBe(6);
+    expect(list.querySelector(".more")!.textContent).toBe("and 2 more");
+  });
+});
+
+suite("nearby", () => {
+  const list = (marks: string): Todo[] => [...marks].map((m, i) => ({ text: String(i), progress: m === "x" ? "done" : m === ">" ? "doing" : "todo" }));
+  const shown = (marks: string) => { const n = nearby(list(marks)); return [n.shown.map((t) => t.text).join(""), n.more]; };
+  it("shows the list around what is being done", () => {
+    expect(shown("xxxx>.....")).toEqual(["34567", 2]);
+    expect(shown(">.......")).toEqual(["01234", 3]);
+    expect(shown("xxxxxxx>")).toEqual(["34567", 0]);
+    expect(shown("xxxxxx")).toEqual(["12345", 0]);
+    expect(shown("x>")).toEqual(["01", 0]);
   });
 });
 

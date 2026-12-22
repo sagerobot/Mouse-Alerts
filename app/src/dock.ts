@@ -2,7 +2,7 @@ import "./theme.css";
 import "./dock.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { describe, dragOrClick, news, renderAgents, type Agent } from "./dock-ui";
+import { dragOrClick, news, renderAgents, renderCard, type Agent, type Glimpse } from "./dock-ui";
 
 type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
 
@@ -10,11 +10,13 @@ type State = { agents: Agent[]; right: boolean; theme: string; textScale: number
 const EDGE_PX = 4;
 /** And with the curve that says someone waits for the user. */
 const CURVE_PX = 12;
-/** Room for what an agent has to say, next to its bubble. */
-const WORDS_PX = 280;
+/** Room for the card next to the bubbles. */
+const CARD_PX = 340;
+const CARD_MAX_PX = 470;
 const LEAVE_MS = 350;
 const SLIDE_MS = 200;
 const NOTE_MS = 3000;
+const LOOK_MS = 1000;
 
 const dock = document.createElement("div");
 dock.className = "dock";
@@ -23,6 +25,8 @@ curve.classList.add("curve");
 curve.setAttribute("viewBox", "0 0 12 130");
 curve.setAttribute("preserveAspectRatio", "none");
 curve.innerHTML = `<path fill="currentColor" d="M0 0C0 32 12 38 12 65S0 98 0 130Z"/>`;
+const card = document.createElement("div");
+card.className = "card";
 document.body.append(curve, dock);
 
 let agents: Agent[] = [];
@@ -31,11 +35,13 @@ let leaving: number | undefined;
 /** The window has room for the bubbles. */
 let roomy = false;
 
-/** Make the window fit what the page shows, or is about to show. It is as tall when tucked away, so
- *  the bubbles don't move up or down. */
+/** Make the window fit what the page shows, or is about to show. */
 function fit(): Promise<unknown> {
   const tucked = news(agents) ? CURVE_PX : EDGE_PX;
-  return invoke("dock_fit", { width: roomy ? dock.offsetWidth + WORDS_PX * scale : tucked, height: dock.offsetHeight });
+  const room = Math.max(dock.offsetHeight, CARD_MAX_PX * scale);
+  return invoke("dock_fit", {
+    width: roomy ? dock.offsetWidth + CARD_PX * scale : tucked, height: roomy ? room : dock.offsetHeight, room,
+  });
 }
 
 async function refresh(): Promise<void> {
@@ -47,40 +53,78 @@ async function refresh(): Promise<void> {
   root.style.setProperty("--ma-text-scale", String(scale));
   root.toggleAttribute("data-still", state.reduceMotion);
   document.body.classList.toggle("right", state.right);
-  dock.replaceChildren(...renderAgents(agents, Date.now(), open));
+  dock.replaceChildren(...renderAgents(agents, Date.now(), open), card);
+  showCard();
   await fit();
   const what = news(agents);
   if (what) document.body.dataset.news = what;
   else delete document.body.dataset.news;
 }
 
-function whatOf(session: string): HTMLElement | null | undefined {
-  return [...dock.querySelectorAll<HTMLElement>(".agent")].find((a) => a.dataset.session === session)?.querySelector(".what");
-}
-
 async function open(session: string): Promise<void> {
   try {
     await invoke("dock_open", { session });
   } catch (error) {
-    const what = whatOf(session);
-    if (!what) return;
-    what.textContent = String(error);
-    window.setTimeout(retell, NOTE_MS);
+    note = String(error);
+    showCard();
+    window.setTimeout(() => {
+      note = undefined;
+      showCard();
+    }, NOTE_MS);
   }
 }
 
-/** The times move on while the page stays. */
-function retell(): void {
-  for (const a of agents) {
-    const what = whatOf(a.session);
-    if (what) what.textContent = describe(a, Date.now());
-  }
+// ---- the card of the bubble under the mouse ----
+
+let looking: string | undefined;
+let glimpse: Glimpse | undefined;
+/** Why clicking did nothing. */
+let note: string | undefined;
+
+function showCard(): void {
+  const agent = agents.find((a) => a.session === looking);
+  const bubble = [...dock.querySelectorAll<HTMLElement>(".agent")].find((b) => b.dataset.session === looking);
+  bubble?.classList.add("looking");
+  card.classList.toggle("shown", !!agent);
+  if (!agent || !bubble) return;
+  card.replaceChildren(...renderCard(agent, glimpse, Date.now()));
+  if (note) card.querySelector(".what")!.textContent = note;
+  // Beside its bubble, as far as the window reaches.
+  const above = dock.getBoundingClientRect().top;
+  const middle = above + bubble.offsetTop + bubble.offsetHeight / 2;
+  const top = Math.max(0, Math.min(middle - card.offsetHeight / 2, window.innerHeight - card.offsetHeight));
+  card.style.top = `${top - above}px`;
+  card.style.setProperty("--tail", `${middle - top}px`);
 }
+
+async function look(): Promise<void> {
+  const session = looking;
+  if (!session) return;
+  const found = await invoke<Glimpse>("glimpse", { session }).catch(() => undefined);
+  if (session !== looking) return;
+  glimpse = found;
+  showCard();
+}
+
+function lookAt(session: string | undefined): void {
+  if (session === looking) return;
+  dock.querySelector(".looking")?.classList.remove("looking");
+  looking = session;
+  glimpse = note = undefined;
+  showCard();
+  look();
+}
+
+window.setInterval(look, LOOK_MS);
+window.addEventListener("resize", showCard);
+dock.addEventListener("mouseover", (e) => {
+  const bubble = (e.target as Element).closest<HTMLElement>(".agent");
+  if (bubble) lookAt(bubble.dataset.session);
+});
 
 dock.addEventListener("mouseenter", async () => {
   window.clearTimeout(leaving);
   if (!roomy) {
-    retell();
     roomy = true;
     await fit(); // or they would slide out of a window that can't show them yet
   }
@@ -90,6 +134,7 @@ dock.addEventListener("mouseleave", () => {
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
     document.body.classList.remove("out");
+    lookAt(undefined);
     leaving = window.setTimeout(() => {
       roomy = false;
       fit();

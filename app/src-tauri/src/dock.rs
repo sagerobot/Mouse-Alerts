@@ -48,6 +48,8 @@ pub enum Unpark {
 #[derive(Default)]
 struct Window {
     size: (f64, f64),
+    /// Its height at the tallest: it stays far enough from the corners to grow in place.
+    room: f64,
     /// Where the user is holding it, while dragging.
     grabbed: Option<(f64, f64)>,
 }
@@ -200,6 +202,18 @@ pub fn settings_changed(app: &AppHandle) {
     changed(app);
 }
 
+/// When the process of `session` started.
+pub fn started(app: &AppHandle, session: &str) -> SystemTime {
+    /// 1970 in Windows' time, which counts tenths of microseconds from 1601.
+    const UNIX: u64 = 116_444_736_000_000_000;
+    let started = app.state::<Dock>().roster.lock().unwrap().get(session).map_or(0, |a| a.started);
+    UNIX_EPOCH + Duration::from_micros(started.saturating_sub(UNIX) / 10)
+}
+
+pub fn is_listed(app: &AppHandle, session: &str) -> bool {
+    app.state::<Dock>().roster.lock().unwrap().get(session).is_some()
+}
+
 impl Dock {
     fn withdraw_all(&self) {
         for ask in self.asks.lock().unwrap().iter_mut() {
@@ -237,10 +251,14 @@ pub fn dock_state(app: AppHandle) -> Value {
     })
 }
 
-/// The page is `width` by `height` CSS px now.
+/// The page is `width` by `height` CSS px now, and never taller than `room`.
 #[tauri::command]
-pub fn dock_fit(app: AppHandle, width: f64, height: f64) {
-    app.state::<Dock>().window.lock().unwrap().size = (width, height);
+pub fn dock_fit(app: AppHandle, width: f64, height: f64, room: f64) {
+    {
+        let dock = app.state::<Dock>();
+        let mut window = dock.window.lock().unwrap();
+        (window.size, window.room) = ((width, height), room);
+    }
     place(&app);
     refresh_visibility(&app);
 }
@@ -292,29 +310,30 @@ fn home(app: &AppHandle) -> Option<(tauri::Monitor, bool, f64)> {
     }
 }
 
-/// The top left corner of a `size` window on the side of `area`, `y` (0 to 1) of the way down.
-fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), right: bool, y: f64, size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
-    let (at, room) = area;
-    let spare = (room.height as i32 - size.height as i32).max(0);
-    let top = (room.height as f64 * y) as i32 - size.height as i32 / 2;
-    let left = if right { room.width as i32 - size.width as i32 } else { 0 };
-    PhysicalPosition::new(at.x + left, at.y + top.clamp(0, spare))
+/// The top left corner of a `size` window on the side of `area`, its middle `y` (0 to 1) of the way
+/// down. One of `tallest` in the same place also fits.
+fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), right: bool, y: f64, size: PhysicalSize<u32>, tallest: u32) -> PhysicalPosition<i32> {
+    let (at, whole) = area;
+    let half = tallest.max(size.height).min(whole.height) as i32 / 2;
+    let middle = ((whole.height as f64 * y) as i32).clamp(half, whole.height as i32 - half);
+    let left = if right { whole.width as i32 - size.width as i32 } else { 0 };
+    PhysicalPosition::new(at.x + left, at.y + (middle - size.height as i32 / 2).max(0))
 }
 
 fn place(app: &AppHandle) {
-    let (width, height) = {
+    let ((width, height), room) = {
         let dock = app.state::<Dock>();
         let window = dock.window.lock().unwrap();
         if window.grabbed.is_some() {
             return;
         }
-        window.size
+        (window.size, window.room)
     };
     let (Some(win), Some((monitor, right, y))) = (app.get_webview_window(LABEL), home(app)) else { return };
     let scale = monitor.scale_factor();
     let size = PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32);
     let area = monitor.work_area();
-    let _ = win.set_position(beside((area.position, area.size), right, y, size)); // first: a new monitor can resize it
+    let _ = win.set_position(beside((area.position, area.size), right, y, size, (room * scale) as u32)); // first: a new monitor can resize it
     let _ = win.set_size(size);
 }
 
@@ -468,10 +487,13 @@ mod tests {
     fn the_dock_sticks_to_its_side_and_stays_on_the_monitor() {
         let area = (PhysicalPosition::new(3440, -200), PhysicalSize::new(2160, 3840));
         let size = PhysicalSize::new(60, 400);
-        assert_eq!(beside(area, false, 0.5, size), PhysicalPosition::new(3440, 1520));
-        assert_eq!(beside(area, true, 0.5, size), PhysicalPosition::new(5540, 1520));
-        assert_eq!(beside(area, false, 0.0, size).y, -200);
-        assert_eq!(beside(area, false, 1.0, size).y, 3240);
-        assert_eq!(beside(area, false, 0.5, PhysicalSize::new(60, 9000)).y, -200);
+        assert_eq!(beside(area, false, 0.5, size, 0), PhysicalPosition::new(3440, 1520));
+        assert_eq!(beside(area, true, 0.5, size, 0), PhysicalPosition::new(5540, 1520));
+        assert_eq!(beside(area, false, 0.0, size, 0).y, -200);
+        assert_eq!(beside(area, false, 1.0, size, 0).y, 3240);
+        assert_eq!(beside(area, false, 0.5, PhysicalSize::new(60, 9000), 0).y, -200);
+        // Opened, it grows around the same middle, also in a corner.
+        let open = PhysicalSize::new(400, 1000);
+        assert_eq!(beside(area, false, 1.0, size, 1000).y + 200, beside(area, false, 1.0, open, 1000).y + 500);
     }
 }

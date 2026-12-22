@@ -1,4 +1,4 @@
-import { outcome } from "./gist";
+import { opening, outcome } from "./gist";
 
 export type Agent = {
   session: string;
@@ -84,17 +84,91 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     const mark = document.createElement("span");
     mark.className = "mark";
     mark.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${MARKS[a.doing]}</svg>`;
-    const words = document.createElement("span");
-    words.className = "words";
-    const [who, what] = ["who", "what"].map((c) => Object.assign(document.createElement("span"), { className: c }));
-    who.textContent = name(a);
-    what.textContent = describe(a, now);
-    words.append(who, what);
-    row.setAttribute("aria-label", `${who.textContent}: ${what.textContent}`);
-    row.append(bubble, mark, words);
+    row.setAttribute("aria-label", `${name(a)}: ${describe(a, now)}`);
+    row.append(bubble, mark);
     row.addEventListener("click", () => open(a.session));
     return row;
   });
+}
+
+export type Todo = { text: string; progress: "todo" | "doing" | "done" | "dropped" };
+export type Step = { text: string; at: string };
+/** What an agent is up to, from its own files. */
+export type Glimpse = {
+  now?: Step | null;
+  /** The last thing it said. */
+  said?: string | null;
+  todos: Todo[];
+  /** The helpers at work; `now` is empty while one thinks. */
+  agents: { name: string; now?: Step | null }[];
+  agents_done: number;
+};
+
+const MOST_TODOS = 5;
+const MOST_HELPERS = 6;
+
+function element(tag: string, className: string, ...children: (Node | string)[]): HTMLElement {
+  const e = document.createElement(tag);
+  e.className = className;
+  e.append(...children);
+  return e;
+}
+
+/** `Running the tests`, and for how long once that is worth telling. */
+function step(s: Step | null | undefined, now: number): string {
+  if (!s) return "Thinking";
+  const time = ago(now - Date.parse(s.at));
+  return time === "just now" ? s.text : `${s.text} (${time})`;
+}
+
+/** The part of the list around what is being done now. */
+export function nearby(todos: Todo[]): { shown: Todo[]; more: number } {
+  const at = todos.findIndex((t) => t.progress === "doing" || t.progress === "todo");
+  const from = Math.max(0, Math.min((at < 0 ? todos.length : at) - 1, todos.length - MOST_TODOS));
+  const shown = todos.slice(from, from + MOST_TODOS);
+  return { shown, more: todos.length - from - shown.length };
+}
+
+function todoList(todos: Todo[]): HTMLElement {
+  const counted = todos.filter((t) => t.progress !== "dropped");
+  const done = counted.filter((t) => t.progress === "done").length;
+  const bar = element("div", "bar");
+  bar.style.setProperty("--part", String(counted.length ? done / counted.length : 1));
+  const { shown, more } = nearby(todos);
+  const rows = shown.map((t) => {
+    const row = element("div", "todo", t.text);
+    row.dataset.progress = t.progress;
+    return row;
+  });
+  return element("section", "todos", element("h3", "", `To do: ${done} of ${counted.length} done`), bar, ...rows,
+    ...(more ? [element("div", "more", `and ${more} more`)] : []));
+}
+
+function helpers(g: Glimpse, now: number): HTMLElement {
+  const rows = g.agents.slice(0, MOST_HELPERS).map((a) =>
+    element("div", "helper", element("b", "", a.name), ` ${step(a.now, now)}`));
+  const more = g.agents.length - rows.length;
+  const count = [`${g.agents.length} at work`, g.agents_done && `${g.agents_done} done`].filter(Boolean).join(", ");
+  return element("section", "helpers", element("h3", "", `Helpers: ${count}`), ...rows,
+    ...(more ? [element("div", "more", `and ${more} more`)] : []));
+}
+
+/** Its to-do list and helpers, as far as it has any. Everything goes in as text. */
+export function renderWork(g: Glimpse, now: number): HTMLElement[] {
+  return [...(g.todos.length ? [todoList(g.todos)] : []), ...(g.agents.length ? [helpers(g, now)] : [])];
+}
+
+/** What `a` is doing at this moment. */
+export function doingNow(a: Agent, g: Glimpse | undefined, now: number): string {
+  return a.doing === "working" && g ? step(g.now, now) : describe(a, now);
+}
+
+/** The card next to the bubble of `a`. `g` comes a moment later. */
+export function renderCard(a: Agent, g: Glimpse | undefined, now: number): HTMLElement[] {
+  const what = element("div", "what", doingNow(a, g, now));
+  what.dataset.doing = a.doing;
+  const said = a.doing === "working" && g?.said ? opening(g.said) : undefined;
+  return [element("div", "who", name(a)), what, ...(said ? [element("div", "said", said)] : []), ...(g ? renderWork(g, now) : [])];
 }
 
 /** Tell a drag from a click. `drag` gets the spot that is held, on every move. */

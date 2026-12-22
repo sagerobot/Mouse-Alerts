@@ -2,7 +2,7 @@
 html body { padding: 0; } /* theme.css leaves room for the box's glow, and can load after this */
 .dock {
   --s: var(--ma-text-scale); --out: -1;
-  position: fixed; top: 0; left: 0; box-sizing: border-box; width: calc(62px * var(--s)); min-height: 200px; padding: 6px 0;
+  position: fixed; top: 50%; translate: 0 -50%; left: 0; box-sizing: border-box; width: calc(62px * var(--s)); min-height: 200px; padding: 6px 0;
   display: flex; flex-direction: column; justify-content: center; color: var(--ma-fg); user-select: none;
 }
 .right .dock { --out: 1; left: auto; right: 0; }
@@ -30,7 +30,7 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 }
 .face.emoji { font-size: calc(23px * var(--s)); font-weight: 400; }
 .right .face { left: auto; right: calc(9px * var(--s)); }
-.agent:hover .face { scale: 1.08; }
+.agent:hover .face, .looking .face { scale: 1.08; }
 .agent[data-doing="stopped"] .face { filter: grayscale(.8) brightness(.8); }
 
 .mark {
@@ -48,21 +48,37 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .seen .fill { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .seen .on { stroke: currentColor; }
 
-.words { /* what the one under the mouse has to say */
-  position: absolute; left: 100%; top: 50%; translate: 0 -50%; box-sizing: border-box; width: max-content; max-width: calc(270px * var(--s));
-  padding: 6px 11px; border-radius: 13px; background: var(--ma-bg-solid); border: 1px solid color-mix(in srgb, var(--ma-fg) 20%, transparent);
-  visibility: hidden; opacity: 0; transition: opacity 120ms;
+.card { /* what the one under the mouse is up to */
+  position: absolute; left: 100%; box-sizing: border-box; width: calc(332px * var(--s)); max-height: calc(470px * var(--s));
+  padding: 9px 13px 11px; border-radius: 13px; background: var(--ma-bg-solid);
+  border: 1px solid color-mix(in srgb, var(--ma-fg) 20%, transparent); cursor: default;
+  font-size: calc(12px * var(--s)); line-height: 1.4; visibility: hidden; opacity: 0; transition: opacity 120ms;
 }
-.right .words { left: auto; right: 100%; }
-.out .agent:hover .words, .out .agent:focus-visible .words { visibility: visible; opacity: 1; }
-.words::before { /* its tail */
-  content: ""; position: absolute; left: -5px; top: calc(50% - 4.5px); width: 8px; height: 8px; rotate: 45deg;
+.right .card { left: auto; right: 100%; }
+.out .card.shown { visibility: visible; opacity: 1; }
+.card::before { /* its tail */
+  content: ""; position: absolute; left: -5px; top: calc(var(--tail) - 5px); width: 8px; height: 8px; rotate: 45deg;
   background: inherit; border: inherit; border-top: 0; border-right: 0;
 }
-.right .words::before { left: auto; right: -5px; rotate: -135deg; }
-.who, .what { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.who { font-size: calc(13px * var(--s)); font-weight: 600; line-height: 1.35; }
-.what { font-size: calc(12px * var(--s)); line-height: 1.35; opacity: .75; }
-.agent[data-doing="asking"] .what { color: var(--mark); opacity: 1; }
+.right .card::before { left: auto; right: -5px; rotate: -135deg; }
+.who, .todo, .helper { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { font-size: calc(13px * var(--s)); font-weight: 600; }
+.what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.what[data-doing="working"] { color: #89b4fa; }
+.what[data-doing="asking"] { color: #fab387; }
+.said { margin-top: 5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; opacity: .75; }
+.card h3, .work h3 { margin: 10px 0 3px; font-size: 1em; font-weight: 600; opacity: .9; }
+.bar { height: 4px; margin: 5px 0 6px; border-radius: 2px; background: linear-gradient(#a6e3a1 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }
+.todo { position: relative; padding-left: 1.6em; opacity: .75; }
+.todo::before { content: "○"; position: absolute; left: .15em; }
+.todo[data-progress="done"], .todo[data-progress="dropped"] { opacity: .5; }
+.todo[data-progress="done"]::before { content: "✓"; color: #a6e3a1; }
+.todo[data-progress="dropped"] { text-decoration: line-through; }
+.todo[data-progress="dropped"]::before { content: "–"; }
+.todo[data-progress="doing"] { opacity: 1; font-weight: 600; }
+.todo[data-progress="doing"]::before { content: "●"; color: #89b4fa; }
+.helper { color: color-mix(in srgb, var(--ma-fg) 75%, transparent); }
+.helper b { font-weight: 600; color: var(--ma-fg); }
+.more { opacity: .55; }
 
-[data-still] :is(.curve, .agent, .face, .words) { transition: none !important; }
+[data-still] :is(.curve, .agent, .face, .card) { transition: none !important; }

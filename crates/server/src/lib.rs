@@ -8,6 +8,8 @@ use std::sync::Arc;
 pub mod queue;
 pub mod reply;
 pub mod roster;
+/// Here so that the app needs no dependency of its own on it.
+pub use transcript;
 
 pub trait Presenter: Send + Sync + 'static {
     /// Called for every request before any suppression decision, so side-effects like caching
