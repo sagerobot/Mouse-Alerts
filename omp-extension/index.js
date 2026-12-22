@@ -444,8 +444,27 @@ function addPcTools(pi) {
 	});
 }
 
+/** For the group chat of the project: what the agent answers at the end is posted by the app itself. */
+function addGroupTool(pi) {
+	const said = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
+	pi.registerTool({
+		name: "group_chat",
+		label: "Group chat",
+		description: "Post in the group chat with the user and the other agents of this project. Only after a message that begins with [Group chat], which says how.",
+		parameters: pi.zod.object({ text: pi.zod.string().describe("Short. @Name has that agent read it and work") }),
+		approval: "read", // the user sees it, and those who read it still ask before they do anything
+		async execute(_id, { text }, _signal, _onUpdate, ctx) {
+			if (ctx.agent?.kind === "sub") return said("Only the main agent can post. Give it your result.", true);
+			const told = await new Promise(done => send({ mod: "say", session_id: ctx.sessionManager.getSessionId(), text }, done));
+			if (!told) return said("Mouse Alerts didn't answer, so it wasn't posted.", true);
+			return told.error ? said(told.error, true) : said(told.text);
+		},
+	});
+}
+
 export default function mouseAlerts(pi) {
 	if (PC_NOTES) addPcTools(pi);
+	else addGroupTool(pi);
 
 	// Tells the hook exe, which inherits it, to ignore an older hand-made bridge in the same session.
 	process.env.MOUSE_ALERTS_OMP = "1";

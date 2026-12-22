@@ -100,6 +100,7 @@ pub async fn folder_of(app: &AppHandle, session: &str) -> Option<String> {
     if session == crate::pc::RESTING {
         return crate::pc::dir().map(|d| d.to_string_lossy().into_owned());
     }
+    let session = &crate::room::stand_in(app, session)?;
     crate::chat::read(app, session.into(), |t, _| t.cwd().to_string()).await.ok()
         .filter(|f| !f.is_empty()).or_else(|| crate::omp::folder(app, session))
 }

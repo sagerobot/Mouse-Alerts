@@ -101,6 +101,11 @@ pub fn brief_of(session: &str) -> Option<PathBuf> {
     dir().ok().map(|d| d.join("briefs").join(format!("{session}.md"))).filter(|f| f.is_file())
 }
 
+/// The id and name of the role that `session` was started with, if any.
+pub fn role_of(session: &str) -> Option<(String, String)> {
+    serde_json::from_slice(&std::fs::read(brief_of(session)?.with_extension("role")).ok()?).ok()
+}
+
 pub fn write_brief(session: &str, brief: &str) -> Result<PathBuf, String> {
     let dir = dir()?.join("briefs");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -147,12 +152,15 @@ pub fn delete_role(id: String) -> Result<(), String> {
 /// Start `program` in `folder` as `role` (empty: as it is). OMP runs without a terminal: returns its session.
 #[tauri::command]
 pub async fn start_agent(app: AppHandle, folder: String, program: String, role: String) -> Result<Option<String>, String> {
-    let brief = if role.is_empty() { None } else {
+    let role = if role.is_empty() { None } else {
         let own = own(&own_file()?)?;
-        Some(ours().into_iter().chain(own).find(|r| r.id == role).ok_or("That agent is gone.")?.brief)
+        Some(ours().into_iter().chain(own).find(|r| r.id == role).ok_or("That agent is gone.")?)
     };
     let session = uuid::Uuid::new_v4().to_string();
-    let file = brief.map(|b| write_brief(&session, &b)).transpose()?;
+    let file = role.as_ref().map(|r| write_brief(&session, &r.brief)).transpose()?;
+    if let Some((file, r)) = file.as_ref().zip(role) {
+        std::fs::write(file.with_extension("role"), json!([r.id, r.name]).to_string()).map_err(|e| e.to_string())?; // for the group chat
+    }
     let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
     let path = file.map(|f| f.to_string_lossy().into_owned());
     let run: Vec<String> = match program.as_str() {

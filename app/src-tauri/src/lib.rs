@@ -20,6 +20,7 @@ mod peacock;
 mod pictures;
 mod presenter;
 mod roles;
+mod room;
 mod settings_window;
 mod updater;
 mod jobs;
@@ -330,6 +331,7 @@ pub fn run() {
         .manage(voice::Voice::default())
         .manage(drawer::Drawers::default())
         .manage(pc::Pc::default())
+        .manage(room::Rooms::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -383,6 +385,8 @@ pub fn run() {
             jobs::job_do,
             jobs::set_push,
             voice::dictate,
+            room::room_go_on,
+            room::room_set,
             pc::pc_start,
             pc::pc_notes,
             drawer::drawer,

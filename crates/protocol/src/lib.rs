@@ -80,6 +80,8 @@ pub enum ModMessage {
     /// The agent for the whole PC opens a chat for the user: `program` in `folder` as `role`, or going on with
     /// `session`. Gets a [`Told`] with its session, if it is known yet.
     OpenChat { folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String },
+    /// The agent says something in the group chat of its project. Gets a [`Told`].
+    Say { session_id: String, text: String },
     /// The agent is about to run a command. Gets a [`Turn`], at most `wait_secs` later.
     Job(JobAsk),
     /// That command came back.

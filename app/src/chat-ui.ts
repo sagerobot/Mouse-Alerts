@@ -1,5 +1,5 @@
 import type { Ask } from "./ask";
-import type { Agent, Cache, Glimpse } from "./dock-ui";
+import { hue, type Agent, type Cache, type Glimpse } from "./dock-ui";
 import { answersFor, gist } from "./gist";
 import { showMarkdown, type MessageHandlers } from "./markdown";
 
@@ -12,7 +12,12 @@ export type Item = {
   failed: boolean;
   /** To ask for what a step did exactly. */
   number?: number;
+  /** Who said it, in a group chat. */
+  by?: string | null;
 };
+
+/** One in a group chat. */
+export type Member = { session: string; name: string; lead: boolean; doing: Agent["doing"] | null };
 
 /** What a step did: `Detail` in `transcript`. */
 export type Detail = { input: string; output: string | null; diff: string | null };
@@ -44,6 +49,8 @@ export type News = {
   agent?: "omp" | "claude";
   folder?: string;
   cache?: Cache | null;
+  /** It is the group chat of a project. */
+  room?: { members: Member[]; paused: boolean };
 };
 
 export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
@@ -203,7 +210,10 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
     openLink: on.openLink, loadPicture: on.picture, viewPicture: on.enlarge,
   });
   if (on.speak) time.append(on.speak(said));
-  return element("div", "agent-said", said, time);
+  if (!first.by) return element("div", "agent-said", said, time);
+  const by = element("div", "by", first.by);
+  by.style.setProperty("--hue", String(hue(first.by)));
+  return element("div", "agent-said", by, said, time);
 }
 
 /** What `show` made, with the items in it. */

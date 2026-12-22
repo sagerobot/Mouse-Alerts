@@ -255,6 +255,18 @@ free. Finished turns still pop a box; the user wants to be told.
 - **Answered in the terminal:** a session that goes from waiting to working takes its approval or question
   off the screen.
 
+## The group chat
+
+`room.rs`: the OMP agents of one project and the user in one conversation. Its session for the pages is `room:<project>`; every
+command that takes a session looks for that first. Kept in `%APPDATA%\mouse-alerts\rooms\<project>.json`.
+
+- **Who works:** those named with `@`. When the user names nobody: the one who leads, which is the one they chose, else the
+  one with the lead role or a title like `LEAD: …`, else the first. An agent that names nobody speaks to the user.
+- **An agent reads** what it missed, as one message that begins with `HEAD`. If it had nothing to do, what it answers at the
+  end is posted (`owed`), and no box comes for it. If it was busy, it replies with the `group_chat` tool (`ModMessage::Say`).
+- **After `MOST_ALONE` messages** that woke another agent without the user, nobody is woken until the user writes or presses Go on.
+- Claude Code and Codex aren't in it yet. `role_of` reads the role from `briefs\<session>.role`.
+
 ## The project drawer
 
 `drawer.rs` + `drawer.ts`: agents describe buttons and controls for a project in `<project>/.mouse-alerts/drawer.json`;

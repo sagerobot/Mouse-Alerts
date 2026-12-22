@@ -176,14 +176,14 @@ const edges = () => ({ flat: isIn("flat"), corner: isIn("corner"), right: isIn("
 function showHalves(agent: Agent): void {
   const isBoth = halves === "both" || shift;
   const unread = glimpse?.unread ?? [];
-  tabs.hidden = !!agent.resting || halves === "both" || isPeeking() || jotting;
+  tabs.hidden = !!agent.resting || !!agent.room || halves === "both" || isPeeking() || jotting;
   tabs.replaceChildren(...inOrder(halves, edges()).map((which) => {
     const count = which === "words" && unread.length ? ` ${unread.length}` : "";
     const tab = Object.assign(document.createElement("span"), { textContent: (which === "work" ? "To-do" : "Messages") + count });
     tab.classList.toggle("on", isBoth || which === half);
     return tab;
   }));
-  const hasWork = !isPeeking() && (isBoth || half === "work");
+  const hasWork = !agent.room && !isPeeking() && (isBoth || half === "work");
   const stamp = hasWork ? workStamp(agent.session, glimpse) : "";
   if (stamp !== drawnWork) {
     drawnWork = stamp;
@@ -194,7 +194,7 @@ function showHalves(agent: Agent): void {
     working.scrollTop = at;
   }
   if (isPeeking()) return showNotes(peek?.messages ?? []);
-  if (!isBoth && half === "work") return showNotes([]);
+  if (!agent.room && !isBoth && half === "work") return showNotes([]);
   // With nothing new, the last thing it said. Not while one that was just read is still there: it is often the same.
   const said = glimpse?.said ?? agent.message;
   const isReading = isOver && [...notes.keys()].some((id) => read.has(id));
@@ -481,8 +481,8 @@ async function startJotting(session: string): Promise<void> {
   field.value = drafts.get(session) ?? "";
   end.textContent = "End session";
   const agent = agents.find((a) => a.session === session);
-  end.hidden = !!agent?.resting;
-  remove.title = agent?.pc ? "The settings bring it back, under Bubbles and chat." : "It goes on working. You find it again under earlier chats.";
+  end.hidden = !!agent?.resting || !!agent?.room;
+  remove.title = agent?.pc ? "The settings bring it back, under Bubbles and chat." : agent?.room ? "It is back with the next message." : "It goes on working. You find it again under earlier chats.";
   say("");
   await invoke("dock_type", { on: true, refocus: false });
   field.focus();

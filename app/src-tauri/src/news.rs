@@ -141,6 +141,10 @@ impl News {
 /// The user saw the messages at `places` of the conversation as it was at `version`.
 #[tauri::command]
 pub async fn chat_seen(app: AppHandle, session: String, version: u64, places: Vec<usize>) -> Result<(), String> {
+    if let Some(project) = crate::room::project_of(&session) {
+        crate::room::seen(&app, project, version, &places);
+        return Ok(());
+    }
     let seen: Vec<u64> = crate::chat::read(&app, session.clone(), move |t, _| {
         if t.is_rewritten(version) {
             return Vec::new();
@@ -156,7 +160,9 @@ pub async fn chat_seen(app: AppHandle, session: String, version: u64, places: Ve
 pub fn saw_last(app: &AppHandle, session: &str) {
     let (app, session) = (app.clone(), session.to_string());
     tauri::async_runtime::spawn(async move {
-        let last = crate::chat::read(&app, session.clone(), |t, _| {
+        let (more, this) = (app.clone(), session.clone());
+        let last = crate::chat::read(&app, session.clone(), move |t, _| {
+            more.state::<News>().take_in(&this, t); // or it would count as unread after this
             t.live().iter().rev().find(|i| i.who == Who::Agent).map(|i| mark(i))
         }).await;
         if let Ok(Some(last)) = last {
@@ -168,6 +174,9 @@ pub fn saw_last(app: &AppHandle, session: &str) {
 /// The user read these in the dock.
 #[tauri::command]
 pub fn dock_read(app: AppHandle, session: String, ids: Vec<String>) {
+    if let Some(project) = crate::room::project_of(&session) {
+        return crate::room::read_in_dock(&app, project, &ids);
+    }
     let messages: Vec<u64> = ids.iter().filter_map(|id| id.parse().ok()).collect();
     app.state::<News>().read(&app, &session, &messages);
 }

@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Told, Turn};
+use protocol::{AgentState, AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Told, Turn};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
@@ -299,6 +299,11 @@ impl Presenter for TauriPresenter {
     fn observe(&self, req: &Request) {
         if req.can_reply && req.kind == RequestKind::Notification && !req.has_background_tasks {
             crate::dock::finished(&self.app, req);
+            crate::room::finished(&self.app, &req.session_id, &req.last_message);
+            if crate::room::has_told(&self.app, &req.session_id) {
+                crate::dock::seen(&self.app, &req.session_id);
+                crate::news::saw_last(&self.app, &req.session_id);
+            }
         }
     }
 
@@ -315,6 +320,13 @@ impl Presenter for TauriPresenter {
     fn tell(&self, session: String, text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move { Told { error: crate::chat::chat_write(app, session, text, Vec::new()).await.err(), ..Default::default() } })
+    }
+
+    fn say(&self, session: String, text: String) -> Told {
+        match crate::room::speak(&self.app, &session, &text) {
+            Ok(text) => Told { text, error: None },
+            Err(e) => Told { error: Some(e), ..Default::default() },
+        }
     }
 
     fn open_chat(&self, folder: String, program: String, role: String, session: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
@@ -368,6 +380,9 @@ impl Presenter for TauriPresenter {
 
     fn status(&self, status: AgentStatus) {
         let session = status.session_id.clone();
+        if status.state == AgentState::Working && crate::dock::is_idle(&self.app, &session) {
+            crate::room::begins(&self.app, &session);
+        }
         if !crate::dock::status(&self.app, status) {
             return;
         }
@@ -406,6 +421,9 @@ impl Presenter for TauriPresenter {
     ) -> Pin<Box<dyn Future<Output = Response> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
+            if req.kind == RequestKind::Notification && req.can_reply && crate::room::has_told(&app, &req.session_id) {
+                return Decision::Ask.into(); // the group chat shows it
+            }
             {
                 let st = app.state::<crate::settings_window::AppState>();
                 if crate::settings_window::should_defer(st.paused.load(Ordering::Relaxed)) && !req.patient {

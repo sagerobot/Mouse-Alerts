@@ -37,6 +37,10 @@ pub trait Presenter: Send + Sync + 'static {
     }
     /// A session says what it is doing.
     fn status(&self, _status: AgentStatus) {}
+    /// An agent speaks in the group chat of its project.
+    fn say(&self, _session: String, _text: String) -> Told {
+        Told::default()
+    }
     /// An agent is about to run a command: whether it may. Dropped when the agent hangs up.
     fn job(&self, _ask: JobAsk) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
         Box::pin(async { Turn { go: true, ..Default::default() } })
@@ -155,6 +159,10 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::OpenChat { folder, program, role, session })) => {
                     respond(&mut server, &presenter.open_chat(folder, program, role, session).await).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Say { session_id, text })) => {
+                    respond(&mut server, &presenter.say(session_id, text)).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Rules)) => {

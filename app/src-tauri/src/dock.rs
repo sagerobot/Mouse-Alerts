@@ -124,6 +124,9 @@ pub fn hide(app: &AppHandle, session: &str, hidden: bool) {
 
 #[tauri::command]
 pub fn dock_hide(app: AppHandle, session: String) {
+    if let Some(project) = crate::room::project_of(&session) {
+        return crate::room::hide(&app, project);
+    }
     if crate::pc::put_away(&app, &session) {
         return;
     }
@@ -379,6 +382,13 @@ pub fn pop(app: &AppHandle, session: &str, message: Value) {
     }
 }
 
+/// The same for a room, where an agent said something to the user.
+pub fn pop_room(app: &AppHandle, room: &str, message: Value) {
+    if !app.state::<Dock>().popped.load(Ordering::Relaxed) {
+        let _ = app.emit_to(LABEL, "ma://pop", json!({ "session": room, "message": message }));
+    }
+}
+
 /// Since when `session` has nothing to do and nothing to tell, in ms since 1970; `None` when it does.
 pub fn rests(app: &AppHandle, session: &str) -> Option<u64> {
     let dock = app.state::<Dock>();
@@ -426,6 +436,8 @@ pub fn dock_state(app: AppHandle) -> Value {
         })
     }).collect();
     drop(asks);
+    let rooms = crate::room::bubbles(&app, &agents);
+    agents.extend(rooms);
     crate::pc::put_first(&app, &mut agents);
     let st = app.state::<AppState>();
     let cfg = st.config.lock().unwrap();
@@ -640,6 +652,16 @@ fn create(app: &AppHandle) {
 /// It finished or was stopped, and the user is next.
 pub fn is_idle(app: &AppHandle, session: &str) -> bool {
     app.state::<Dock>().roster.lock().unwrap().get(session).is_some_and(|a| matches!(a.doing, Doing::Done | Doing::Stopped))
+}
+
+pub fn project_of(app: &AppHandle, session: &str) -> Option<String> {
+    app.state::<Dock>().roster.lock().unwrap().get(session).map(|a| a.project.clone())
+}
+
+/// The session, title and state of each agent in `project` that has a bubble.
+pub fn of_project(app: &AppHandle, project: &str) -> Vec<(String, String, Doing)> {
+    app.state::<Dock>().roster.lock().unwrap().agents.iter()
+        .filter(|a| a.project == project && !a.hidden).map(|a| (a.session.clone(), a.title.clone(), a.doing)).collect()
 }
 
 /// An agent that is busy in `project`.

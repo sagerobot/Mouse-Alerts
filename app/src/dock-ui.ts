@@ -22,6 +22,8 @@ export type Agent = {
   pc?: boolean;
   /** That one, while it isn't running: clicking it starts it. */
   resting?: boolean;
+  /** No agent, but the group chat of a project. */
+  room?: boolean;
 };
 
 /** What the user or the project put on its bubble. */
@@ -47,6 +49,7 @@ export function ago(ms: number): string {
 
 export function describe(a: Agent, now: number): string {
   if (a.resting) return "Ask me anything, or let me find something on this PC";
+  if (a.room) return a.doing === "working" ? "Someone is working on an answer" : (a.message && outcome(a.message)) || "Talk to all agents of this project at once";
   const time = ago(now - a.since);
   switch (a.doing) {
     case "working": return time === "just now" ? "Working" : `Working for ${time}`;
@@ -101,8 +104,8 @@ function calling(a: Agent, now: number): number | undefined {
 }
 
 function faceOf(a: Agent, icon: Icon | undefined): HTMLElement {
-  const text = icon?.emoji ?? face(a);
-  if (!icon?.url) {
+  const text = a.room ? "💬" : icon?.emoji ?? face(a);
+  if (a.room || !icon?.url) {
     const bubble = element("span", "face", text);
     bubble.classList.toggle("emoji", /\p{Extended_Pictographic}/u.test(text));
     return bubble;

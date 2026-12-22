@@ -38,11 +38,11 @@ fn log_to(path: &std::path::Path, line: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let _ = writeln!(f, "[{}] {}", format_ts(now), line);
+    let _ = writeln!(f, "[{}] {}", utc(now), line);
 }
 
 /// Unix seconds → "YYYY-MM-DD HH:MM:SSZ" (UTC; no chrono dependency for a debug log).
-fn format_ts(secs: u64) -> String {
+pub fn utc(secs: u64) -> String {
     let days = secs / 86_400;
     let (h, m, s) = ((secs / 3600) % 24, (secs / 60) % 60, secs % 60);
     // Civil-from-days (Howard Hinnant's algorithm), valid for the unix era.
@@ -65,8 +65,8 @@ mod tests {
 
     #[test]
     fn timestamps_render_as_utc_dates() {
-        assert_eq!(format_ts(0), "1970-01-01 00:00:00Z");
-        assert_eq!(format_ts(1_782_864_000), "2026-07-01 00:00:00Z");
+        assert_eq!(utc(0), "1970-01-01 00:00:00Z");
+        assert_eq!(utc(1_782_864_000), "2026-07-01 00:00:00Z");
     }
 
     #[test]

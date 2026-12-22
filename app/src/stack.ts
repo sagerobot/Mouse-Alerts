@@ -44,7 +44,7 @@ export function renderStacks(agents: Agent[], bubbles: HTMLElement[], fanned?: s
       bubble.style.setProperty("--at", String(at)); // laid out they keep their order, so none moves under the mouse
       bubble.style.zIndex = String(group.length - layer);
       bubble.classList.toggle("under", layer > 0);
-      if (group.length > 1 && !bubble.querySelector(".tag")) {
+      if (group.length > 1 && !a.room && !bubble.querySelector(".tag")) {
         bubble.append(Object.assign(document.createElement("span"), { className: "tag letters", textContent: letters(a, group) }));
       }
       stack.append(bubble);
