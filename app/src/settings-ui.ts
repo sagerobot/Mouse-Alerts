@@ -5,6 +5,9 @@ const THEMES: [string, string][] = [
   ["vscode", "VS Code"], ["terminal", "Terminal"], ["panel", "Big icons"], ["brutal", "Brutalist"],
 ];
 
+/** Those of OMP: `omp say --voice`. */
+const VOICES = ["harper", "hadley", "delia", "everly", "easton", "preston", "miles", "trevor", "maeve", "bryony", "edwin", "hugh"];
+
 const toggle = (setting: string) =>
   `<button class="sp-toggle sp-switch" role="switch" aria-label="${setting.replace(/_/g, " ")}" data-setting="${setting}" data-type="toggle"></button>`;
 /** A setting, and in a line under it what it does. The text is all ours, so it can go in as HTML. */
@@ -31,7 +34,7 @@ const ICONS: Record<string, string> = {
   chat: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.6 8.6 0 0 1-3.6-.8L3 21l1.9-5.9a8.4 8.4 0 1 1 16.1-3.6z"/></svg>`,
   gear: `<svg viewBox="0 0 24 24" ${STROKE}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>`,
   power: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M12 2v9"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/></svg>`,
-  chip: `<svg viewBox="0 0 24 24" ${STROKE}><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 3v2M12 3v2M15 3v2M9 19v2M12 19v2M15 19v2M3 9h2M3 12h2M3 15h2M19 9h2M19 12h2M19 15h2"/></svg>`,
+  mic: `<svg viewBox="0 0 24 24" ${STROKE}><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`,
   bubbles: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M4 3v18"/><circle cx="12" cy="7" r="3.5"/><circle cx="12" cy="17" r="3.5"/><path d="M19 10v4"/></svg>`,
   plug: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></svg>`,
 };
@@ -45,9 +48,11 @@ const swatch = ([value, label]: [string, string]) =>
   `<button class="sp-swatch" data-value="${value}"><span class="sp-look" data-theme="${value}" aria-hidden="true"><i class="sp-look-side"><b></b><b></b><b></b></i><i class="sp-look-you"></i><i class="sp-look-line"></i><i class="sp-look-line"></i><i class="sp-look-button"></i></span><span class="sp-swatch-name">${label}</span></button>`;
 
 const PAGES: { id: string; title: string; hint: string; icon: string; color: string; body: string }[] = [
-  { id: "appearance", title: "Appearance", hint: "Theme, text size, motion", icon: "palette", color: "sp-c-new", body:
+  { id: "appearance", title: "Appearance", hint: "Theme, sizes, motion", icon: "palette", color: "sp-c-new", body:
       group("Theme, for every window", `<div class="sp-swatches" data-setting="theme" data-type="swatches">${THEMES.map(swatch).join("")}</div>`) +
       group("", row("Text size", slider("text_scale", 0.9, 1.4), "In the box and the chat.") +
+        row("Bubble size", slider("bubble_scale", 0.8, 1.6), "Your agents at the screen edge.") +
+        row("Small button size", slider("button_scale", 0.8, 1.6), "New, history, settings, usage and what's playing.") +
         row("Reduce motion", toggle("reduce_motion"), "No pulsing, sliding or spinning.") +
         row("One color for every alert", toggle("theme_faithful"), "Off: each kind of alert has its own.")) +
       button("test", "Show a test box"),
@@ -69,12 +74,15 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
         row("Leave fullscreen", toggle("exit_fullscreen_on_alert"), "Takes the video out of fullscreen.")),
   },
   { id: "quick-replies", title: "Quick replies", hint: "One-click answers", icon: "chat", color: "sp-c-ok", body:
-      group("", row("Replies at the mouse", toggle("qr_enabled"), "Press a side button of your mouse in VS Code to pick one.") +
-        row("Button", select("qr_button", [["mb5", "Front side button"], ["mb4", "Back side button"]])) +
+      group("", row("Offer my replies", toggle("qr_enabled"), "Under what an agent said, to answer with a click.") +
         row("Agents suggest replies", toggle("agent_choices"), "They end a question with short answers you can click. For sessions started after this.")) +
-      group("From your local AI", `<div data-ai-mount></div>` +
-        row("Clarify my prompt", toggle("enhance_enabled"), "Asks what is still vague before you send it.")) +
       `<section class="sp-group"><h2>Your replies</h2><div data-qr-mount></div></section>`,
+  },
+  { id: "voice", title: "Voice", hint: "Talk to agents, have them read out", icon: "mic", color: "sp-c-new", body:
+      group("", row("Voice buttons", toggle("voice"), "A microphone in the message field, and a speaker under what an agent says. Needs OMP, and runs on this PC only.")) +
+      group("Reading aloud", row("Voice", select("voice_name", VOICES.map((v): [string, string] => [v, v[0].toUpperCase() + v.slice(1)]))) +
+        row("Speed", slider("voice_speed", 0.8, 1.3), "In English only.")) +
+      group("Good to know", `<ul class="sp-tips"><li>What you say is typed into the field; <b>you</b> send it</li><li>The first time, OMP downloads what it needs (about 800 MB) and that takes a while</li></ul>`),
   },
   { id: "agents", title: "Agents", hint: "Claude Code, OMP and Codex", icon: "plug", color: "sp-c-accent", body:
       group("Connected to", `<div data-hook-mount></div><div data-omp-mount></div><div data-codex-hook-mount></div>`) +
@@ -117,28 +125,6 @@ export function setSoundLock(panel: HTMLElement, disabled: boolean): void {
   if (container) container.classList.toggle("sp-row-disabled", disabled);
 }
 
-export type AiPillState = { enabled: boolean; online: boolean; startable: boolean };
-
-/** Pure view model for the Local AI status card — maps daemon state to icon color, a
- *  right-aligned status word, the Start-button gate, and a tooltip. */
-export function aiCardView(s: AiPillState): {
-  state: "hidden" | "online" | "offline";
-  startable: boolean;
-  statusWord: string;
-  title: string;
-} {
-  if (!s.enabled) return { state: "hidden", startable: false, statusWord: "", title: "" };
-  if (s.online) return { state: "online", startable: false, statusWord: "online", title: "Local AI online" };
-  return {
-    state: "offline",
-    startable: s.startable,
-    statusWord: "offline",
-    title: s.startable
-      ? "LM Studio isn't running - click Start"
-      : "Local AI unreachable - start your AI server",
-  };
-}
-
 export function buildPanel(): HTMLElement {
   const panel = document.createElement("div");
   panel.className = "sp-panel";
@@ -152,7 +138,6 @@ export function buildPanel(): HTMLElement {
         tile("bubbles", "sp-c-accent", "Bubbles", "dock", "At the screen edge") +
         tile("vscode", "sp-c-accent", "Stay hidden", "suppress_in_vscode", "If I'm at its window") +
       `</div>` +
-      `<div class="sp-ai-card" data-state="hidden" data-startable="false"><span class="sp-ico">${ICONS.chip}</span><span class="sp-row-label">Local AI</span><button class="sp-ai-start sp-action" type="button">Start</button><span class="sp-ai-status"></span></div>` +
       `<nav class="sp-nav">${PAGES.map((p) => `<button class="sp-nav-row" data-nav="${p.id}"><span class="sp-ico ${p.color}">${ICONS[p.icon]}</span><span class="sp-nav-label">${p.title}<small>${p.hint}</small></span><span class="sp-chevron" aria-hidden="true">›</span></button>`).join("")}</nav>` +
       `<button class="sp-quit" data-action="quit" title="No alerts until you start it again."><span class="sp-ico">${ICONS.power}</span>Quit Mouse Alerts</button>` +
     `</div></div>`;

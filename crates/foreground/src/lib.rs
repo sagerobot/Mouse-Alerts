@@ -45,20 +45,9 @@ pub fn is_matching_vscode(fg: Option<&ForegroundInfo>, project: &str) -> bool {
     matches!(fg, Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project))
 }
 
-/// The single cached project whose name appears (case-insensitively) in `title`. None for
-/// zero or 2+ matches — an ambiguous title must fall back rather than guess. Pure → unit-tested.
-pub fn match_project_by_title(title: &str, projects: &[String]) -> Option<String> {
-    let mut it = projects.iter().filter(|p| !p.is_empty() && title_matches_project(title, p));
-    match (it.next(), it.next()) {
-        (Some(p), None) => Some(p.clone()),
-        _ => None,
-    }
-}
-
-/// Title of an arbitrary window handle (for resolving which project's VS Code window the
-/// quick-reply trigger fired over). Best-effort; `None` on any failure.
+/// The title of a window; `None` without one.
 #[cfg(windows)]
-pub fn window_title(hwnd: isize) -> Option<String> {
+fn window_title(hwnd: isize) -> Option<String> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
     unsafe {
@@ -67,24 +56,6 @@ pub fn window_title(hwnd: isize) -> Option<String> {
         let n = GetWindowTextW(h, &mut buf);
         if n == 0 { return None; }
         Some(String::from_utf16_lossy(&buf[..n as usize]))
-    }
-}
-
-#[cfg(not(windows))]
-pub fn window_title(_hwnd: isize) -> Option<String> { None }
-
-/// True when the foreground window belongs to VS Code (`Code.exe`), regardless of project.
-/// The quick-reply palette is not project-specific, so any VS Code window qualifies.
-pub fn is_vscode_foreground(fg: Option<&ForegroundInfo>) -> bool {
-    matches!(fg, Some(info) if is_vscode(&info.process_name))
-}
-
-/// Map a configured trigger-button name to its Win32 XBUTTON code: 1 = MB4 (XBUTTON1),
-/// 2 = MB5 (XBUTTON2). Unknown values default to MB5. Pure → unit-tested everywhere.
-pub fn trigger_button_code(name: &str) -> u16 {
-    match name.to_lowercase().as_str() {
-        "mb4" | "xbutton1" => 1,
-        _ => 2,
     }
 }
 
@@ -394,6 +365,21 @@ pub fn pause_active_media(_keep_spotify: bool) -> bool {
     false
 }
 
+/// What Windows calls the microphone that programs get when they don't choose one.
+#[cfg(windows)]
+pub fn default_microphone() -> Option<String> {
+    use windows::Devices::Enumeration::DeviceInformation;
+    use windows::Media::Devices::{AudioDeviceRole, MediaDevice};
+    let id = MediaDevice::GetDefaultAudioCaptureId(AudioDeviceRole::Default).ok()?;
+    let name = DeviceInformation::CreateFromIdAsync(&id).ok()?.get().ok()?.Name().ok()?.to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+#[cfg(not(windows))]
+pub fn default_microphone() -> Option<String> {
+    None
+}
+
 /// Resume the current media session, but only if it is actively `Paused`. Mirrors
 /// `pause_active_media`'s WinRT session lookup and Spotify skip, just checking the opposite
 /// playback status and calling `TryPlayAsync`. Best-effort: any WinRT failure is a silent no-op.
@@ -616,171 +602,6 @@ pub fn exit_fullscreen(hwnd: isize) {
     }
 }
 
-/// Restore focus to `hwnd`, type `text` as Unicode keystrokes, then optionally press Enter.
-/// Used by the quick-reply palette after the user clicks a response. Does NOT touch the
-/// clipboard. `SetForegroundWindow` is allowed because this fires right after our palette
-/// click (our process holds the last-input privilege). Types nothing if `hwnd` didn't get focus.
-#[cfg(windows)]
-pub fn type_text(hwnd: isize, text: &str, press_enter: bool) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_RETURN,
-    };
-    unsafe {
-        if !focus_confirmed(hwnd) {
-            return;
-        }
-        for unit in text.encode_utf16() {
-            let inputs = [
-                INPUT {
-                    r#type: INPUT_KEYBOARD,
-                    Anonymous: INPUT_0 { ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE,
-                        ..Default::default()
-                    } },
-                },
-                INPUT {
-                    r#type: INPUT_KEYBOARD,
-                    Anonymous: INPUT_0 { ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(0), wScan: unit,
-                        dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, ..Default::default()
-                    } },
-                },
-            ];
-            SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
-        }
-        if press_enter {
-            tap_key(VK_RETURN);
-        }
-    }
-}
-
-/// Backspaces per typed newline. `type_append` types '\' + Enter (Claude Code's quick-escape),
-/// which leaves ONE newline character in the input buffer. If manual testing shows the '\'
-/// survives in the buffer too, bump this to 2 — it is the single knob the undo math turns on.
-pub const NEWLINE_BACKSPACES: usize = 1;
-
-/// How many Backspace presses erase exactly the text `type_append` typed. Pure → unit-tested.
-pub fn backspace_count(appended: &str) -> usize {
-    appended.chars()
-        .map(|c| if c == '\n' { NEWLINE_BACKSPACES } else { 1 })
-        .sum()
-}
-
-/// Capture the Claude Code draft: focus `hwnd`, type one throwaway SPACE, then Esc Esc
-/// (Claude Code clears the input and saves the draft to ~/.claude/history.jsonl), Up
-/// (restores it, image chips included — verified empirically 2026-07-22), and Backspace
-/// (removes the space, restoring the draft exactly).
-///
-/// The space is load-bearing twice over: Claude Code SKIPS the history save when the draft
-/// is identical to the previous history entry (field-observed 2026-07-23 — re-enhancing an
-/// unchanged draft after an undo captured nothing), and it also guarantees the input is
-/// never empty when Esc Esc fires (an empty-input Esc Esc opens the rewind menu instead).
-/// The saved entry therefore carries one trailing space; the daemon trims it before use.
-///
-/// Pacing sleeps let the TUI process each step; callers run this on a blocking thread.
-/// `SetForegroundWindow` is legal here because the palette click granted us the
-/// last-input privilege.
-#[cfg(windows)]
-pub fn capture_draft_keys(hwnd: isize) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_BACK, VK_ESCAPE, VK_SPACE, VK_UP};
-    unsafe {
-        if !focus_confirmed(hwnd) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(80));
-        tap_key(VK_SPACE);
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        tap_key(VK_ESCAPE);
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        tap_key(VK_ESCAPE);
-        std::thread::sleep(std::time::Duration::from_millis(160));
-        tap_key(VK_UP);
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        tap_key(VK_BACK);
-    }
-}
-
-#[cfg(not(windows))]
-pub fn capture_draft_keys(_hwnd: isize) {}
-
-/// Focus `hwnd` and type `text` WITHOUT ever submitting: '\n' is typed as a literal '\' then
-/// Enter (Claude Code's works-in-all-terminals quick-escape newline; Ctrl+J is eaten by VS
-/// Code's toggle-panel binding). No trailing Enter — the user reviews and submits themselves.
-#[cfg(windows)]
-pub fn type_append(hwnd: isize, text: &str) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-        KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_RETURN,
-    };
-    unsafe {
-        if !focus_confirmed(hwnd) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        let send_unit = |unit: u16| {
-            let inputs = [
-                INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(0), wScan: unit, dwFlags: KEYEVENTF_UNICODE, ..Default::default() } } },
-                INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT {
-                    wVk: VIRTUAL_KEY(0), wScan: unit,
-                    dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, ..Default::default() } } },
-            ];
-            SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
-        };
-        for c in text.chars() {
-            if c == '\n' {
-                send_unit('\\' as u16);
-                std::thread::sleep(std::time::Duration::from_millis(20));
-                tap_key(VK_RETURN);
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            } else {
-                let mut buf = [0u16; 2];
-                for unit in c.encode_utf16(&mut buf) { send_unit(*unit); }
-            }
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn type_append(_hwnd: isize, _text: &str) {}
-
-/// Focus `hwnd` and press Backspace `n` times — the exact inverse of a `type_append` (count
-/// from `backspace_count`). Backspace on an already-empty input is a harmless no-op.
-#[cfg(windows)]
-pub fn send_backspaces(hwnd: isize, n: usize) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_BACK;
-    unsafe {
-        if !focus_confirmed(hwnd) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        for _ in 0..n {
-            tap_key(VK_BACK);
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn send_backspaces(_hwnd: isize, _n: usize) {}
-
-/// Best-effort: focus `hwnd` and press Esc once (closes a dialog our Esc Esc may have opened
-/// when the input turned out to be empty).
-#[cfg(windows)]
-pub fn capture_esc(hwnd: isize) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
-    unsafe {
-        if !focus_confirmed(hwnd) {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(60));
-        tap_key(VK_ESCAPE);
-    }
-}
-
-#[cfg(not(windows))]
-pub fn capture_esc(_hwnd: isize) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -906,63 +727,4 @@ mod tests {
         assert!(!is_spotify_app_id(""));
     }
 
-    #[test]
-    fn vscode_foreground_ignores_project() {
-        assert!(is_vscode_foreground(Some(&fg("Code.exe", "anything"))));
-        assert!(is_vscode_foreground(Some(&fg("code.exe", "Other Repo — Visual Studio Code"))));
-        assert!(!is_vscode_foreground(Some(&fg("chrome.exe", "YouTube"))));
-        assert!(!is_vscode_foreground(None));
-    }
-
-    #[test]
-    fn trigger_button_code_maps_names() {
-        assert_eq!(trigger_button_code("mb5"), 2);
-        assert_eq!(trigger_button_code("MB5"), 2);
-        assert_eq!(trigger_button_code("mb4"), 1);
-        assert_eq!(trigger_button_code("xbutton1"), 1);
-        assert_eq!(trigger_button_code("garbage"), 2); // default → MB5
-    }
-
-    #[test]
-    fn match_project_by_title_unique_match_wins() {
-        let projects = vec!["Mouse Alerts".to_string(), "other-proj".to_string()];
-        assert_eq!(
-            match_project_by_title("main.rs - Mouse Alerts - Visual Studio Code", &projects),
-            Some("Mouse Alerts".to_string())
-        );
-    }
-
-    #[test]
-    fn match_project_by_title_is_case_insensitive() {
-        let projects = vec!["mouse alerts".to_string()];
-        assert_eq!(
-            match_project_by_title("MOUSE ALERTS - Visual Studio Code", &projects),
-            Some("mouse alerts".to_string())
-        );
-    }
-
-    #[test]
-    fn match_project_by_title_none_when_no_or_multiple_matches() {
-        let projects = vec!["alpha".to_string(), "alph".to_string()];
-        // Both names appear in the title -> ambiguous -> None.
-        assert_eq!(match_project_by_title("alpha - Visual Studio Code", &projects), None);
-        assert_eq!(match_project_by_title("unrelated window", &projects), None);
-        assert_eq!(match_project_by_title("anything", &[]), None);
-    }
-
-    #[test]
-    fn match_project_by_title_ignores_empty_project_names() {
-        let projects = vec![String::new(), "real".to_string()];
-        assert_eq!(match_project_by_title("real - VS Code", &projects), Some("real".to_string()));
-    }
-
-    #[test]
-    fn backspace_count_counts_chars_with_newline_cost() {
-        assert_eq!(backspace_count(""), 0);
-        assert_eq!(backspace_count("abc"), 3);
-        // '\n' costs NEWLINE_BACKSPACES (the '\'+Enter quick escape leaves one newline char).
-        assert_eq!(backspace_count("a\nb"), 2 + NEWLINE_BACKSPACES);
-        // Chars, not bytes: multi-byte chars are one backspace each.
-        assert_eq!(backspace_count("é—"), 2);
-    }
 }

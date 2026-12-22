@@ -1,30 +1,37 @@
 #usage {
-  position: absolute; left: 0; top: 14px; box-sizing: border-box; width: calc(62px * var(--s)); padding: 0;
+  position: absolute; left: 0; top: 14px; box-sizing: border-box; width: var(--w); padding: 0;
   display: flex; flex-direction: column; align-items: center; gap: 7px; border: 0; background: none; color: inherit; cursor: pointer;
 }
 #usage[hidden], #limits[hidden] { display: none; }
 .right #usage { left: auto; right: 0; }
-.flat #usage { left: 14px; top: 0; width: auto; height: calc(62px * var(--s)); flex-direction: row; }
+.flat #usage { left: 14px; top: 0; width: auto; height: var(--w); flex-direction: row; }
 .flat.bottom #usage { top: auto; bottom: 0; }
+/* All in one, until the mouse is on it. */
+#usage .each { display: none; flex-direction: inherit; align-items: center; gap: 7px; }
+#usage:is(:hover, :focus-visible, .single) .each { display: flex; }
+#usage:is(:hover, :focus-visible) .total { display: none; }
+#usage:is(:hover, :focus-visible) { z-index: 2; background: var(--side); border-radius: var(--r-m); box-shadow: 0 0 0 6px var(--side); }
 .meter { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.meter small { max-width: calc(58px * var(--s)); overflow: hidden; text-overflow: ellipsis; font-size: calc(9px * var(--s)); opacity: .65; }
+.meter small { max-width: calc(58px * var(--t)); overflow: hidden; text-overflow: ellipsis; font-size: calc(9px * var(--t)); opacity: .65; }
 .ring {
-  display: grid; place-items: center; width: calc(32px * var(--s)); height: calc(32px * var(--s)); border-radius: 50%; font-size: calc(11px * var(--s)); font-weight: 600;
+  display: grid; place-items: center; width: calc(32px * var(--t)); height: calc(32px * var(--t)); border-radius: 50%; font-size: calc(11px * var(--t)); font-weight: 600;
 }
 .ring { position: relative; }
+.total .ring { width: calc(38px * var(--t)); height: calc(38px * var(--t)); font-size: calc(12px * var(--t)); }
+.ring:is([data-level="high"], [data-level="full"]), .limit:is([data-level="high"], [data-level="full"]) b { color: var(--level); }
 .ring::before {
   content: ""; position: absolute; inset: 0; border-radius: 50%; mask: radial-gradient(closest-side, transparent 78%, #000 80%);
-  background: conic-gradient(var(--level) calc(var(--part) * 1turn), color-mix(in srgb, var(--ma-fg) 16%, transparent) 0);
+  background: var(--ring, conic-gradient(var(--brand) calc(var(--part) * 1turn), color-mix(in srgb, var(--brand) 28%, transparent) 0));
 }
 #usage:hover .ring { scale: 1.06; }
 #limits {
-  position: absolute; z-index: 3; left: calc(66px * var(--s)); top: 12px; width: min(320px, 100% - 90px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; padding: 4px 16px 14px;
+  position: absolute; z-index: 3; left: calc(var(--w) + 4px); top: 12px; width: min(320px, 100% - 90px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; padding: 4px 16px 14px;
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--ma-bg-solid); box-shadow: 0 8px 26px rgba(0, 0, 0, .55);
 }
-.right #limits { left: auto; right: calc(66px * var(--s)); }
-.flat #limits { left: 12px; top: calc(66px * var(--s)); max-height: calc(100% - 90px); }
-.flat.bottom #limits { top: auto; bottom: calc(66px * var(--s)); }
-.account h3 { margin: 13px 0 5px; font-size: .95em; overflow-wrap: anywhere; }
+.right #limits { left: auto; right: calc(var(--w) + 4px); }
+.flat #limits { left: 12px; top: calc(var(--w) + 4px); max-height: calc(100% - 90px); }
+.flat.bottom #limits { top: auto; bottom: calc(var(--w) + 4px); }
+.account h3 { margin: 13px 0 5px; padding-left: 9px; border-left: 3px solid var(--brand); font-size: .95em; overflow-wrap: anywhere; }
 .limit { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 9px; font-size: .9em; }
-.limit-bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: linear-gradient(var(--level) 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }
+.limit-bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: linear-gradient(var(--brand) 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }
 .limit-when { grid-column: 1 / -1; font-size: .88em; opacity: .6; }

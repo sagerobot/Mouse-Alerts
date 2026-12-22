@@ -53,6 +53,8 @@ export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
   enlarge: (name: string, from: HTMLElement) => void;
   /** Get what step `number` did. */
   step?: (number: number) => Promise<Detail>;
+  /** A button to have what an agent said read out. */
+  speak?: (said: HTMLElement) => HTMLElement;
 };
 
 /** The conversation with `news` in it. Unchanged items stay the same objects. */
@@ -200,6 +202,7 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
   showMarkdown(said, first.text, {
     openLink: on.openLink, loadPicture: on.picture, viewPicture: on.enlarge,
   });
+  if (on.speak) time.append(on.speak(said));
   return element("div", "agent-said", said, time);
 }
 

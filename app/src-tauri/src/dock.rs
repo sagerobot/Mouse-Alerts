@@ -420,6 +420,9 @@ pub fn dock_state(app: AppHandle) -> Value {
         "place": cfg.dock_place.as_ref().map(shown),
         "theme": cfg.theme,
         "textScale": cfg.text_scale,
+        "bubbleScale": cfg.bubble_scale,
+        "buttonScale": cfg.button_scale,
+        "voice": crate::voice::is_on(&cfg),
         "reduceMotion": cfg.reduce_motion,
         "halves": cfg.dock_halves,
     })

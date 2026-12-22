@@ -4,30 +4,25 @@ use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
 mod addon;
-mod benchmark;
 mod boxlog;
 mod chat;
 mod cloud_watch;
 mod dock;
-mod enhance;
 mod hook_setup;
 pub mod host;
 mod icons;
-mod local_ai;
 mod media;
-mod mouse_hook;
 mod news;
 mod omp;
-mod palette;
 mod peacock;
 mod pictures;
 mod presenter;
 mod roles;
 mod settings_window;
-mod turn_cache;
 mod updater;
 mod usage;
 mod viewer;
+mod voice;
 mod welcome;
 use presenter::{Pending, TauriPresenter};
 use settings_window::AppState;
@@ -151,32 +146,20 @@ pub(crate) fn verify_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewW
     }
 }
 
-/// Tray "Reset alert windows" handler: destroy and recreate the box + palette + enhance
-/// windows from their original config, then re-run the launch warm-up so their webviews are
-/// initialized and listening before the next alert. Recovers from any wedged window/WebView2
-/// state (e.g. a renderer whose composition surface died across a display-sleep cycle)
-/// without restarting the daemon. Any alert pending in the old box resolves as Ask (defer to
-/// the terminal).
+/// Tray "Reset alert window" handler: destroy and recreate the box from its original config, then re-run
+/// the launch warm-up. Recovers from any wedged window/WebView2 state (e.g. a renderer whose composition
+/// surface died across a display-sleep cycle) without restarting the daemon. Any alert pending in the old
+/// box resolves as Ask (defer to the terminal).
 pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
-    boxlog::log("reset: rebuilding box + palette + enhance windows");
+    boxlog::log("reset: rebuilding the box window");
     app.state::<Pending>().defer_current();
     app.state::<Pending>().page_gone();
-    palette::dismiss(app); // clears the visible flag + captured target for the old window
-    // Kill any in-flight clarifier session/undo — both point at the window being destroyed
-    // (the generation-id gate then silences that session's still-running background task).
-    {
-        let st = app.state::<AppState>();
-        *st.enhance.lock().unwrap() = None;
-        *st.enhance_undo.lock().unwrap() = None;
-    }
     let app = app.clone();
     if let Some(win) = app.get_webview_window(viewer::LABEL) {
         let _ = win.destroy(); // made again when next needed
     }
     std::thread::spawn(move || {
-        for label in ["box", "palette", "enhance"] {
-            rebuild_window(&app, label);
-        }
+        rebuild_window(&app, "box");
     });
 }
 
@@ -202,7 +185,7 @@ pub(crate) fn rebuild_window(app: &tauri::AppHandle, label: &str) -> bool {
     match tauri::WebviewWindowBuilder::from_config(app, &wcfg).and_then(|b| b.build()) {
         Ok(win) => {
             // Same warm-up as launch: initialize the webview far off-screen; the page
-            // hides itself via warm_done / palette_warm_done once its listeners are live.
+            // hides itself via warm_done once its listeners are live.
             let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
             let _ = win.show();
             boxlog::log(&format!("rebuild: '{label}' recreated"));
@@ -316,12 +299,8 @@ fn load_config() -> classify::Config {
 pub fn run() {
     // Loaded before the builder chain so `AppState` can be `manage()`d before any webview
     // exists — a webview's IPC can race `setup()` and call in before it gets there, and
-    // `state::<AppState>()` panics if the state isn't managed yet (see the `ai` window,
-    // whose `ai-window.ts` module init calls `get_quick_replies` on load). This is proof
-    // that a *hidden* window's webview can initialize and run page JS well before it's
-    // ever shown — see the box/palette warm-up comment in `setup()` below, which relies on
-    // this same async-init behavior instead of the (incorrect) old assumption that hidden
-    // webviews don't run JS at all.
+    // `state::<AppState>()` panics if the state isn't managed yet. A hidden window's webview runs
+    // its page's JS well before it's ever shown; the box's warm-up in `setup()` relies on that.
     let cfg = load_config();
 
     let builder = tauri::Builder::default()
@@ -342,22 +321,16 @@ pub fn run() {
         .manage(omp::Omps::default())
         .manage(icons::Icons::default())
         .manage(usage::Usage::default())
+        .manage(voice::Voice::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
-            ai_answers: std::sync::atomic::AtomicBool::new(false),
             engage_hwnd: std::sync::Mutex::new(None),
             auto_paused: std::sync::atomic::AtomicBool::new(false),
             stay_paused_on_hide: std::sync::atomic::AtomicBool::new(false),
-            turns: std::sync::Mutex::new(turn_cache::TurnStore::default()),
-            palette_project: std::sync::Mutex::new(None),
-            reply_hwnd: std::sync::Mutex::new(None),
             update: std::sync::Mutex::new(None),
             update_checked: std::sync::atomic::AtomicBool::new(false),
             tray: std::sync::Mutex::new(None),
-            bench_abort: std::sync::Mutex::new(None),
-            enhance: std::sync::Mutex::new(None),
-            enhance_undo: std::sync::Mutex::new(None),
             codex_cloud_status: std::sync::Mutex::new("disabled".into()),
         })
         .invoke_handler(tauri::generate_handler![
@@ -398,6 +371,10 @@ pub fn run() {
             icons::set_agent_icon,
             icons::save_icon,
             usage::usage,
+            voice::dictate,
+            voice::dictate_stop,
+            voice::microphone,
+            voice::say,
             chat::chat_home,
             chat::chat_step,
             news::dock_read,
@@ -435,11 +412,6 @@ pub fn run() {
             settings_window::quit_app,
             settings_window::get_quick_replies,
             settings_window::set_quick_replies,
-            settings_window::set_ai_settings,
-            settings_window::ai_list_models,
-            settings_window::ai_test_connection,
-            settings_window::probe_local_ai,
-            settings_window::start_local_ai,
             settings_window::get_hook_status,
             settings_window::setup_hook,
             settings_window::remove_hook,
@@ -449,31 +421,13 @@ pub fn run() {
             settings_window::get_codex_hook_status,
             settings_window::setup_codex_hook,
             settings_window::remove_codex_hook,
-            settings_window::show_ai_window,
             welcome::show_welcome,
             welcome::welcome_ready,
             welcome::close_welcome,
-            palette::palette_ready,
-            palette::pick_reply,
-            palette::palette_dismiss,
-            palette::palette_warm_done,
-            palette::trigger_palette,
-            palette::palette_grow,
             updater::get_update_status,
             updater::check_for_update,
             updater::install_update,
             updater::restart_app,
-            benchmark::run_benchmark,
-            benchmark::stop_benchmark,
-            benchmark::get_benchmark_results,
-            benchmark::open_benchmark_file,
-            benchmark::judge_results,
-            enhance::enhance_start,
-            enhance::enhance_ready,
-            enhance::enhance_finish,
-            enhance::enhance_cancel,
-            enhance::enhance_undo_apply,
-            enhance::enhance_warm_done,
         ])
         .setup(move |app| {
             settings_window::refresh_addons(&app.state::<settings_window::AppState>());
@@ -499,9 +453,7 @@ pub fn run() {
                 })
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "test" => show_test_box(app),
-                    "test_palette" => palette::trigger_palette(app.clone()),
                     "reset_box" => reset_alert_windows(app),
-                    "ai" => settings_window::show_ai_window(app.clone()),
                     "update" => {
                         chat::show_settings(app);
                         let _ = app.emit("ma://focus-updates", ());
@@ -526,11 +478,8 @@ pub fn run() {
 
             // Warm up the box window's WebView2 at launch. WebView2 initialization is
             // ASYNCHRONOUS and its timing isn't guaranteed relative to the rest of setup() —
-            // for the box/palette specifically, the risk is that the `ma://show` event
-            // listener registered by the page's JS may not be wired up yet when the first
-            // emit fires (a hidden window's webview CAN start running page JS well before
-            // it's ever shown — see the `ai` window, whose module-level JS raced `setup()`
-            // and `manage()` itself, per the `AppState` comment above). Without this warm-up,
+            // the `ma://show` listener registered by the page's JS may not be wired up yet when the
+            // first emit fires. Without this warm-up,
             // the FIRST box after launch can be lost: present() emits `ma://show` before the
             // listener exists, so the box never appears and the hook blocks until its
             // timeout. We show the window far off-screen to force early initialization; the
@@ -539,32 +488,6 @@ pub fn run() {
             if let Some(win) = app.get_webview_window("box") {
                 let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
                 let _ = win.show();
-            }
-
-            // Warm up the palette window's WebView2 (same reason as the box: webview init is
-            // asynchronous, so its event listeners may not be registered when the first emit
-            // fires). palette.ts calls palette_warm_done once ready, which hides it again.
-            if let Some(win) = app.get_webview_window("palette") {
-                let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
-                let _ = win.show();
-            }
-
-            // Warm up the enhance window's WebView2 (same reason as box/palette).
-            if let Some(win) = app.get_webview_window("enhance") {
-                let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
-                let _ = win.show();
-            }
-
-            // The AI window is a normal decorated window; its close button must HIDE it
-            // (the daemon lives in the tray — destroying the window would break reopen).
-            if let Some(ai) = app.get_webview_window("ai") {
-                let a = ai.clone();
-                ai.on_window_event(move |event| {
-                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = a.hide();
-                    }
-                });
             }
 
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
@@ -592,11 +515,6 @@ pub fn run() {
                 });
             }
 
-            mouse_hook::install(
-                app.handle().clone(),
-                cfg.quick_reply.enabled,
-                foreground::trigger_button_code(&cfg.quick_reply.button),
-            );
             let presenter = Arc::new(TauriPresenter { app: handle });
             let cloud_presenter = presenter.clone();
             let cloud_app = app.handle().clone();

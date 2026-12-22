@@ -12,8 +12,6 @@ use crate::hook_setup::{self, HookStatus};
 pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
-    /// The local AI answered last time it was asked for suggestions.
-    pub ai_answers: AtomicBool,
     /// Raw HWND (as isize) of the foreground window captured when the current qualifying alert
     /// was shown; the target for `exit_fullscreen` when the user clicks OK. `None` otherwise.
     pub engage_hwnd: Mutex<Option<isize>>,
@@ -27,16 +25,6 @@ pub struct AppState {
     /// box-hide handler in `present()` must NOT resume the media it auto-paused. Reset to
     /// false at the start of every `present()` so it never leaks between alerts.
     pub stay_paused_on_hide: AtomicBool,
-    /// Per-project cache of the latest turn (last message, context, AI suggestions).
-    /// Replaces the old daemon-wide last_message (the multi-session quick-reply bug).
-    pub turns: Mutex<crate::turn_cache::TurnStore>,
-    /// Which project's replies the currently-visible palette is showing (None = no palette).
-    /// Gates the live `ma://palette-ai` push so a late generation for project A can never
-    /// pop into a palette showing project B.
-    pub palette_project: Mutex<Option<String>>,
-    /// Window handle captured when the quick-reply palette was triggered; the target for
-    /// `type_text` when the user clicks a response. `None` when no palette is pending.
-    pub reply_hwnd: Mutex<Option<isize>>,
     /// Latest update found by a check (display info only). None = up to date / not yet checked.
     pub update: Mutex<Option<crate::updater::UpdateInfo>>,
     /// Whether an update check has completed at least once this run.
@@ -44,18 +32,6 @@ pub struct AppState {
     /// The tray icon handle, so its menu can be rebuilt when an update appears.
     #[cfg_attr(not(feature = "updater"), allow(dead_code))]
     pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
-    /// Abort handle for the in-flight benchmark/judge run (they share this one slot — single-
-    /// user semantics: starting a new run or judging aborts whatever's running). The `u64` is a
-    /// unique task id so a finishing task clears ONLY its own entry: `stop_benchmark`
-    /// takes+aborts unconditionally, but a natural completion compares ids first, so it can
-    /// never clobber a newer run's handle.
-    pub bench_abort: Mutex<Option<(u64, tokio::task::AbortHandle)>>,
-    /// Active prompt-clarifier session (None = no Q&A in progress). Holds the captured VS Code
-    /// hwnd, the points being asked, and whether the window has been positioned yet.
-    pub enhance: Mutex<Option<crate::enhance::EnhanceSession>>,
-    /// Last applied enhancement, as (hwnd, backspace count) — the exact inverse of the typed
-    /// block. Cleared on use and on the next Stop turn.
-    pub enhance_undo: Mutex<Option<(isize, usize)>>,
     /// Human-readable state of the optional Codex Cloud polling adapter.
     pub codex_cloud_status: Mutex<String>,
 }
@@ -80,17 +56,6 @@ pub fn get_theme(state: tauri::State<AppState>) -> String {
     state.config.lock().unwrap().theme.clone()
 }
 
-/// Show (or surface) the AI settings & benchmark window. The window is declared
-/// `center: true` + `visible: false` in tauri.conf.json; hide-on-close (lib.rs)
-/// means position/size persist for the life of the process.
-#[tauri::command]
-pub fn show_ai_window(app: tauri::AppHandle) {
-    if let Some(win) = app.get_webview_window("ai") {
-        let _ = win.show();
-        let _ = win.set_focus();
-    }
-}
-
 /// Apply one key/value to the config; returns false for unknown keys.
 pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bool {
     match key {
@@ -98,6 +63,11 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "suppress_in_vscode"  => { if let Some(b) = value.as_bool() { cfg.suppress_in_vscode = b; } }
         "reduce_motion"       => { if let Some(b) = value.as_bool() { cfg.reduce_motion = b; } }
         "text_scale"          => { if let Some(n) = value.as_f64()  { cfg.text_scale = n; } }
+        "bubble_scale"        => { if let Some(n) = value.as_f64()  { cfg.bubble_scale = n; } }
+        "button_scale"        => { if let Some(n) = value.as_f64()  { cfg.button_scale = n; } }
+        "voice"               => { if let Some(b) = value.as_bool() { cfg.voice = b; } }
+        "voice_name"          => { if let Some(s) = value.as_str()  { cfg.voice_name = s.to_string(); } }
+        "voice_speed"         => { if let Some(n) = value.as_f64()  { cfg.voice_speed = n; } }
         "sound_enabled"       => { if let Some(b) = value.as_bool() { cfg.sound_enabled = b; } }
         "sound_only_when_away"=> { if let Some(b) = value.as_bool() { cfg.sound_only_when_away = b; } }
         "pause_on_alert"          => { if let Some(b) = value.as_bool() { cfg.pause_on_alert = b; } }
@@ -115,7 +85,6 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "theme_faithful" => { if let Some(b) = value.as_bool() { cfg.theme_faithful = b; } }
         "sound_volume"   => { if let Some(n) = value.as_f64()  { cfg.sound_volume = n; } }
         "sound_chime"    => { if let Some(s) = value.as_str()  { cfg.sound_chime = s.to_string(); } }
-        "enhance_enabled" => { if let Some(b) = value.as_bool() { cfg.quick_reply.enhance.enabled = b; } }
         // "launch_at_login" is intentionally NOT handled here: it must go through
         // set_launch_at_login, which also toggles the OS autostart. Routing it through the
         // generic set_setting would persist the flag while leaving autostart out of sync.
@@ -143,6 +112,11 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "suppressInVscode": cfg.suppress_in_vscode,
         "reduceMotion": cfg.reduce_motion,
         "textScale": cfg.text_scale,
+        "bubbleScale": cfg.bubble_scale,
+        "buttonScale": cfg.button_scale,
+        "voice": cfg.voice,
+        "voiceName": cfg.voice_name,
+        "voiceSpeed": cfg.voice_speed,
         "soundEnabled": cfg.sound_enabled,
         "soundOnlyWhenAway": cfg.sound_only_when_away,
         "launchAtLogin": cfg.launch_at_login,
@@ -170,21 +144,8 @@ pub fn quick_replies_json(cfg: &classify::Config) -> Value {
     let qr = &cfg.quick_reply;
     json!({
         "enabled": qr.enabled,
-        "button": qr.button,
         "default": qr.default,
         "rules": qr.rule,
-        "ai": {
-            "enabled": qr.ai.enabled,
-            "baseUrl": qr.ai.base_url,
-            "model": qr.ai.model,
-            "apiKey": qr.ai.api_key,
-        },
-        "judge": {
-            "baseUrl": qr.judge.base_url,
-            "model": qr.judge.model,
-            "apiKey": qr.judge.api_key,
-        },
-        "enhance": { "enabled": qr.enhance.enabled },
     })
 }
 
@@ -198,122 +159,17 @@ pub fn get_quick_replies(state: tauri::State<AppState>) -> Value {
 pub fn set_quick_replies(
     state: tauri::State<AppState>,
     enabled: bool,
-    button: String,
     default: Vec<String>,
     rules: Vec<classify::QuickReplyRule>,
 ) {
-    let (enabled, button_code) = {
+    {
         let mut cfg = state.config.lock().unwrap();
         cfg.quick_reply.enabled = enabled;
-        cfg.quick_reply.button = button.clone();
         cfg.quick_reply.default = default;
         cfg.quick_reply.rule = rules;
         persist(&cfg);
-        (cfg.quick_reply.enabled, foreground::trigger_button_code(&cfg.quick_reply.button))
-    };
-    crate::mouse_hook::update(enabled, button_code);
+    }
     refresh_addons(&state);
-}
-
-/// Pure core of set_ai_settings (unit-tested without a State).
-pub fn apply_ai_settings(cfg: &mut classify::Config, ai: classify::AiConfig, judge: classify::JudgeConfig) {
-    cfg.quick_reply.ai = ai;
-    cfg.quick_reply.judge = judge;
-}
-
-pub fn endpoint_from(ai: &classify::AiConfig) -> suggest::Endpoint {
-    suggest::Endpoint { base_url: ai.base_url.clone(), model: ai.model.clone(), api_key: ai.api_key.clone() }
-}
-
-pub fn judge_endpoint_from(j: &classify::JudgeConfig) -> suggest::Endpoint {
-    suggest::Endpoint { base_url: j.base_url.clone(), model: j.model.clone(), api_key: j.api_key.clone() }
-}
-
-/// "connected — N models, using X" (X = the pinned model, else the first listed).
-fn connection_label(models: &[String], pinned: &str) -> String {
-    let using = if pinned.is_empty() { models.first().map(String::as_str).unwrap_or("?") } else { pinned };
-    format!("connected \u{2014} {} models, using {using}", models.len())
-}
-
-#[tauri::command]
-pub fn set_ai_settings(
-    state: tauri::State<AppState>,
-    enabled: bool, base_url: String, model: String, api_key: String,
-    judge_base_url: String, judge_model: String, judge_api_key: String,
-) {
-    let mut cfg = state.config.lock().unwrap();
-    apply_ai_settings(
-        &mut cfg,
-        classify::AiConfig { enabled, base_url, model, api_key },
-        classify::JudgeConfig { base_url: judge_base_url, model: judge_model, api_key: judge_api_key },
-    );
-    persist(&cfg);
-}
-
-#[tauri::command]
-pub async fn ai_list_models(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
-    let ep = {
-        let cfg = state.config.lock().unwrap();
-        endpoint_from(&cfg.quick_reply.ai)
-    };
-    suggest::list_models(&ep).await
-}
-
-#[tauri::command]
-pub async fn ai_test_connection(state: tauri::State<'_, AppState>) -> Result<String, String> {
-    let (ep, pinned) = {
-        let cfg = state.config.lock().unwrap();
-        (endpoint_from(&cfg.quick_reply.ai), cfg.quick_reply.ai.model.clone())
-    };
-    let models = suggest::list_models(&ep).await?;
-    if models.is_empty() {
-        return Err("connected, but the server lists no models".into());
-    }
-    Ok(connection_label(&models, &pinned))
-}
-
-/// State of the Local AI status pill (see the status-pill design). All fields are single
-/// words, so serde JSON already matches the frontend's camelCase reads.
-#[derive(serde::Serialize)]
-pub struct AiPillState {
-    pub enabled: bool,
-    pub online: bool,
-    pub startable: bool,
-}
-
-/// Probe the configured AI endpoint for the status pill. Never errors to the UI: a disabled
-/// or unreachable endpoint is just `online: false`. `startable` is true only when the endpoint
-/// is an offline *local LM Studio* whose `lms` CLI is present.
-#[tauri::command]
-pub async fn probe_local_ai(state: tauri::State<'_, AppState>) -> Result<AiPillState, String> {
-    let (enabled, ep, base_url) = {
-        let cfg = state.config.lock().unwrap();
-        let ai = &cfg.quick_reply.ai;
-        (ai.enabled, endpoint_from(ai), ai.base_url.clone())
-    };
-    if !enabled {
-        return Ok(AiPillState { enabled: false, online: false, startable: false });
-    }
-    let online = suggest::endpoint_reachable(&ep).await;
-    let startable = !online
-        && matches!(crate::local_ai::detect_backend(&base_url), crate::local_ai::Backend::LmStudio)
-        && crate::local_ai::lms_available();
-    Ok(AiPillState { enabled: true, online, startable })
-}
-
-/// Start the local AI server for a recognized local backend (LM Studio today). `lms server
-/// start` returns within a few seconds; briefly blocking one async worker on a user click is
-/// acceptable (the model preload it kicks off is backgrounded inside `start_lm_studio`).
-#[tauri::command]
-pub async fn start_local_ai(state: tauri::State<'_, AppState>) -> Result<(), String> {
-    let (base_url, model) = {
-        let cfg = state.config.lock().unwrap();
-        (cfg.quick_reply.ai.base_url.clone(), cfg.quick_reply.ai.model.clone())
-    };
-    match crate::local_ai::detect_backend(&base_url) {
-        crate::local_ai::Backend::LmStudio => crate::local_ai::start_lm_studio(&model),
-        crate::local_ai::Backend::Other => Err("no known way to start this endpoint".into()),
-    }
 }
 
 #[tauri::command]
@@ -331,7 +187,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "dock_halves" | "theme" | "text_scale" | "reduce_motion") {
+    if matches!(key.as_str(), "dock" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" {
@@ -613,7 +469,6 @@ mod tests {
         let cfg = classify::Config::default();
         let v = quick_replies_json(&cfg);
         assert_eq!(v["enabled"], true);
-        assert_eq!(v["button"], "mb5");
         assert_eq!(v["default"][0], "sounds good");
         assert!(v["rules"].is_array());
     }
@@ -633,53 +488,4 @@ mod tests {
         assert!(c.codex_cloud_enabled);
     }
 
-    #[test]
-    fn quick_replies_json_includes_ai_and_judge() {
-        let cfg = classify::Config::default();
-        let v = quick_replies_json(&cfg);
-        assert_eq!(v["ai"]["enabled"], false);
-        assert_eq!(v["ai"]["baseUrl"], "http://localhost:1234/v1");
-        assert_eq!(v["ai"]["model"], "");
-        assert_eq!(v["judge"]["baseUrl"], "");
-    }
-
-    #[test]
-    fn apply_setting_handles_enhance_enabled() {
-        let mut cfg = classify::Config::default();
-        assert!(apply_setting(&mut cfg, "enhance_enabled", &serde_json::json!(true)));
-        assert!(cfg.quick_reply.enhance.enabled);
-    }
-
-    #[test]
-    fn quick_replies_json_includes_enhance() {
-        let mut cfg = classify::Config::default();
-        cfg.quick_reply.enhance.enabled = true;
-        let v = quick_replies_json(&cfg);
-        assert_eq!(v["enhance"]["enabled"], serde_json::json!(true));
-    }
-
-    #[test]
-    fn apply_ai_settings_replaces_both_sections() {
-        let mut cfg = classify::Config::default();
-        apply_ai_settings(
-            &mut cfg,
-            classify::AiConfig { enabled: true, base_url: "http://x/v1".into(), model: "m".into(), api_key: "k".into() },
-            classify::JudgeConfig { base_url: "http://j/v1".into(), model: "jm".into(), api_key: "jk".into() },
-        );
-        assert!(cfg.quick_reply.ai.enabled);
-        assert_eq!(cfg.quick_reply.ai.model, "m");
-        assert_eq!(cfg.quick_reply.judge.base_url, "http://j/v1");
-    }
-
-    #[test]
-    fn test_connection_label_formats() {
-        assert_eq!(
-            connection_label(&["a".into(), "b".into()], ""),
-            "connected \u{2014} 2 models, using a"
-        );
-        assert_eq!(
-            connection_label(&["a".into()], "pinned"),
-            "connected \u{2014} 1 models, using pinned"
-        );
-    }
 }

@@ -8,6 +8,12 @@ use serde_json::{json, Value};
 use tauri::AppHandle;
 
 const MOST_CHARS: usize = 60_000;
+/// What one with a brief hears first, so that it is the one to say hello. No quotes in it: a terminal gets it too.
+const OPENER: &str = "The user just started you with the instructions you were given, and has not said anything yet. \
+    Speak first. Take one quick look at the project, with a few read-only steps at most, like its README, git status and the last commits. \
+    Then greet the user in two or three short sentences: who you are here, what you can do for them, and what you noticed. \
+    End with asking what they want, and offer two or three short things to begin with that fit this project. \
+    Do not start on any of them and change nothing until they answer.";
 
 /// `Role` in `start.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -139,14 +145,15 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
     };
     let session = uuid::Uuid::new_v4().to_string();
     let file = brief.map(|b| write_brief(&session, &b)).transpose()?;
+    let opener = file.is_some().then_some(OPENER);
     let path = file.map(|f| f.to_string_lossy().into_owned());
     let run: Vec<String> = match program.as_str() {
-        "omp" => return crate::omp::start_new(&app, &folder, session).await.map(Some),
+        "omp" => return crate::omp::start_new(&app, &folder, session, opener).await.map(Some),
         "claude" => ["claude", "--session-id", &session].map(String::from).into_iter()
-            .chain(path.into_iter().flat_map(|p| ["--append-system-prompt-file".into(), p])).collect(),
+            .chain(path.into_iter().flat_map(|p| ["--append-system-prompt-file".into(), p, OPENER.into()])).collect(),
         // It has no way to add to its instructions from a file, so it reads them first.
         "codex" => std::iter::once("codex".to_string())
-            .chain(path.map(|p| format!("Read {p} first. It says how to work in this whole chat. Then tell me you are ready."))).collect(),
+            .chain(path.map(|p| format!("Read {p} first. It says how to work in this whole chat. {OPENER}"))).collect(),
         _ => return Err("Not a program this can start.".into()),
     };
     if !Path::new(&folder).is_dir() {

@@ -1,5 +1,6 @@
 import "./usage.css";
 import { invoke } from "@tauri-apps/api/core";
+import { hue } from "./dock-ui";
 
 /** `Limit` in `usage.rs`. */
 export type Limit = { service: string; account: string; label: string; used: number | null; resets: string | number | null };
@@ -36,6 +37,30 @@ export function tightest(limits: Limit[]): (Limit & { used: number })[] {
   return [...most.values()].sort((a, b) => b.used - a.used);
 }
 
+/** The color each company is known by. */
+const BRANDS: Record<string, string> = { Claude: "#d97757", Codex: "#10a37f", Antigravity: "#4285f4", Gemini: "#4285f4" };
+const brand = (service: string) => BRANDS[service] ?? `hsl(${hue(service)} 60% 58%)`;
+
+function branded(e: HTMLElement, service: string): HTMLElement {
+  e.style.setProperty("--brand", brand(service));
+  return e;
+}
+
+/** All services in one ring: a part of it for each, as full as that service is. The number is of the fullest. */
+function renderTotal(all: { service: string; used: number }[]): HTMLElement {
+  const slice = 360 / all.length;
+  const gap = all.length > 1 ? 14 : 0;
+  const parts = all.flatMap(({ service, used }, i) => {
+    const [from, to] = [i * slice + gap / 2, (i + 1) * slice - gap / 2];
+    const at = from + (to - from) * Math.min(100, used) / 100;
+    return [`transparent 0 ${from}deg`, `${brand(service)} 0 ${at}deg`, `color-mix(in srgb, ${brand(service)} 28%, transparent) 0 ${to}deg`];
+  });
+  const ring = element("span", "ring", String(Math.round(all[0].used)));
+  ring.style.setProperty("--ring", `conic-gradient(${parts.join(", ")}, transparent 0)`);
+  ring.dataset.level = level(all[0].used);
+  return element("span", "total", ring);
+}
+
 const level = (used: number) => (used >= FULL ? "full" : used >= HIGH ? "high" : "fine");
 
 export function renderUsage(limits: Limit[], now: number): HTMLElement[] {
@@ -44,7 +69,7 @@ export function renderUsage(limits: Limit[], now: number): HTMLElement[] {
     const key = [limit.service, limit.account].filter(Boolean).join(" · ");
     accounts.set(key, [...(accounts.get(key) ?? []), limit]);
   }
-  return [...accounts].map(([name, all]) => element("section", "account", element("h3", "", name), ...all.map(({ label, used, resets }) => {
+  return [...accounts].map(([name, all]) => branded(element("section", "account", element("h3", "", name), ...all.map(({ label, used, resets }) => {
     if (used === null) return element("div", "limit-when", "No numbers right now");
     const bar = element("div", "limit-bar");
     bar.style.setProperty("--part", String(Math.min(100, used) / 100));
@@ -52,24 +77,26 @@ export function renderUsage(limits: Limit[], now: number): HTMLElement[] {
       element("div", "limit-when", until(resets, now)));
     row.dataset.level = level(used);
     return row;
-  })));
+  })), all[0].service));
 }
 
-/** Keep `button` showing how much of each account is used; clicking it shows all in `panel`. Call the result when the chat comes out. */
+/** Keep `button` showing how much of the accounts is used: one ring, and one for each under the mouse. Clicking shows all in `panel`. Call the result when the chat comes out. */
 export function usageMeter(button: HTMLButtonElement, panel: HTMLElement): () => void {
   let limits: Limit[] = [];
   let looked = 0;
   const draw = () => {
     const all = tightest(limits);
     const more = all.length - MOST_RINGS;
-    button.replaceChildren(...all.slice(0, MOST_RINGS).map(({ service, used, label }) => {
+    const each = element("span", "each", ...all.slice(0, MOST_RINGS).map(({ service, used, label }) => {
       const ring = element("span", "ring", String(Math.round(used)));
       ring.style.setProperty("--part", String(Math.min(100, used) / 100));
-      ring.dataset.level = level(used);
+      branded(ring, service).dataset.level = level(used);
       ring.title = `${service}: ${Math.round(used)}% of ${label} used`;
       return element("span", "meter", ring, element("small", "", service));
     }), ...(more > 0 ? [element("small", "", `+${more} more`)] : []));
-    button.hidden = !button.childElementCount;
+    button.replaceChildren(...(all.length > 1 ? [renderTotal(all), each] : [each]));
+    button.classList.toggle("single", all.length < 2);
+    button.hidden = !all.length;
     if (!panel.hidden) panel.replaceChildren(...renderUsage(limits, Date.now()));
   };
   const look = async (close: boolean) => {

@@ -72,7 +72,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ### And
 
-- **It stays on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Only two extras go online, AI-written reply suggestions and the Codex Cloud watcher, and both are off until you turn them on.
+- **It stays on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Talking to an agent and having it read out is done on your PC too. Only the Codex Cloud watcher goes online, and it is off until you turn it on.
 - **It repairs itself.** If a box fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
 - **It starts with Windows** and sits in the tray.
 
@@ -205,7 +205,8 @@ Click the tray icon, or the gear under the bubbles. Changes apply right away and
 - **Appearance**: eight themes for every window, each with its own bubble shape; text size, less motion. *Classic* is the look from before 0.3.
 - **Bubbles and chat**: what pops up beside a bubble, and what each half of one shows.
 - **Alerts and sound**: when the box shows, the chime, and *Pause what's playing* (on) and *Leave fullscreen* (off). Those two only happen when you click **OK** on a *waiting* or *question* alert, and never in game mode.
-- **Quick replies**: your own replies, and the ones from your local AI.
+- **Quick replies**: your own replies, for under what an agent said.
+- **Voice**: the microphone and reading aloud, with a choice of voices. Needs OMP.
 - **Agents**: connect Claude Code, OMP and Codex.
 - **General**: start with Windows, updates, and the settings file.
 
@@ -221,7 +222,6 @@ crates/
   classify/    risk classifier + TOML config
   foreground/  "is the right VS Code window focused?" suppression
   transcript/  reads the chats the agents keep, for the dock and the chat
-  suggest/     the optional AI-written reply suggestions
   hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)
 claude-mod/    the Claude Code plugin that carries your replies back

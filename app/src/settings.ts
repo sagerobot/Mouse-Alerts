@@ -1,9 +1,8 @@
 // The settings, in the window of the chat (`chat.ts`).
 import "./settings.css";
-import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock, aiCardView, type AiPillState } from "./settings-ui";
+import { buildPanel, setGameModeLock, setSpotifyLock, setSoundLock } from "./settings-ui";
 import { invoke } from "@tauri-apps/api/core";
 import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from "./qr-editor";
-import { buildAiDrawerCard } from "./ai-settings";
 import { buildUpdatesSection, type UpdateStatus } from "./updates-ui";
 import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
@@ -11,7 +10,7 @@ import { playChime } from "./sound";
 import { navigateTo, goBack } from "./panel-nav";
 
 type Settings = {
-  theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number;
+  theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number; bubbleScale: number; buttonScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
   answerFromBox: boolean;
@@ -24,11 +23,12 @@ type Settings = {
   codexCloudEnabled: boolean;
   themeFaithful: boolean;
   soundVolume: number; soundChime: string;
+  voice: boolean; voiceName: string; voiceSpeed: number;
 };
 
 const CAMEL: Record<string, keyof Settings> = {
   theme: "theme", suppress_in_vscode: "suppressInVscode", reduce_motion: "reduceMotion",
-  text_scale: "textScale", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
+  text_scale: "textScale", bubble_scale: "bubbleScale", button_scale: "buttonScale", voice: "voice", voice_name: "voiceName", voice_speed: "voiceSpeed", sound_enabled: "soundEnabled", sound_only_when_away: "soundOnlyWhenAway",
   launch_at_login: "launchAtLogin",
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
   answer_from_box: "answerFromBox",
@@ -47,10 +47,7 @@ export const panel = buildPanel();
 /** Whether the user has it in front of them. */
 const isShown = () => !document.hidden && !panel.closest("[hidden]");
 /** Look again at what can change without us; call it when it comes into view. */
-export function refreshSettings(): void {
-  refreshAiCard();
-  refreshCodexCloudStatus();
-}
+export function refreshSettings(): void { refreshCodexCloudStatus(); }
 
 function reflect(s: Settings) {
   panel.querySelectorAll<HTMLButtonElement>(".sp-toggle").forEach((t) => {
@@ -65,10 +62,7 @@ function reflect(s: Settings) {
     slider.value = String(s[CAMEL[slider.dataset.setting!]]);
     showValue(slider);
   }
-  const chime = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="sound_chime"]');
-  if (chime) chime.value = s.soundChime ?? "chime";
-  const halves = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="dock_halves"]');
-  if (halves) halves.value = s.dockHalves ?? "edge";
+  for (const select of panel.querySelectorAll<HTMLSelectElement>(".sp-select")) select.value = String(s[CAMEL[select.dataset.setting!]]);
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
@@ -89,12 +83,11 @@ function syncPaused() {
 invoke<Settings>("get_settings").then(reflect).catch(console.error);
 
 const qrMount = panel.querySelector<HTMLElement>("[data-qr-mount]")!;
-let qrData: QuickReplyData = { enabled: true, button: "mb5", default: [], rules: [] };
+let qrData: QuickReplyData = { enabled: true, default: [], rules: [] };
 
 function renderQr() {
   const editor = buildQuickReplyEditor(qrData);
   editor.dataset.enabled = String(qrData.enabled);
-  editor.dataset.button = qrData.button;
   qrMount.replaceChildren(editor);
 }
 
@@ -102,11 +95,10 @@ async function saveQr() {
   const editor = qrMount.querySelector<HTMLElement>(".qr-editor");
   if (editor) {
     const read = readQuickReplyEditor(editor);
-    qrData = { ...read, enabled: qrData.enabled, button: qrData.button };
+    qrData = { ...read, enabled: qrData.enabled };
   }
   await invoke("set_quick_replies", {
     enabled: qrData.enabled,
-    button: qrData.button,
     default: qrData.default,
     rules: qrData.rules,
   });
@@ -115,33 +107,9 @@ async function saveQr() {
 invoke<QuickReplyData>("get_quick_replies").then((d) => {
   qrData = d;
   renderQr();
-  // reflect enable toggle + button select
   const t = panel.querySelector<HTMLButtonElement>('.sp-toggle[data-setting="qr_enabled"]');
   if (t) t.setAttribute("aria-checked", String(d.enabled));
-  const sel = panel.querySelector<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
-  if (sel) sel.value = d.button;
-  const enhanceToggle = panel.querySelector<HTMLButtonElement>('.sp-toggle[data-setting="enhance_enabled"]');
-  if (enhanceToggle) enhanceToggle.setAttribute("aria-checked", String(!!d.enhance?.enabled));
 }).catch(() => {});
-
-// ---- AI drawer stub: enable toggle + door to the dedicated window ----
-async function mountAiDrawer() {
-  const mount = panel.querySelector<HTMLElement>("[data-ai-mount]");
-  if (!mount) return;
-  const qr = await invoke<any>("get_quick_replies");
-  const card = buildAiDrawerCard(qr.ai.enabled);
-  mount.replaceChildren(card);
-  card.querySelector(".ai-enabled")!.addEventListener("change", async (ev) => {
-    const enabled = (ev.target as HTMLInputElement).checked;
-    const q = await invoke<any>("get_quick_replies"); // pass other fields through unchanged
-    await invoke("set_ai_settings", {
-      enabled, baseUrl: q.ai.baseUrl, model: q.ai.model, apiKey: q.ai.apiKey,
-      judgeBaseUrl: q.judge.baseUrl, judgeModel: q.judge.model, judgeApiKey: q.judge.apiKey,
-    }).catch(() => {});
-  });
-  card.querySelector(".ai-open")!.addEventListener("click", () => invoke("show_ai_window"));
-}
-mountAiDrawer();
 
 // ---- Updates section ----
 const updMount = panel.querySelector<HTMLElement>("[data-updates-mount]")!;
@@ -185,49 +153,6 @@ function renderHook(status: HookStatus, justChanged = false) {
   hookMount.replaceChildren(buildHookSetup(status, justChanged));
 }
 invoke<HookStatus>("get_hook_status").then((s) => renderHook(s)).catch(() => renderHook("noHook"));
-
-// ---- Local AI status card (home body) ----
-// True while a start_local_ai click is in flight: suppresses the 3s poll from clobbering the
-// transient "Starting..." button and re-arming it mid-start (which could double-start).
-let aiStartInFlight = false;
-
-function applyAiCard(s: AiPillState) {
-  if (aiStartInFlight) return;
-  const card = panel.querySelector<HTMLElement>(".sp-ai-card");
-  if (!card) return;
-  const v = aiCardView(s);
-  card.dataset.state = v.state;
-  card.dataset.startable = String(v.startable);
-  card.title = v.title;
-  const status = card.querySelector<HTMLElement>(".sp-ai-status");
-  if (status) status.textContent = v.statusWord;
-  const startBtn = card.querySelector<HTMLElement>(".sp-ai-start");
-  if (startBtn) startBtn.textContent = "Start"; // self-heal after a prior "Starting..."/"Failed"
-}
-
-function refreshAiCard() {
-  invoke<AiPillState>("probe_local_ai").then(applyAiCard).catch(() => {});
-}
-
-// Click Start (offline + local LM Studio) to launch the server; re-probe after.
-panel.querySelector<HTMLElement>(".sp-ai-start")?.addEventListener("click", async () => {
-  const card = panel.querySelector<HTMLElement>(".sp-ai-card");
-  const startBtn = panel.querySelector<HTMLElement>(".sp-ai-start");
-  if (!card || card.dataset.startable !== "true" || aiStartInFlight) return;
-  if (startBtn) startBtn.textContent = "Starting...";
-  aiStartInFlight = true;
-  try {
-    await invoke("start_local_ai");
-    aiStartInFlight = false;
-    refreshAiCard(); // success: reflect the now-running server promptly
-  } catch {
-    if (startBtn) startBtn.textContent = "Failed";
-    aiStartInFlight = false; // let the next visible poll (<=3s) reset the button
-  }
-});
-
-refreshAiCard();
-setInterval(() => { if (isShown()) refreshAiCard(); }, 3000);
 
 const codexHookMount = panel.querySelector<HTMLElement>("[data-codex-hook-mount]")!;
 function renderCodexHook(status: HookStatus, justChanged = false) {
@@ -279,7 +204,7 @@ panel.addEventListener("click", async (e) => {
     const editor = qrMount.querySelector<HTMLElement>(".qr-editor")!;
     // Sync current input values into qrData before structural edits.
     const read = readQuickReplyEditor(editor);
-    qrData = { ...read, enabled: qrData.enabled, button: qrData.button };
+    qrData = { ...read, enabled: qrData.enabled };
 
     if (el.closest(".qr-add-rule")) {
       qrData.rules.push({ when_contains: "", responses: [""] });
@@ -417,10 +342,8 @@ panel.addEventListener("input", async (e) => {
 });
 
 panel.addEventListener("change", async (e) => {
-  const sel = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select[data-setting="qr_button"]');
-  if (sel) { qrData.button = sel.value; await saveQr(); return; }
-  const other = (e.target as HTMLElement).closest<HTMLSelectElement>('.sp-select:is([data-setting="sound_chime"], [data-setting="dock_halves"])');
-  if (other) { await setSetting(other.dataset.setting!, other.value); return; }
+  const select = (e.target as HTMLElement).closest<HTMLSelectElement>(".sp-select");
+  if (select) { await setSetting(select.dataset.setting!, select.value); return; }
   // Editing a trigger/response text field: persist on change (fires on blur/Enter).
   if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }
 });

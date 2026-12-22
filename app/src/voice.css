@@ -1,0 +1,28 @@
+/* Hidden until the page knows that there is an OMP to do it. */
+:root:not([data-voice]) :is(.mic, .speak) { display: none; }
+.mic, .speak { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.mic svg, .speak svg { display: block; width: 100%; height: 100%; }
+.mic { --loud: 0; position: relative; box-sizing: border-box; width: 30px; height: 30px; padding: 6px; border-radius: 50%; opacity: .7; transition: box-shadow 90ms, opacity 120ms; }
+.mic:hover { opacity: 1; background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
+.mic[data-state] { opacity: 1; background: var(--ma-danger); color: var(--on-accent); }
+.mic[data-state="recording"] { box-shadow: 0 0 0 calc(1px + var(--loud) * 9px) color-mix(in srgb, var(--ma-danger) 45%, transparent); }
+.mic:is([data-state="starting"], [data-state="transcribing"]) { background: var(--accent); animation: getting-ready 900ms ease-in-out infinite alternate; }
+@keyframes getting-ready { to { opacity: .45; } }
+:is([data-still], [data-reduce-motion="1"]) .mic { animation: none; }
+
+/* On the last line of its field. */
+[data-voice] textarea:has(+ .mic) { padding-right: 44px; }
+textarea + .mic { display: block; margin: -36px 7px 13px auto; }
+textarea:disabled + .mic { visibility: hidden; }
+.jot textarea + .mic { width: 26px; height: 26px; padding: 5px; margin: -30px 5px 9px auto; }
+[data-voice] .ma-compose .ma-reply { padding-right: 46px; }
+[data-voice] .ma-compose:has(.ma-attach) .ma-reply { padding-right: 82px; }
+.ma-compose .mic { position: absolute; top: 8px; right: 22px; margin: 0; }
+.ma-compose:has(.ma-attach) .mic { right: 56px; }
+
+.speak { display: inline-block; width: 1.35em; height: 1.35em; margin-left: 8px; vertical-align: middle; opacity: .8; }
+.speak:hover { opacity: 1; color: var(--accent); }
+.speak[data-state="starting"] { color: var(--accent); animation: getting-ready 900ms ease-in-out infinite alternate; }
+.speak[data-state="playing"] { color: var(--accent); }
+time:has(.speak:is([data-state="starting"], [data-state="playing"])) { opacity: 1; }
+.speak.failed { color: var(--ma-danger); }

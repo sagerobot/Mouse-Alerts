@@ -35,10 +35,6 @@ pub struct Request {
     /// What a Question asks. The answers come back in [`Response::answers`], in the same order.
     #[serde(default)]
     pub questions: Vec<QuestionSpec>,
-    /// The last ~2 exchanges (up to 4 user/assistant messages, oldest first), populated by the
-    /// Stop hook for AI reply suggestions. `#[serde(default)]` so older frames deserialize.
-    #[serde(default)]
-    pub recent_messages: Vec<RecentMessage>,
     /// The agent session this came from (empty when the sender doesn't say).
     #[serde(default)]
     pub session_id: String,
@@ -156,14 +152,6 @@ pub struct QuestionSpec {
     /// Pictures that go with it: files on this PC, or `data:` URLs.
     #[serde(default)]
     pub pictures: Vec<String>,
-}
-
-/// One recent conversation message (context for AI reply suggestions).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecentMessage {
-    /// "user" or "assistant".
-    pub role: String,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -295,36 +283,6 @@ mod tests {
         write_frame(&mut buf, &q).unwrap();
         let back: QuestionSpec = read_frame(&mut Cursor::new(buf)).unwrap();
         assert_eq!(q, back);
-    }
-
-    #[test]
-    fn request_defaults_recent_messages_when_absent() {
-        let json = br#"{"kind":"notification","project":"p","project_dir":"d","tool":"","summary":"s","detail":""}"#;
-        let mut framed = Vec::new();
-        framed.extend_from_slice(&(json.len() as u32).to_le_bytes());
-        framed.extend_from_slice(json);
-        let back: Request = read_frame(&mut Cursor::new(framed)).unwrap();
-        assert!(back.recent_messages.is_empty());
-    }
-
-    #[test]
-    fn recent_messages_round_trip() {
-        let mut req = Request {
-            kind: RequestKind::Notification, project: "p".into(), project_dir: "d".into(),
-            tool: String::new(), summary: "s".into(), detail: String::new(),
-            last_message: "done".into(),
-            recent_messages: vec![
-                RecentMessage { role: "user".into(), text: "fix the bug".into() },
-                RecentMessage { role: "assistant".into(), text: "done — commit?".into() },
-            ],
-            ..Default::default()
-        };
-        let mut buf = Vec::new();
-        write_frame(&mut buf, &req).unwrap();
-        let back: Request = read_frame(&mut Cursor::new(buf)).unwrap();
-        req.recent_messages[0].role = "user".into();
-        assert_eq!(back, req);
-        assert_eq!(back.recent_messages.len(), 2);
     }
 
     #[test]

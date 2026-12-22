@@ -98,20 +98,6 @@ function textOf(message) {
 	return (message.content ?? []).filter(part => part.type === "text").map(part => part.text).join("");
 }
 
-/** The last couple of exchanges, for the app's optional AI summary. */
-function recentMessages(messages) {
-	const merged = [];
-	for (const message of messages) {
-		if (message.role !== "user" && message.role !== "assistant") continue;
-		const text = textOf(message).trim();
-		if (!text) continue;
-		const last = merged.at(-1);
-		if (last?.role === message.role) last.text += `\n${text}`;
-		else merged.push({ role: message.role, text });
-	}
-	return merged.slice(-4).map(({ role, text }) => ({ role, text: text.slice(-2000) }));
-}
-
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
 /** `html` source text as one readable line. */
@@ -530,7 +516,6 @@ export default function mouseAlerts(pi) {
 			summary: "OMP is waiting for you",
 			last_message: last?.stopReason === "error"
 				? `OMP stopped with an error: ${last.errorMessage ?? "unknown"}` : last ? textOf(last) : "",
-			recent_messages: recentMessages(event.messages),
 			can_reply: true,
 			can_attach: true,
 		});
@@ -599,7 +584,14 @@ export default function mouseAlerts(pi) {
 		old?.stop();
 		goodbye();
 	};
-	pi.on("session_start", (_event, ctx) => listen(ctx));
+	pi.on("session_start", (_event, ctx) => {
+		listen(ctx);
+		// The app started this one with instructions: it says hello, rather than leave you with an empty chat.
+		const opener = process.env.MOUSE_ALERTS_OPENER;
+		delete process.env.MOUSE_ALERTS_OPENER; // not for an OMP that this one starts
+		if (!opener || ctx.agent.kind !== "main") return;
+		pi.sendMessage({ customType: "mouse-alerts.opener", content: opener, display: false, attribution: "agent" }, { triggerTurn: true });
+	});
 	pi.on("session_switch", (_event, ctx) => {
 		leave();
 		listen(ctx);

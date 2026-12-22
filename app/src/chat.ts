@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
 import { groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
-import { cacheLeft, doingNow, name, applyPlace, renderAgents, renderTools, type Place as DockPlace, type Agent, type View } from "./dock-ui";
+import { applyLook, applyPlace, cacheLeft, doingNow, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Look, type View } from "./dock-ui";
 import { folderName, recentFolders, renderPast, titleOf, type Past } from "./home";
 import { Starter } from "./start";
 import { panel, refreshSettings } from "./settings";
@@ -15,9 +15,10 @@ import { quickAnswers } from "./question";
 import { usageMeter } from "./usage";
 import { readPicture, type Picture } from "./picture";
 import { mediaButton } from "./media";
+import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
 
-type State = { agents: Agent[]; place: DockPlace | null; theme: string; textScale: number; reduceMotion: boolean };
+type State = Look & { agents: Agent[]; place: DockPlace | null };
 type Draft = { text: string; pictures: Picture[] };
 
 const LOOK_MS = 1000;
@@ -56,6 +57,7 @@ const handlers: ChatHandlers = {
   picture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })])),
   enlarge: (name, from) => { invoke("chat_view_picture", { session, name, opening: popFrom(from, talk) }).catch(console.error); },
   step: (number) => invoke<Detail>("chat_step", { session, number }),
+  speak: speakButton,
 };
 const inMessage = { openLink: handlers.openLink, loadPicture: handlers.picture, viewPicture: handlers.enlarge };
 
@@ -64,10 +66,7 @@ const inMessage = { openLink: handlers.openLink, loadPicture: handlers.picture, 
 async function refresh(): Promise<void> {
   const state = await invoke<State>("dock_state");
   agents = state.agents;
-  const root = document.documentElement;
-  root.dataset.theme = state.theme || "default";
-  root.style.setProperty("--ma-text-scale", String(state.textScale));
-  root.toggleAttribute("data-still", state.reduceMotion);
+  applyLook(state);
   applyPlace(state.place);
   document.body.classList.remove("corner"); // here they are in the strip at that side
   const bubbles = renderAgents(agents, Date.now(), (which) => (which === session ? tuck(true) : pick(which)), icons);
@@ -80,7 +79,7 @@ async function refresh(): Promise<void> {
   const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
   tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
   $("agents").replaceChildren(...bubbles, tools);
-  document.body.style.setProperty("--count", String(bubbles.length + 1.3));
+  document.body.style.setProperty("--count", String(bubbles.length));
 }
 
 /** Show the conversation of `which`; resolves once it is there. */
@@ -224,6 +223,7 @@ function takeLive(now: Live): void {
   const isMore = !live || live.done !== now.done || live.working !== now.working;
   live = now;
   drawLive();
+  drawEmpty();
   if (isMore) look();
 }
 
@@ -416,7 +416,15 @@ function draw(): void {
     return you;
   }));
   drawLive();
+  drawEmpty();
   if (follow) talk.scrollTop = talk.scrollHeight;
+}
+
+/** Nothing was said yet: tell whether that is up to the user. */
+function drawEmpty(): void {
+  const agent = agents.find((a) => a.session === session);
+  empty.hidden = !agent || !version || items.length > 0 || sent.length > 0 || !!live?.text;
+  empty.textContent = live?.working ? "It is having a look around, and will say hello." : "It is ready. Write below what you want to do.";
 }
 
 // ---- what the user hasn't seen ----
@@ -483,6 +491,7 @@ window.setInterval(() => {
 
 const list = document.createElement("div");
 const waiting = document.createElement("div");
+const empty = Object.assign(document.createElement("div"), { className: "empty", hidden: true });
 const earlier = Object.assign(document.createElement("button"), { className: "earlier", textContent: "Show earlier messages", hidden: true });
 earlier.addEventListener("click", () => {
   const fromEnd = talk.scrollHeight - talk.scrollTop;
@@ -508,7 +517,7 @@ async function look(): Promise<void> {
   const now = await invoke<News>("chat_read", { session, since: version }).catch(() => undefined);
   looking = false;
   if (from !== session) return look();
-  if (!talk.contains(list)) talk.replaceChildren(earlier, list, liveBlock, waiting, notes);
+  if (!talk.contains(list)) talk.replaceChildren(earlier, empty, list, liveBlock, waiting, notes);
   if (!now) return tell("This conversation can't be read any more.", true);
   const first = !version;
   const isChanged = now.version !== version;
@@ -685,6 +694,7 @@ async function send(quick?: string): Promise<void> {
   }
 }
 
+field.after(micButton(field, tell)); // first, for it takes some keys from the rest
 const commands = commandMenu($("commands"), field, () => live?.commands ?? [], () => {
   draft.text = field.value;
   showDraft();
@@ -810,6 +820,7 @@ for (const edge of document.querySelectorAll<HTMLElement>(".edge")) {
 function tuck(refocus: boolean): void {
   if (!isOut) return;
   isOut = isLeaving = false;
+  stopListening();
   closeSheet();
   document.body.classList.remove("popped", "out", "instant");
   tucking = window.setTimeout(() => { invoke("chat_tuck", { refocus }); }, SLIDE_MS);

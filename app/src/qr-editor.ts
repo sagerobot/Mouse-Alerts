@@ -3,10 +3,8 @@
 export type QuickReplyRule = { when_contains: string; responses: string[] };
 export type QuickReplyData = {
   enabled: boolean;
-  button: string;
   default: string[];
   rules: QuickReplyRule[];
-  enhance?: { enabled: boolean };
 };
 
 function esc(s: string): string {
@@ -44,7 +42,6 @@ export function buildQuickReplyEditor(data: QuickReplyData): HTMLElement {
   const root = document.createElement("div");
   root.className = "qr-editor";
   root.dataset.enabled = String(data.enabled);
-  root.dataset.button = data.button;
   root.innerHTML =
     defaultCard(data.default) +
     data.rules.map(ruleCard).join("") +
@@ -64,12 +61,9 @@ export function readQuickReplyEditor(root: HTMLElement): QuickReplyData {
     responses: readResponses(card),
   }));
 
-  // enabled/button live outside the editor (in the drawer header controls); settings.ts merges
-  // them in. Here we report the editor-local fields and leave enabled/button at sensible reads
-  // from data-* set by settings.ts.
+  // Whether they are on is a switch above the editor; settings.ts keeps it here too.
   return {
     enabled: root.dataset.enabled !== "false",
-    button: root.dataset.button || "mb5",
     default: def ? readResponses(def) : [],
     rules,
   };

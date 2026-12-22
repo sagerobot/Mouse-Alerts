@@ -56,10 +56,7 @@
 .sp-tile[aria-checked="true"] { border-color: color-mix(in srgb, var(--sp-accent) 60%, transparent); background: color-mix(in srgb, var(--sp-accent) 15%, var(--sp-card)); }
 :is(.sp-hero, .sp-tile):hover { border-color: var(--sp-accent); }
 
-.sp-ai-card { display: flex; align-items: center; gap: 11px; padding: 8px 13px; border: 1px solid var(--sp-card-border); border-radius: var(--r-m); background: var(--sp-card); font-weight: 600; }
-.sp-ai-card[data-state="hidden"], .sp-ai-card:not([data-startable="true"]) .sp-ai-start, .sp-ai-card[data-startable="true"] .sp-ai-status { display: none; }
-.sp-ai-status { font-weight: 400; color: var(--sp-fg-dim); }
-.sp-ai-card[data-state="online"] :is(.sp-ico, .sp-ai-status) { color: var(--sp-ok); }
+
 
 .sp-nav { display: flex; flex-direction: column; }
 .sp-nav-row { display: flex; align-items: center; gap: 12px; padding: 7px 10px; border: 0; border-radius: var(--r-s); background: none; text-align: left; font-weight: 600 !important; cursor: pointer; }
@@ -79,8 +76,8 @@
 .sp-val { flex: none; width: 36px; text-align: right; font-size: .9em; color: var(--sp-fg-dim); font-variant-numeric: tabular-nums; }
 :is(#settings .sp-select, .qr-editor input) { padding: 5px 8px; border: 1px solid var(--sp-border); border-radius: var(--r-s); background: var(--well); }
 .sp-select option { background: var(--ma-bg-solid); color: var(--ma-fg); }
-.sp-action, .qr-add-response, .qr-add-rule, .qr-del-rule, .ai-open { padding: 5px 12px; border: 1px solid var(--sp-border); border-radius: var(--r-s); background: none; cursor: pointer; }
-:is(.sp-action, .qr-add-response, .qr-add-rule, .qr-del-rule, .ai-open):hover { background: color-mix(in srgb, var(--sp-fg) 10%, transparent); }
+.sp-action, .qr-add-response, .qr-add-rule, .qr-del-rule { padding: 5px 12px; border: 1px solid var(--sp-border); border-radius: var(--r-s); background: none; cursor: pointer; }
+:is(.sp-action, .qr-add-response, .qr-add-rule, .qr-del-rule):hover { background: color-mix(in srgb, var(--sp-fg) 10%, transparent); }
 .sp-page-body > .sp-action { padding: 9px; border-radius: var(--r-m); }
 .sp-buttons { display: flex; gap: 8px; padding: 11px 0; }
 .sp-buttons .sp-action { flex: 1; }
@@ -119,11 +116,7 @@
 .qr-del-rule { border-color: transparent; color: var(--sp-danger) !important; }
 
 /* ---- the switch to the local AI ---- */
-.ai-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; }
-.ai-card label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
-.ai-card .ai-enabled { appearance: none; margin: 0; }
-.ai-card .ai-enabled:checked { background: var(--sp-accent); }
-.ai-card .ai-enabled:checked::after { translate: 18px; background: var(--on-accent); }
+
 
 /* ---- agents and updates ---- */
 .sp-hook, .sp-updates { padding: 9px 0; }
@@ -144,7 +137,7 @@
 /* A colored plate under each icon. */
 [data-theme="panel"] .sp-nav-row .sp-ico, [data-theme="panel"] .sp-hero .sp-ico, [data-theme="panel"] .sp-tile[aria-checked="true"] .sp-ico { width: 32px; height: 32px; border-radius: var(--r-s); background: currentColor; }
 [data-theme="panel"] .sp-ico svg { stroke: var(--on-accent); }
-[data-theme="panel"] :is(.sp-tile:not([aria-checked="true"]), .sp-ai-card) .sp-ico svg { stroke: currentColor; }
+[data-theme="panel"] .sp-tile:not([aria-checked="true"]) .sp-ico svg { stroke: currentColor; }
 [data-theme="panel"] .sp-tile[aria-checked="true"] .sp-ico svg[fill="currentColor"] { fill: var(--on-accent); stroke: none; }
 /* The glow it had. */
 [data-theme="classic"] .sp-ico { width: 32px; height: 32px; border-radius: 9px; background: color-mix(in srgb, currentColor 12%, transparent); filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 40%, transparent)); }

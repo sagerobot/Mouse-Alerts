@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   renderBox, primaryButton, type Payload, glanceLine, basename, hostname, categoryMeta,
-  applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type SummaryEvent,
+  guardClicks, retarget,
 } from "./render";
 
 const base: Payload = {
@@ -106,18 +106,13 @@ describe("replying", () => {
 });
 
 describe("retarget", () => {
-  it("drops an outdated summary and accepts the newer turn's", () => {
-    const p: Payload = {
-      ...base, kind: "notification", source: "s1", turn: 1, aiSummary: "old news", canReply: true, message: "old",
-    };
+  it("shows the newer message of its own session only", () => {
+    const p: Payload = { ...base, kind: "notification", source: "s1", canReply: true, message: "old" };
     const el = renderBox(p, () => {});
-    expect(retarget(el, p, { source: "another session", turn: 9 })).toBe(false);
-    expect(el.querySelector(".ma-summary")?.textContent).toBe("old news");
-    expect(retarget(el, p, { source: "s1", turn: 2, message: "new" })).toBe(true);
+    expect(retarget(el, p, { source: "another session", message: "new" })).toBe(false);
+    expect(el.querySelector(".ma-message")?.textContent).toBe("old");
+    expect(retarget(el, p, { source: "s1", message: "new" })).toBe(true);
     expect(el.querySelector(".ma-message")?.textContent).toBe("new");
-    expect(el.querySelector(".ma-summary")?.textContent).toBe("");
-    expect(summaryEventMatches(p, { project: base.project, turn: 1, summary: "old" })).toBe(false);
-    expect(summaryEventMatches(p, { project: base.project, turn: 2, summary: "new" })).toBe(true);
   });
 });
 
@@ -359,70 +354,5 @@ describe("helpers", () => {
   });
   it("categoryMeta maps unknown categories to tool", () => {
     expect(categoryMeta("totally-unknown")).toEqual({ label: "Tool", icon: "tool" });
-  });
-});
-
-describe("notification AI summary slot", () => {
-  const notif: Payload = {
-    ...base, kind: "notification", summary: "Claude is waiting for you", detail: "",
-    turn: 7, summaryPending: true,
-  };
-
-  it("reserves a shimmer slot when a summary is pending", () => {
-    const el = renderBox(notif, () => {});
-    const slot = el.querySelector(".ma-summary");
-    expect(slot).toBeTruthy();
-    expect(slot!.classList.contains("ma-summary-pending")).toBe(true);
-    expect(slot!.querySelectorAll(".ma-summary-dots span").length).toBe(3);
-  });
-
-  it("renders the cached summary text immediately when provided", () => {
-    const el = renderBox({ ...notif, summaryPending: false, aiSummary: "Tests pass - asking to commit" }, () => {});
-    const slot = el.querySelector(".ma-summary")!;
-    expect(slot.classList.contains("ma-summary-ready")).toBe(true);
-    expect(slot.textContent).toBe("Tests pass - asking to commit");
-  });
-
-  it("renders no slot when neither pending nor cached (AI off / game mode / no context)", () => {
-    const el = renderBox({ ...notif, summaryPending: false }, () => {});
-    expect(el.querySelector(".ma-summary")).toBeNull();
-  });
-
-  it("never renders a slot on approval or question boxes", () => {
-    expect(renderBox({ ...base, summaryPending: true, turn: 7 }, () => {}).querySelector(".ma-summary")).toBeNull();
-    expect(renderBox({ ...base, kind: "question", summaryPending: true, aiSummary: "x", turn: 7 }, () => {})
-      .querySelector(".ma-summary")).toBeNull();
-  });
-
-  it("applySummary swaps the shimmer for text; fadeSummary hides an unfilled shimmer", () => {
-    const el = renderBox(notif, () => {});
-    applySummary(el, "Refactor done - asking whether to commit");
-    const slot = el.querySelector(".ma-summary")!;
-    expect(slot.classList.contains("ma-summary-pending")).toBe(false);
-    expect(slot.classList.contains("ma-summary-ready")).toBe(true);
-    expect(slot.textContent).toBe("Refactor done - asking whether to commit");
-    fadeSummary(el); // already filled -> must NOT fade the real text
-    expect(slot.classList.contains("ma-summary-faded")).toBe(false);
-  });
-
-  it("fadeSummary fades a still-pending shimmer (16s timeout path)", () => {
-    const el = renderBox(notif, () => {});
-    fadeSummary(el);
-    expect(el.querySelector(".ma-summary")!.classList.contains("ma-summary-faded")).toBe(true);
-  });
-
-  it("applySummary and fadeSummary are no-ops without a slot", () => {
-    const el = renderBox({ ...notif, summaryPending: false }, () => {});
-    expect(() => { applySummary(el, "x"); fadeSummary(el); }).not.toThrow();
-    expect(el.querySelector(".ma-summary")).toBeNull();
-  });
-
-  it("summaryEventMatches requires notification kind, project and turn to line up", () => {
-    const evt: SummaryEvent = { project: "Mouse Alerts", turn: 7, summary: "s" };
-    expect(summaryEventMatches(notif, evt)).toBe(true);
-    expect(summaryEventMatches({ ...notif, project: "Other" }, evt)).toBe(false);
-    expect(summaryEventMatches({ ...notif, turn: 8 }, evt)).toBe(false);
-    expect(summaryEventMatches({ ...notif, kind: "approval" }, evt)).toBe(false);
-    expect(summaryEventMatches(notif, { ...evt, summary: "" })).toBe(false);
   });
 });

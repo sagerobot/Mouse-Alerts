@@ -25,43 +25,6 @@
         "resizable": false,
         "visible": false,
         "focus": false
-      },
-      {
-        "label": "palette",
-        "url": "palette.html",
-        "width": 240,
-        "height": 160,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "visible": false,
-        "focus": false
-      },
-      {
-        "label": "ai",
-        "url": "ai.html",
-        "title": "AI settings & benchmark",
-        "width": 900,
-        "height": 640,
-        "center": true,
-        "resizable": true,
-        "visible": false
-      },
-      {
-        "label": "enhance",
-        "url": "enhance.html",
-        "width": 380,
-        "height": 200,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "visible": false
       }
     ],
     "security": {

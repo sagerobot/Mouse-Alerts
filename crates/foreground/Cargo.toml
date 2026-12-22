@@ -18,6 +18,8 @@ features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_Graphics_Gdi",
     "Media_Control",
+    "Media_Devices",
+    "Devices_Enumeration",
     "Storage_Streams",
     "Foundation",
     "Foundation_Collections",

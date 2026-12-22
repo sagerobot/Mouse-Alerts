@@ -59,6 +59,19 @@ pub struct Config {
     pub reduce_motion: bool,
     #[serde(default = "default_text_scale")]
     pub text_scale: f64,
+    /// How large the bubbles at the screen edge are, and the small buttons under them.
+    #[serde(default = "default_text_scale")]
+    pub bubble_scale: f64,
+    #[serde(default = "default_text_scale")]
+    pub button_scale: f64,
+    /// Show the microphone, and the button to have a message read out.
+    #[serde(default = "default_voice")]
+    pub voice: bool,
+    /// Who reads, and how fast.
+    #[serde(default = "default_voice_name")]
+    pub voice_name: String,
+    #[serde(default = "default_text_scale")]
+    pub voice_speed: f64,
     #[serde(default = "default_sound_enabled")]
     pub sound_enabled: bool,
     #[serde(default = "default_sound_only_when_away")]
@@ -165,64 +178,6 @@ pub struct ChatSize {
     pub height: f64,
 }
 
-/// The AI-suggestions endpoint (any OpenAI-compatible server; LM Studio by default).
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct AiConfig {
-    #[serde(default = "default_ai_enabled")]
-    pub enabled: bool,
-    #[serde(default = "default_ai_base_url")]
-    pub base_url: String,
-    /// Empty = resolve via GET /v1/models (first entry).
-    #[serde(default)]
-    pub model: String,
-    /// Sent as a Bearer token when non-empty. Stored plaintext (documented trade-off).
-    #[serde(default)]
-    pub api_key: String,
-}
-
-fn default_ai_enabled() -> bool { false }
-fn default_ai_base_url() -> String { "http://localhost:1234/v1".to_string() }
-
-impl Default for AiConfig {
-    fn default() -> Self {
-        Self {
-            enabled: default_ai_enabled(),
-            base_url: default_ai_base_url(),
-            model: String::new(),
-            api_key: String::new(),
-        }
-    }
-}
-
-/// Benchmark-only judge endpoint. Empty base_url = judging unavailable.
-#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize)]
-pub struct JudgeConfig {
-    #[serde(default)]
-    pub base_url: String,
-    #[serde(default)]
-    pub model: String,
-    #[serde(default)]
-    pub api_key: String,
-}
-
-/// Prompt-clarifier ("enhance prompt") settings. (toml table `[quick_reply.enhance]`.)
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-pub struct EnhanceConfig {
-    #[serde(default = "default_enhance_enabled")]
-    pub enabled: bool,
-    #[serde(default = "default_enhance_max_questions")]
-    pub max_questions: usize,
-}
-
-fn default_enhance_enabled() -> bool { false }
-fn default_enhance_max_questions() -> usize { 4 }
-
-impl Default for EnhanceConfig {
-    fn default() -> Self {
-        Self { enabled: default_enhance_enabled(), max_questions: default_enhance_max_questions() }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct QuickReplyRule {
     /// Case-insensitive substring to look for in Claude's last message.
@@ -235,28 +190,15 @@ pub struct QuickReplyRule {
 pub struct QuickReplyConfig {
     #[serde(default = "default_qr_enabled")]
     pub enabled: bool,
-    /// Which mouse side button triggers the palette: "mb4" or "mb5".
-    #[serde(default = "default_qr_button")]
-    pub button: String,
     /// Shown when no rule matches.
     #[serde(default = "default_qr_default")]
     pub default: Vec<String>,
     /// Trigger rules. (toml key is `[[quick_reply.rule]]`.)
     #[serde(default)]
     pub rule: Vec<QuickReplyRule>,
-    /// AI suggestions endpoint. (toml table `[quick_reply.ai]`.)
-    #[serde(default)]
-    pub ai: AiConfig,
-    /// Benchmark judge endpoint. (toml table `[quick_reply.judge]`.)
-    #[serde(default)]
-    pub judge: JudgeConfig,
-    /// Prompt clarifier. (toml table `[quick_reply.enhance]`.)
-    #[serde(default)]
-    pub enhance: EnhanceConfig,
 }
 
 fn default_qr_enabled() -> bool { true }
-fn default_qr_button() -> String { "mb5".to_string() }
 fn default_qr_default() -> Vec<String> {
     vec!["sounds good".to_string(), "approved".to_string()]
 }
@@ -265,12 +207,8 @@ impl Default for QuickReplyConfig {
     fn default() -> Self {
         Self {
             enabled: default_qr_enabled(),
-            button: default_qr_button(),
             default: default_qr_default(),
             rule: Vec::new(),
-            ai: AiConfig::default(),
-            judge: JudgeConfig::default(),
-            enhance: EnhanceConfig::default(),
         }
     }
 }
@@ -302,6 +240,8 @@ fn default_theme() -> String { "default".to_string() }
 
 fn default_reduce_motion() -> bool { false }
 fn default_text_scale() -> f64 { 1.0 }
+fn default_voice() -> bool { true }
+fn default_voice_name() -> String { "harper".into() }
 fn default_sound_enabled() -> bool { true }
 fn default_sound_only_when_away() -> bool { true }
 fn default_launch_at_login() -> bool { true }
@@ -371,6 +311,11 @@ impl Default for Config {
             theme: default_theme(),
             reduce_motion: default_reduce_motion(),
             text_scale: default_text_scale(),
+            bubble_scale: default_text_scale(),
+            button_scale: default_text_scale(),
+            voice: default_voice(),
+            voice_name: default_voice_name(),
+            voice_speed: default_text_scale(),
             sound_enabled: default_sound_enabled(),
             sound_only_when_away: default_sound_only_when_away(),
             launch_at_login: default_launch_at_login(),
@@ -833,15 +778,11 @@ mod tests {
     fn qr() -> QuickReplyConfig {
         QuickReplyConfig {
             enabled: true,
-            button: "mb5".into(),
             default: vec!["sounds good".into(), "approved".into()],
             rule: vec![QuickReplyRule {
                 when_contains: "Subagent-Driven".into(),
                 responses: vec!["1. Subagent".into()],
             }],
-            ai: AiConfig::default(),
-            judge: JudgeConfig::default(),
-            enhance: EnhanceConfig::default(),
         }
     }
 
@@ -897,7 +838,6 @@ mod tests {
     fn quick_reply_defaults_and_round_trip() {
         let c = Config::default();
         assert_eq!(c.quick_reply.enabled, true);
-        assert_eq!(c.quick_reply.button, "mb5");
         assert_eq!(c.quick_reply.default, vec!["sounds good".to_string(), "approved".to_string()]);
         // Absent from toml → defaults.
         let from_empty = Config::from_toml("").unwrap();
@@ -918,68 +858,4 @@ mod tests {
         assert_eq!(c.sound_chime, "chime");
     }
 
-    #[test]
-    fn ai_config_defaults_and_round_trip() {
-        let c = Config::default();
-        assert_eq!(c.quick_reply.ai.enabled, false);
-        assert_eq!(c.quick_reply.ai.base_url, "http://localhost:1234/v1");
-        assert_eq!(c.quick_reply.ai.model, "");
-        assert_eq!(c.quick_reply.ai.api_key, "");
-        assert_eq!(c.quick_reply.judge.base_url, "");
-
-        // Absent from TOML -> defaults.
-        let from_empty = Config::from_toml("").unwrap();
-        assert_eq!(from_empty.quick_reply.ai.enabled, false);
-        assert_eq!(from_empty.quick_reply.ai.base_url, "http://localhost:1234/v1");
-
-        // Round-trip preserves values.
-        let mut c2 = Config::default();
-        c2.quick_reply.ai.enabled = true;
-        c2.quick_reply.ai.model = "qwen3-8b".into();
-        c2.quick_reply.judge.base_url = "https://example.test/v1".into();
-        c2.quick_reply.judge.model = "gemini-2.5-flash".into();
-        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
-        assert!(back.quick_reply.ai.enabled);
-        assert_eq!(back.quick_reply.ai.model, "qwen3-8b");
-        assert_eq!(back.quick_reply.judge.model, "gemini-2.5-flash");
-    }
-
-    #[test]
-    fn ai_config_parses_from_toml_tables() {
-        let toml = r#"
-[quick_reply.ai]
-enabled = true
-base_url = "http://localhost:11434/v1"
-model = "llama3.1"
-
-[quick_reply.judge]
-base_url = "https://g.test/v1"
-api_key = "sk-x"
-"#;
-        let c = Config::from_toml(toml).unwrap();
-        assert!(c.quick_reply.ai.enabled);
-        assert_eq!(c.quick_reply.ai.base_url, "http://localhost:11434/v1");
-        assert_eq!(c.quick_reply.judge.api_key, "sk-x");
-    }
-
-    #[test]
-    fn enhance_config_defaults_and_round_trip() {
-        let c = Config::default();
-        assert_eq!(c.quick_reply.enhance.enabled, false);
-        assert_eq!(c.quick_reply.enhance.max_questions, 4);
-        // Absent from TOML -> defaults.
-        let from_empty = Config::from_toml("").unwrap();
-        assert_eq!(from_empty.quick_reply.enhance.enabled, false);
-        // Round-trip preserves values.
-        let mut c2 = Config::default();
-        c2.quick_reply.enhance.enabled = true;
-        c2.quick_reply.enhance.max_questions = 2;
-        let back = Config::from_toml(&c2.to_toml().unwrap()).unwrap();
-        assert!(back.quick_reply.enhance.enabled);
-        assert_eq!(back.quick_reply.enhance.max_questions, 2);
-        // Parses from the TOML table form.
-        let c3 = Config::from_toml("[quick_reply.enhance]\nenabled = true").unwrap();
-        assert!(c3.quick_reply.enhance.enabled);
-        assert_eq!(c3.quick_reply.enhance.max_questions, 4);
-    }
 }

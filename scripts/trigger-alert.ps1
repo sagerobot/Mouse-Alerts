@@ -3,15 +3,11 @@
 # without waiting for a real Claude Code hook event.
 #
 #   powershell -File scripts/trigger-alert.ps1 -Kind notification -Delay 7
-#   powershell -File scripts/trigger-alert.ps1 -Kind notification -LastMessage "All tests pass. Want me to commit?" -UserMessage "add the search shortcut"
+#   powershell -File scripts/trigger-alert.ps1 -Kind notification -LastMessage "All tests pass. Want me to commit?"
 #
 # -Kind        : notification (Claude is waiting) | question | approval
 # -Delay       : seconds to wait before sending, so you can focus a fullscreen video first.
-# -LastMessage : primes the per-project turn cache with a fake assistant message, so a
-#                subsequent MB5 press over VS Code pops the quick-reply palette (rule-matched
-#                canned replies, plus AI suggestions if [quick_reply.ai] is enabled).
-# -UserMessage : optional fake preceding user message, sent alongside -LastMessage as extra
-#                context for AI suggestions.
+# -LastMessage : what the agent said last.
 #
 # Keep this file ASCII-only: Windows PowerShell 5.1 mis-parses non-ASCII chars.
 
@@ -20,8 +16,7 @@ param(
   [int]$Delay = 0,
   [string]$Project = "Mouse-Alerts",
   [string]$ProjectDir = "C:\Users\sager\Git Repos\Mouse-Alerts",
-  [string]$LastMessage = "",
-  [string]$UserMessage = ""
+  [string]$LastMessage = ""
 )
 
 if ($Delay -gt 0) {
@@ -45,12 +40,6 @@ $req = [ordered]@{
 
 if ($LastMessage -ne "") {
   $req.last_message = $LastMessage
-  $recent = @()
-  if ($UserMessage -ne "") {
-    $recent += @{ role = "user"; text = $UserMessage }
-  }
-  $recent += @{ role = "assistant"; text = $LastMessage }
-  $req.recent_messages = $recent
 }
 
 $json  = ($req | ConvertTo-Json -Compress)

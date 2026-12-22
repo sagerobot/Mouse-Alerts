@@ -37,7 +37,7 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
   `settings_window.rs` (settings commands + `AppState`), `lib.rs` (setup/tray/pipe spawn).
 - `app/src-tauri/src/host.rs` + `omp.rs` — OMP without a terminal (see "OMP in the background").
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
-  (the settings, a view of the chat window), `ai-window.ts` (the AI settings & benchmark window), tested with Vitest.
+  (the settings, a view of the chat window), `voice.ts` (see "Voice"), tested with Vitest.
 
 Flow: agent hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` → box at cursor →
 user clicks → decision back through the pipe → hook → agent.
@@ -175,7 +175,6 @@ so the prompt cache stays intact.
 The agent's guess at the next message arrives a moment later as `ModMessage::Guessed`: Claude Code's
 `prompt.suggest` hook, and for OMP a read of `composer_prediction_offers` in its `history.db`
 (undocumented; it fails quietly). It goes above the other answers so they don't move.
-`ai_answers` keeps the AI-summary dots away while the local AI isn't running.
 
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
 `innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
@@ -190,7 +189,7 @@ it is open nothing takes the box away (`viewing`); it closes when it loses focus
 It is a window that never takes focus, made when the first agent shows up and hidden when there are none or
 a full-screen window covers its monitor, except one of a browser or player (`is_video_app`). Tucked away it is 4 px wide and invisible (12 with the curve
 that shows while someone waits for the user), and widens before the bubbles slide out: a wider one would
-swallow clicks meant for what is under it. Nothing in it moves on its own, to keep it
+swallow clicks meant for what is under it. Nothing in it moves on its own except the ring of one that works, while the bubbles are out, to keep it
 free. Finished turns still pop a box; the user wants to be told.
 
 - **What agents do** comes from `ModMessage::Status`: Claude Code's `session.state` / `session.end` hooks
@@ -213,7 +212,10 @@ free. Finished turns still pop a box; the user wants to be told.
   the project's root, else the emoji of the title or initials.
 - **Cache timer:** `Transcript::cache` reads the time and lifetime from the usage of the last answer. OMP can
   keep a cache alive for longer, so it is the least that is left.
-- **Usage** (`usage.rs`): `omp usage --json` and `agy usage --json`, at most every 5 minutes.
+- **Usage** (`usage.rs`): `omp usage --json` and `agy usage --json`, at most every 5 minutes. One ring for all, and one for each service under
+  the mouse, in the color of its company; the number warns.
+- **Sizes:** `--s` is the text, `--b` the bubbles, `--t` the small buttons and `--w` how wide the strip of bubbles is
+  (`dock.css`). The chat uses the same ones, or its strip wouldn't fit over the dock.
 - **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with
   `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The
   page asks once a second; only what was added is read and sent. OMP's file is a tree (going back starts a
@@ -236,6 +238,8 @@ free. Finished turns still pop a box; the user wants to be told.
   user's in `%APPDATA%\mouse-alerts\my-agents.json`. The brief is kept per session in `briefs\<session>.md` and goes
   along as `--append-system-prompt` each time OMP is started for it, or the chat would lose its role. Codex is
   asked to read the file instead.
+  One with a role speaks first: `OPENER` asks it for a quick look, a hello and a few suggestions. OMP gets that as a
+  hidden message from our extension (`MOUSE_ALERTS_OPENER`), the others as their first prompt.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
   no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
   the line of its alert, once it is done.
@@ -311,89 +315,28 @@ Pause / exit-fullscreen (settings → **Alerts and sound**):
 Config-key casing: snake_case in `config.toml` / `set_setting`; camelCase in
 `get_settings` JSON / the frontend.
 
-## Quick Replies (mouse-driven canned responses)
+## Quick replies
 
-Press a side mouse button (default **MB5**; configurable to MB4) while **VS Code is the
-foreground window** to pop a small palette of canned replies at the cursor; clicking one
-restores focus to VS Code and types the reply + Enter (no keyboard). For replying to Claude
-Code without leaving the mouse.
+The user's own replies, offered as buttons under what an agent said, in the box and the chat.
+`classify::resolve_quick_replies`: case-insensitive substring rules matched against the agent's last message,
+falling back to a default set. Edited in the settings under **Quick replies**; kept in
+`classify::Config.quick_reply` (`[quick_reply]` + `[[quick_reply.rule]]` in `config.toml`).
 
-- A global `WH_MOUSE_LL` hook (`app/src-tauri/src/mouse_hook.rs`) swallows the configured
-  XBUTTON only when enabled AND foreground is `Code.exe`; elsewhere the button passes through.
-  It captures the foreground HWND on the press and signals the palette.
-- The palette (`app/src-tauri/src/palette.rs` + `app/src/palette.ts`) is a **non-focusing**
-  window (`"focus": false`), so VS Code stays foreground while it's up. `request_show` is a
-  **toggle** driven by a `PALETTE_VISIBLE` atomic: pressing MB5 again dismisses it (the press
-  still reaches the hook because the palette never stole focus). It also auto-dismisses when the
-  cursor stays away (a mouse-away watcher, like the alert box) or on Esc (best-effort). On pick,
-  `foreground::type_text` does `SetForegroundWindow(captured)` + Unicode `SendInput` + Enter
-  (no clipboard).
-- Which replies show is decided by `classify::resolve_quick_replies`: case-insensitive
-  substring rules matched against **Claude's last message**, falling back to a Default set
-  when no rule matches. (Deterministic numbered-option extraction was removed 2026-07 — it
-  fired on any numbered list, not just menus; the AI suggestions cover menu answers now.)
-  The last message is cached from the **Stop** hook (`last_assistant_message`, else parsed
-  from `transcript_path`) via `Presenter::observe`.
-- Edit replies/rules on the settings' **Quick replies** page. Config lives in
-  `classify::Config.quick_reply` (`[quick_reply]` + `[[quick_reply.rule]]` in `config.toml`).
-- Tray **Test palette** shows the palette on demand (targets the current foreground window).
-- **Per-project cache:** `app/src-tauri/src/turn_cache.rs`'s `TurnStore` keyed by project name
-  (a `HashMap`, capped at `MAX_PROJECTS = 8`, evicting the least-recently-turned project) replaced
-  the old daemon-wide single cache, so multiple concurrent Claude sessions don't cross-contaminate
-  replies. On MB5, `TurnStore::resolve_project` picks which project's cache to serve: a unique
-  substring match of the foreground VS Code window's **title** against a cached project name wins;
-  otherwise it falls back to the most-recently-turned project (the old daemon-wide behavior).
+The side-button menu, the local AI (suggestions, summaries, prompt clarifier) and its benchmark were removed in
+2026-12. Their tables in an old `config.toml` are ignored.
 
-**AI suggestions:** an optional LLM-generated section below the canned replies. Generation is
-kicked off in the background on every **Stop** (`Presenter::observe`) — never on the palette's
-critical path — via `[quick_reply.ai]` (`classify::AiConfig`: OpenAI-compatible chat-completions
-endpoint, `base_url` defaults to LM Studio's `http://localhost:1234/v1`, disabled by default) and
-skipped entirely when `game_mode` is on or there's no `recent_messages` context. `crates/suggest`
-owns the prompt, response parsing, and HTTP client; `TurnStore` tracks the in-flight generation's
-abort handle per turn so a new turn cancels a stale one. Any failure (endpoint down, bad model,
-parse error) is logged to stderr only — the live path never surfaces an error, it just shows the
-rule-based palette without an AI section. If MB5 is pressed before generation finishes, the
-palette opens rules-only and the AI section pops in live when the result lands
-(`palette::ai_ready` → `ma://palette-ai` event), growing the palette upward without moving it off
-the cursor.
+## Voice
 
-The same generation call also returns a one-line **summary** of Claude's last message, shown
-in the **Notification** box: the box reserves a fixed two-line shimmer slot at creation (so
-the OK button, anchored under the cursor, never moves), swaps it for the summary when the
-result lands (`presenter::alert_summary_ready` → `ma://alert-summary`, or from the `TurnStore`
-cache if the box queued behind another alert), and quietly fades the shimmer out after 16 s if
-nothing arrived. Notifications only — Approval/Question boxes never get a slot
-(`server::summary_expected`).
+`voice.rs` + `voice.ts`, both done by OMP on this PC; the buttons only show when it is installed and `voice` is on
+(`data-voice` on the page).
 
-**AI settings & benchmark:** AI config and model benchmark live in a dedicated **AI settings &
-benchmark** window (`app/src/ai-window.ts`), opened from the tray context menu or the **Quick
-replies** page's "Open AI settings…" button; the page keeps only the enable toggle. The
-benchmark runs several installed models against compiled-in scenarios (plus the latest real
-exchange when cached), timing cold/warm latency; results display in a **sortable comparison table**
-or **side-by-side per-scenario view**. The last run persists to `%APPDATA%\mouse-alerts\benchmark.json`
-(a data file, not config.toml). An optional `[quick_reply.judge]` frontier judge endpoint scores
-each model's suggestions.
-
-**Prompt clarifier ("Enhance prompt"):** an MB5 palette row (shown when `quick_reply.enhance.enabled`
-AND the AI endpoint is enabled) that captures the current Claude Code draft, has the local LLM list
-underspecified decisions (2-6 candidate answers each), walks the user through them in a focusable
-Q&A window (`app/src-tauri/src/enhance.rs` + `app/src/enhance.ts`), and APPENDS the answers as a
-`Clarifications:` block — the raw draft text and its `[Image #N]` chips are never rewritten.
-Capture = `Esc Esc` (Claude Code saves the draft to `~/.claude/history.jsonl`) + `Up` (restores it,
-image chips included); the daemon tails the jsonl for the new entry. Newlines are typed as `\` +
-Enter (Ctrl+J is eaten by VS Code). Undo = a palette row replaying the exact backspace count
-(`foreground::backspace_count`; `NEWLINE_BACKSPACES` is the calibration knob), cleared on use or on
-the project's next Stop turn. Explicitly user-initiated, so NOT suppressed by `game_mode`. All
-failures degrade silently (stderr only): capture timeout shows "Couldn't grab the prompt" (plus a
-best-effort Esc, since Esc Esc on an empty input opens Claude Code's rewind menu); LLM failure
-shows "Nothing vague found".
-
-## Themes
-
-`theme.css` holds every color, corner and bubble shape as tokens on `[data-theme]`; no other CSS file may have a
-color of its own. `default` is the dock's look, `classic` the box's from before 0.3. Dreamwave Drive's site imports
-`theme.css`, `chat.css`, `chat.html`, `dock-ui.ts` and `chat-ui.ts`: new fields there stay optional, new elements
-`hidden`.
+- **Talking** needs an OMP that stays open: `omp --mode rpc-ui --no-session …` with `voice.yml` on top of the user's
+  settings. It starts at the first use (0.5 s; the very first downloads the model) and goes after 5 idle minutes, as
+  it takes about 250 MB. `dictate` runs one dictation and returns all of it; `ma://dictation` brings what is heard
+  meanwhile. OMP only listens to Windows' default microphone, so the page names that one when it hears nothing. It stops by itself when its window goes away, and leaves the field alone once the user types in it.
+- What was said is never sent by itself. Enter while it listens waits for the last words, then sends.
+- **Reading out** is `omp say` for each bit of text, about as fast as it is spoken, so the page has the next bit made
+  while one plays. English only.
 
 ## Box-show diagnostics & recovery
 
@@ -413,7 +356,7 @@ displays sleep, so window coords can go stale): a failed cursor read centers on
 a live monitor instead of leaving the stale position, a minimized box (Win+D
 while it was up) is unminimized before show, and a post-show rect that overlaps
 no live monitor (`foreground::rect_on_any_monitor`) is re-centered. Tray →
-**Reset alert windows** destroys and recreates the box + palette + enhance windows from
+**Reset alert window** destroys and recreates the box window from
 config (re-running the launch warm-up) for anything the self-heal can't reach,
 e.g. a WebView2 renderer whose composition surface died; a pending alert
 resolves as Ask.
@@ -428,13 +371,11 @@ powershell -File scripts/trigger-alert.ps1 -Kind notification -Delay 7
 # -Kind notification|question|approval ; -Delay = seconds before sending,
 #   so you can focus a fullscreen video before the box pops.
 
-powershell -File scripts/trigger-alert.ps1 -Kind notification -LastMessage "All tests pass. Want me to commit?" -UserMessage "add the search shortcut"
-# -LastMessage / -UserMessage prime the per-project turn cache without a real Stop hook, so
-#   MB5 over VS Code pops the Quick Replies palette (and AI suggestions if enabled) for testing.
+powershell -File scripts/trigger-alert.ps1 -Kind notification -LastMessage "All tests pass. Want me to commit?"
 ```
 
 Frame = 4-byte LE length + JSON `{kind, project, project_dir, tool, summary,
-detail, last_message, recent_messages}`; the daemon replies `{decision}` once
+detail, last_message}`; the daemon replies `{decision}` once
 you click (allow/deny/ask).
 
 ## Conventions

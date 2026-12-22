@@ -100,7 +100,7 @@ describe("the agent's guess", () => {
 
   it("goes, with the old answers, when the session has moved on", () => {
     const s = setup({ guess: "yeah push it" });
-    retarget(s.box, { ...payload }, { source: "s", turn: 2, message: "Should I merge, or wait?", quickReplies: ["ok"], quickDefault: true });
+    retarget(s.box, { ...payload }, { source: "s", message: "Should I merge, or wait?", quickReplies: ["ok"], quickDefault: true });
     expect(s.labels()).toEqual(["Merge", "Wait"]);
   });
 

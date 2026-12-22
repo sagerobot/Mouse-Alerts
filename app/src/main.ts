@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, dragByBand, offerGuess, retarget, summaryEventMatches, type Draft, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
+import { renderBox, primaryButton, guardClicks, dragByBand, offerGuess, retarget, type Draft, type Payload, type RetargetEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -7,14 +7,13 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { windowSizeForBox } from "./layout";
 import { picturesLoaded, type MessageHandlers } from "./markdown";
 import { readPicture } from "./picture";
+import { micButton } from "./voice";
 import { popFrom } from "./zoom";
 
 const root = document.getElementById("app")!;
 
 /** How long a box ignores clicks after appearing under the cursor. */
 const CLICK_GUARD_MS = 400;
-/** One second past the daemon's 15s generation timeout: no summary is coming any more. */
-const SUMMARY_TIMEOUT_MS = 16_000;
 
 function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithful?: boolean }) {
   const root = document.documentElement;
@@ -29,17 +28,8 @@ function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: b
 }
 listen<{ theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithful?: boolean }>("ma://settings", (e) => applySettings(e.payload));
 
-// The currently rendered box + its payload, for late ma://alert-summary delivery. The box
-// window is hidden Rust-side without notifying us, so this may point at a hidden box —
-// applying a summary to it is harmless (replaced wholesale on the next ma://show).
+// The box on the screen, or the last one that was.
 let current: { box: HTMLElement; payload: Payload } | null = null;
-let summaryTimer: number | undefined;
-
-listen<SummaryEvent>("ma://alert-summary", (e) => {
-  if (!current || !summaryEventMatches(current.payload, e.payload)) return;
-  clearTimeout(summaryTimer);
-  applySummary(current.box, e.payload.summary);
-});
 
 listen<RetargetEvent>("ma://retarget", (e) => {
   if (!current || !retarget(current.box, current.payload, e.payload, messageHandlers(current.payload.id))) return;
@@ -47,8 +37,6 @@ listen<RetargetEvent>("ma://retarget", (e) => {
   const said = box.querySelector(".ma-message");
   if (said) said.scrollTop = 0; // a newer message starts at its top, like the first one
   growToFit(box);
-  clearTimeout(summaryTimer);
-  summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
 });
 
 listen<{ id: number; text: string }>("ma://guess", (e) => {
@@ -107,16 +95,14 @@ listen<Payload>("ma://show", async (e) => {
       draft: setDraft,
       initial: unsent,
       attach,
+      mic: micButton,
       ...messageHandlers(id),
     },
   );
   dragByBand(box, (x, y) => invoke("drag_box", { id, x, y }));
   const allowClicks = guardClicks(box);
-  clearTimeout(summaryTimer);
   current = { box, payload: e.payload };
-  if (e.payload.kind === "notification" && e.payload.summaryPending && !e.payload.aiSummary) {
-    summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
-  }
+  document.documentElement.toggleAttribute("data-voice", !!e.payload.voice);
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
   document.documentElement.style.setProperty("--ma-screen", `${screen.availHeight}px`);

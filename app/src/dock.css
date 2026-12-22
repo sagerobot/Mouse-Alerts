@@ -1,8 +1,8 @@
 /* Tucked away until the mouse is at the edge. Only a curve shows, and only when someone waits for the user. */
-html body { padding: 0; } /* theme.css leaves room for the box's glow, and can load after this */
+html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1); --w: calc(62px * max(var(--b), var(--t))); } /* theme.css leaves room for the box's glow, and can load after this */
 .dock {
   --s: var(--ma-text-scale); --out: -1; --away: translateX(calc(var(--out) * 110%));
-  position: fixed; top: 50%; translate: 0 -50%; left: 0; box-sizing: border-box; width: calc(62px * var(--s)); min-height: 200px; padding: 6px 0;
+  position: fixed; top: 50%; translate: 0 -50%; left: 0; box-sizing: border-box; width: var(--w); min-height: 200px; padding: 6px 0;
   display: flex; flex-direction: column; justify-content: center; color: var(--ma-fg); user-select: none;
 }
 .right .dock { --out: 1; left: auto; right: 0; }
@@ -18,27 +18,31 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 :is(.out, .peeking) .curve { transform: scale(6, 1.3); opacity: 0; }
 
 .agent {
-  position: relative; flex: none; width: 100%; height: calc(54px * var(--s)); padding: 0;
+  position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); padding: 0;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   transform: var(--away); transition: transform 180ms ease-in;
 }
 :is(.out .agent, .peeking .looking) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
 .face {
-  position: absolute; left: calc(9px * var(--s)); top: calc(5px * var(--s)); width: calc(44px * var(--s)); height: calc(44px * var(--s));
+  position: absolute; left: calc(9px * var(--b)); top: calc(5px * var(--b)); width: calc(44px * var(--b)); height: calc(44px * var(--b));
   display: grid; place-items: center; border-radius: var(--shape); box-shadow: var(--lift);
-  background: hsl(var(--hue) 45% 34%); color: #fff; font-size: calc(16px * var(--s)); font-weight: 600; transition: scale 120ms;
+  background: hsl(var(--hue) 45% 34%); color: #fff; font-size: calc(16px * var(--b)); font-weight: 600; transition: scale 120ms;
 }
-.face.emoji { font-size: calc(23px * var(--s)); font-weight: 400; }
-.right .face { left: auto; right: calc(9px * var(--s)); }
+.face.emoji { font-size: calc(23px * var(--b)); font-weight: 400; }
+.right .face { left: auto; right: calc(9px * var(--b)); }
 .agent:hover .face, .looking .face { scale: 1.08; }
 .agent[data-doing="stopped"] .face { filter: grayscale(.8) brightness(.8); }
 
 .mark {
-  position: absolute; left: calc(37px * var(--s)); top: calc(33px * var(--s)); width: calc(18px * var(--s)); height: calc(18px * var(--s));
+  position: absolute; left: calc(37px * var(--b)); top: calc(33px * var(--b)); width: calc(18px * var(--b)); height: calc(18px * var(--b));
   padding: 1px; box-sizing: border-box; border-radius: var(--badge); background: var(--ma-bg-solid); color: var(--mark);
 }
-.right .mark { left: auto; right: calc(37px * var(--s)); }
+.right .mark { left: auto; right: calc(37px * var(--b)); }
 .mark svg { display: block; width: 100%; height: 100%; }
+/* Only while someone can see it. */
+.out [data-doing="working"] .mark svg, .peeking .looking[data-doing="working"] .mark svg { animation: spin 1.4s linear var(--turned, 0s) infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+[data-still] .mark svg { animation: none !important; }
 .mark .fill { fill: currentColor; stroke: none; }
 .mark .on { stroke: var(--on-accent); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .agent[data-doing="working"] { --mark: var(--work); }
@@ -46,10 +50,10 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .agent[data-doing="done"] { --mark: var(--ok); }
 .agent[data-doing="stopped"] { --mark: var(--idle); }
 .count { /* messages not seen yet */
-  position: absolute; left: calc(36px * var(--s)); top: 0; min-width: calc(19px * var(--s)); height: calc(19px * var(--s)); box-sizing: border-box; padding: 0 calc(4px * var(--s));
-  border: 2px solid var(--ma-bg-solid); border-radius: var(--badge); background: var(--new); color: var(--on-accent); font-size: calc(11px * var(--s)); line-height: calc(15px * var(--s)); font-weight: 700; text-align: center;
+  position: absolute; left: calc(36px * var(--b)); top: 0; min-width: calc(19px * var(--b)); height: calc(19px * var(--b)); box-sizing: border-box; padding: 0 calc(4px * var(--b));
+  border: 2px solid var(--ma-bg-solid); border-radius: var(--badge); background: var(--new); color: var(--on-accent); font-size: calc(11px * var(--b)); line-height: calc(15px * var(--b)); font-weight: 700; text-align: center;
 }
-.right .count { left: auto; right: calc(36px * var(--s)); }
+.right .count { left: auto; right: calc(36px * var(--b)); }
 .seen .fill { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .seen .on { stroke: currentColor; }
 
@@ -123,28 +127,28 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .face { background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); letter-spacing: -.02em; }
 .picture-face { background: #eef0f6; }
 .picture-face img { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: inherit; object-fit: cover; pointer-events: none; }
-.tag { position: absolute; left: calc(-5px * var(--s)); bottom: calc(-3px * var(--s)); font-size: calc(17px * var(--s)); line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
-.right .tag { left: auto; right: calc(-5px * var(--s)); }
+.tag { position: absolute; left: calc(-5px * var(--b)); bottom: calc(-3px * var(--b)); font-size: calc(17px * var(--b)); line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
+.right .tag { left: auto; right: calc(-5px * var(--b)); }
 
 /* An agent that needs the user while the bubbles are out: rings, and an arrow pointing at it. */
 .calling { --call: var(--ok); z-index: 1; }
 .calling[data-doing="asking"] { --call: var(--ask); }
 .calling .face { animation: call 1.5s ease-out var(--called) 6 both; }
 .calling::after {
-  content: ""; position: absolute; left: calc(68px * var(--s)); top: calc(18px * var(--s)); width: 0; height: 0; pointer-events: none;
-  border: calc(9px * var(--s)) solid transparent; border-right: calc(15px * var(--s)) solid var(--call); border-left: 0;
+  content: ""; position: absolute; left: calc(68px * var(--b)); top: calc(18px * var(--b)); width: 0; height: 0; pointer-events: none;
+  border: calc(9px * var(--b)) solid transparent; border-right: calc(15px * var(--b)) solid var(--call); border-left: 0;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); animation: point 750ms ease-in-out var(--called) 12 alternate both;
 }
-.right .calling::after { left: auto; right: calc(68px * var(--s)); border-right: 0; border-left: calc(15px * var(--s)) solid var(--call); --way: -11px; }
+.right .calling::after { left: auto; right: calc(68px * var(--b)); border-right: 0; border-left: calc(15px * var(--b)) solid var(--call); --way: -11px; }
 .calling:is(.looking, .picked)::after { display: none; } /* its card or its chat is there */
-@keyframes call { 0% { box-shadow: 0 0 0 0 var(--call); } 70%, 100% { box-shadow: 0 0 0 calc(13px * var(--s)) transparent; } }
+@keyframes call { 0% { box-shadow: 0 0 0 0 var(--call); } 70%, 100% { box-shadow: 0 0 0 calc(13px * var(--b)) transparent; } }
 @keyframes point { from { translate: 0; opacity: 1; } to { translate: var(--way, 11px); opacity: .75; } }
 [data-still] :is(.calling .face, .calling::after) { animation-play-state: paused; }
 
-.tools { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(5px * var(--s)); padding: calc(7px * var(--s)) 0 calc(5px * var(--s)); transform: var(--away); transition: transform 180ms ease-in; }
+.tools { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(5px * var(--t)); padding: calc(7px * var(--t)) 0 calc(5px * var(--t)); transform: var(--away); transition: transform 180ms ease-in; }
 .out .tools { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1); }
 .instant .tools, [data-still] .tools { transition: none; }
-.tool { width: calc(25px * var(--s)); height: calc(25px * var(--s)); padding: calc(3px * var(--s)); border: 1px solid var(--line); border-radius: var(--shape); background: var(--ma-bg-solid); color: inherit; cursor: pointer; }
+.tool { width: calc(25px * var(--t)); height: calc(25px * var(--t)); padding: calc(3px * var(--t)); border: 1px solid var(--line); border-radius: var(--shape); background: var(--ma-bg-solid); color: inherit; cursor: pointer; }
 .tool svg { display: block; width: 100%; height: 100%; }
 .tool:hover, .tool.picked { border-color: var(--accent); color: var(--accent); }
 
@@ -158,32 +162,32 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .jot-tools button:hover { opacity: 1; text-decoration: underline; }
 
 /* What to drag it by: hardly there until the mouse is on it. */
-.handle { position: relative; flex: none; width: 100%; height: calc(18px * var(--s)); cursor: grab; opacity: 0; transition: opacity 200ms; }
+.handle { position: relative; flex: none; width: 100%; height: calc(18px * var(--t)); cursor: grab; opacity: 0; transition: opacity 200ms; }
 .out .handle { opacity: 1; }
 .handle::before {
-  content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(18px * var(--s)); height: calc(4px * var(--s)); border-radius: 99px;
+  content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(18px * var(--t)); height: calc(4px * var(--t)); border-radius: 99px;
   background: var(--ma-fg); box-shadow: 0 1px 4px rgba(0, 0, 0, .7); opacity: .4; transition: width 140ms, height 140ms, opacity 140ms;
 }
-:is(.handle:hover, .dragging .handle)::before { width: calc(36px * var(--s)); height: calc(6px * var(--s)); background: var(--accent); opacity: 1; }
+:is(.handle:hover, .dragging .handle)::before { width: calc(36px * var(--t)); height: calc(6px * var(--t)); background: var(--accent); opacity: 1; }
 .dragging, .dragging * { cursor: grabbing !important; }
 
 /* A row along the top or the bottom. */
-.flat .dock { --away: translateY(calc(var(--out) * 110%)); top: 0; left: 50%; right: auto; translate: -50% 0; width: auto; min-width: calc(200px * var(--s)); height: calc(62px * var(--s)); min-height: 0; padding: 0 6px; flex-direction: row; align-items: center; }
+.flat .dock { --away: translateY(calc(var(--out) * 110%)); top: 0; left: 50%; right: auto; translate: -50% 0; width: auto; min-width: calc(200px * var(--b)); height: var(--w); min-height: 0; padding: 0 6px; flex-direction: row; align-items: center; }
 .flat.bottom .dock { --out: 1; top: auto; bottom: 0; }
-.flat .agent { width: calc(54px * var(--s)); height: 100%; }
-.flat .face { left: calc(5px * var(--s)); top: calc(9px * var(--s)); }
-.flat .mark { left: calc(33px * var(--s)); top: calc(37px * var(--s)); }
-.flat .count { left: calc(32px * var(--s)); top: calc(4px * var(--s)); }
-.flat .tools { flex-wrap: nowrap; padding: 0 calc(7px * var(--s)); }
-.flat .handle { width: calc(18px * var(--s)); height: 100%; }
-.flat .handle::before { width: calc(4px * var(--s)); height: calc(18px * var(--s)); }
-:is(.flat .handle:hover, .flat.dragging .handle)::before { width: calc(6px * var(--s)); height: calc(36px * var(--s)); }
+.flat .agent { width: calc(54px * var(--b)); height: calc(62px * var(--b)); }
+.flat .face { left: calc(5px * var(--b)); top: calc(9px * var(--b)); }
+.flat .mark { left: calc(33px * var(--b)); top: calc(37px * var(--b)); }
+.flat .count { left: calc(32px * var(--b)); top: calc(4px * var(--b)); }
+.flat .tools { flex-wrap: nowrap; padding: 0 calc(7px * var(--t)); }
+.flat .handle { width: calc(18px * var(--t)); height: 100%; }
+.flat .handle::before { width: calc(4px * var(--t)); height: calc(18px * var(--t)); }
+:is(.flat .handle:hover, .flat.dragging .handle)::before { width: calc(6px * var(--t)); height: calc(36px * var(--t)); }
 .flat .card { left: auto; top: 100%; }
 .flat.bottom .card { top: auto !important; bottom: 100%; }
 .flat .card::before { left: calc(var(--tail) - 5px); top: -5px; rotate: 135deg; }
 .flat.bottom .card::before { top: auto; bottom: -5px; rotate: -45deg; }
-.flat .calling::after { left: calc(20px * var(--s)); top: calc(66px * var(--s)); rotate: 90deg; --way: 0 11px; }
-.flat.bottom .calling::after { top: calc(-20px * var(--s)); rotate: -90deg; --way: 0 -11px; }
+.flat .calling::after { left: calc(20px * var(--b)); top: calc(66px * var(--b)); rotate: 90deg; --way: 0 11px; }
+.flat.bottom .calling::after { top: calc(-20px * var(--b)); rotate: -90deg; --way: 0 -11px; }
 .flat .curve { left: 50%; top: -65px; rotate: 90deg; }
 .flat.bottom .curve { top: auto; bottom: -65px; rotate: -90deg; }
 
@@ -191,26 +195,28 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .corner { --sx: -1; --sy: -1; }
 .corner.right { --sx: 1; }
 .corner.bottom { --sy: 1; }
-.corner .dock { display: block; left: 0; right: auto; top: 0; translate: none; width: calc(var(--reach) * var(--s)); height: calc(var(--reach) * var(--s)); min-height: 0; padding: 0; --away: scale(.3); }
+.corner .dock { display: block; left: 0; right: auto; top: 0; translate: none; width: calc(var(--reach) * var(--b)); height: calc(var(--reach) * var(--b)); min-height: 0; padding: 0; --away: scale(.3); }
 .corner.right .dock { left: auto; right: 0; }
 .corner.bottom .dock { top: auto; bottom: 0; }
-.corner .agent, .corner .tool, .corner .handle { --half: 27px; position: absolute; left: calc((var(--x) - var(--half)) * var(--s)); top: calc((var(--y) - var(--half)) * var(--s)); }
-.corner .agent { --away: translate(calc(var(--sx) * (var(--x) + 40px) * var(--s)), calc(var(--sy) * (var(--y) + 40px) * var(--s))) scale(.3); width: calc(54px * var(--s)); }
-.corner.right :is(.agent, .tool, .handle) { left: auto; right: calc((var(--x) - var(--half)) * var(--s)); }
-.corner.bottom :is(.agent, .tool, .handle) { top: auto; bottom: calc((var(--y) - var(--half)) * var(--s)); }
-.corner .face { left: calc(5px * var(--s)); right: auto; }
-.corner .mark { left: calc(33px * var(--s)); right: auto; }
-.corner .count { left: calc(32px * var(--s)); right: auto; top: calc(-2px * var(--s)); }
-.corner .tools { --away: translate(calc(var(--sx) * 100px * var(--s)), calc(var(--sy) * 100px * var(--s))); position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }
-.corner .tool { --half: 12.5px; pointer-events: auto; }
+.corner .agent, .corner .tool, .corner .handle { --half: 27px; --size: var(--b); position: absolute; left: calc(var(--x) * var(--b) - var(--half) * var(--size)); top: calc(var(--y) * var(--b) - var(--half) * var(--size)); }
+.corner .agent { --away: translate(calc(var(--sx) * (var(--x) + 40px) * var(--b)), calc(var(--sy) * (var(--y) + 40px) * var(--b))) scale(.3); width: calc(54px * var(--b)); }
+.corner.right :is(.agent, .tool, .handle) { left: auto; right: calc(var(--x) * var(--b) - var(--half) * var(--size)); }
+.corner.bottom :is(.agent, .tool, .handle) { top: auto; bottom: calc(var(--y) * var(--b) - var(--half) * var(--size)); }
+.corner .face { left: calc(5px * var(--b)); right: auto; }
+.corner .mark { left: calc(33px * var(--b)); right: auto; }
+.corner .count { left: calc(32px * var(--b)); right: auto; top: calc(-2px * var(--b)); }
+.corner .tools { --away: translate(calc(var(--sx) * 100px * var(--t)), calc(var(--sy) * 100px * var(--t))); position: absolute; inset: 0; display: block; padding: 0; pointer-events: none; }
+/* Between the corner and the bubbles there is only so much room. */
+.corner { --t: min(var(--button-scale, 1), var(--bubble-scale, 1) * 1.2); }
+.corner .tool { --half: 12.5px; --size: var(--t); pointer-events: auto; }
 .corner .tool:nth-child(1) { --x: 70px; --y: 19px; }
 .corner .tool:nth-child(2) { --x: 52px; --y: 52px; }
 .corner .tool:nth-child(3) { --x: 19px; --y: 70px; }
-.corner .handle { --half: 17px; --x: 19px; --y: 19px; z-index: 1; width: calc(34px * var(--s)); height: calc(34px * var(--s)); rotate: -45deg; }
+.corner .handle { --half: 17px; --size: var(--t); --x: 19px; --y: 19px; z-index: 1; width: calc(34px * var(--t)); height: calc(34px * var(--t)); rotate: -45deg; }
 :is(.corner.right:not(.bottom), .corner.bottom:not(.right)) .handle { rotate: 45deg; }
 .corner .card { left: auto; right: auto; }
-.corner .calling::after { left: calc(62px * var(--s)); top: calc(18px * var(--s)); }
-.corner.right .calling::after { left: auto; right: calc(62px * var(--s)); }
+.corner .calling::after { left: calc(62px * var(--b)); top: calc(18px * var(--b)); }
+.corner.right .calling::after { left: auto; right: calc(62px * var(--b)); }
 .corner .curve { top: -65px; rotate: 45deg; }
 .corner.right .curve { rotate: -45deg; }
 .corner.bottom .curve { top: auto; bottom: -65px; rotate: -45deg; }

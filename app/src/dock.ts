@@ -4,12 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showMarkdown } from "./markdown";
 import { fan } from "./fan";
-import { applyPlace, dragOrClick, name, news, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse } from "./dock-ui";
+import { applyLook, applyPlace, dragOrClick, name, news, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
 import { icons, loadIcons, onIconChange } from "./icons";
 import { halfAt, inOrder, type Half, type Halves } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
+import { micButton, stopListening } from "./voice";
 
-type State = { agents: Agent[]; place: Place | null; theme: string; textScale: number; reduceMotion: boolean; halves: Halves };
+type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
 
 /** How wide the window is when tucked away: enough to feel the mouse at the edge. */
 const EDGE_PX = 4;
@@ -67,7 +68,7 @@ const remove = Object.assign(document.createElement("button"), { type: "button",
 const end = Object.assign(document.createElement("button"), { type: "button" });
 const jotTools = Object.assign(document.createElement("div"), { className: "jot-tools" });
 jotTools.append(remove, end);
-jot.append(field, status, jotTools);
+jot.append(field, micButton(field, (text, failed) => { if (jotting) say(text, failed); }), status, jotTools);
 /** The messages the user hasn't seen, and under them the to-do list and helpers. */
 const list = Object.assign(document.createElement("div"), { className: "notes" });
 const allRead = Object.assign(document.createElement("button"), { className: "all-read", type: "button", textContent: "Mark all read", hidden: true });
@@ -125,10 +126,7 @@ async function refresh(): Promise<void> {
   if (done && peek!.messages.at(-1)!.text.slice(0, done.message?.length) === done.message) endPeekIn(0); // the box has it now
   scale = state.textScale;
   halves = state.halves ?? "edge";
-  const root = document.documentElement;
-  root.dataset.theme = state.theme || "default";
-  root.style.setProperty("--ma-text-scale", String(scale));
-  root.toggleAttribute("data-still", state.reduceMotion);
+  applyLook(state);
   applyPlace(state.place);
   for (const old of dock.querySelectorAll(".agent, .tools")) old.remove();
   // The card stays put, or its field would lose the keyboard.
@@ -474,6 +472,7 @@ async function startJotting(session: string): Promise<void> {
 function stopJotting(refocus: boolean): void {
   if (!jotting) return;
   jotting = false;
+  stopListening();
   document.body.classList.remove("jotting");
   invoke("dock_type", { on: false, refocus });
   showCard();

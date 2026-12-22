@@ -3,7 +3,6 @@ import { buildQuickReplyEditor, readQuickReplyEditor, type QuickReplyData } from
 
 const data: QuickReplyData = {
   enabled: true,
-  button: "mb5",
   default: ["sounds good", "approved"],
   rules: [{ when_contains: "Subagent-Driven", responses: ["1. Subagent"] }],
 };
@@ -20,15 +19,14 @@ describe("buildQuickReplyEditor", () => {
     expect(el.querySelector<HTMLInputElement>('.qr-card[data-rule] .qr-trigger')!.value).toBe("Subagent-Driven");
   });
 
-  it("round-trips through read (enabled:true, button:mb5)", () => {
+  it("round-trips through read (enabled:true)", () => {
     const el = buildQuickReplyEditor(data);
     expect(readQuickReplyEditor(el)).toEqual(data);
   });
 
-  it("round-trips through read (enabled:false, button:mb4)", () => {
+  it("round-trips through read (enabled:false)", () => {
     const d: QuickReplyData = {
       enabled: false,
-      button: "mb4",
       default: ["ok"],
       rules: [{ when_contains: "deploy", responses: ["deploying now", "on it"] }],
     };
@@ -39,7 +37,6 @@ describe("buildQuickReplyEditor", () => {
   it("HTML-escapes special chars and round-trips the literal string", () => {
     const d: QuickReplyData = {
       enabled: true,
-      button: "mb5",
       default: ['<script>alert("xss")</script>', "a & b"],
       rules: [{ when_contains: '<img src=x onerror=alert(1)>', responses: ['"quoted"'] }],
     };

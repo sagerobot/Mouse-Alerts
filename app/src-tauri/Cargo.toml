@@ -32,7 +32,6 @@ protocol = { path = "../../crates/protocol" }
 classify  = { path = "../../crates/classify" }
 server    = { path = "../../crates/server" }
 foreground = { path = "../../crates/foreground" }
-suggest    = { path = "../../crates/suggest" }
 tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time", "process", "net", "io-util", "fs", "macros"] }
 open      = "5"
 base64    = "0.22"

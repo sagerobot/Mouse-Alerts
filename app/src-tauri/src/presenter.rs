@@ -295,93 +295,11 @@ pub struct TauriPresenter {
     pub app: AppHandle,
 }
 
-/// Spawn background AI suggestion generation for `project`'s turn `turn`; the result lands
-/// via `palette::ai_ready` (dropped there if the turn was superseded). No-op when AI is
-/// disabled, game mode is on (GPU belongs to the game), or there's no conversation context.
-/// Called from `observe` on every Stop and from the palette's MB5 retry for a turn whose
-/// generation failed. Spawns on the app runtime's tokio handle — safe from non-tokio
-/// threads (the mouse-hook path) — which, unlike tauri's spawn wrapper, exposes an
-/// AbortHandle for `record_turn` to cancel a superseded generation.
-pub fn spawn_suggestion_generation(
-    app: &AppHandle,
-    project: String,
-    turn: u64,
-    last_message: &str,
-    exchanges: Vec<protocol::RecentMessage>,
-) {
-    if exchanges.is_empty() {
-        return;
-    }
-    let st = app.state::<crate::settings_window::AppState>();
-    let (ai_cfg, game_mode, rule_replies) = {
-        let cfg = st.config.lock().unwrap();
-        (
-            cfg.quick_reply.ai.clone(),
-            cfg.game_mode,
-            classify::resolve_quick_replies(last_message, &cfg.quick_reply),
-        )
-    };
-    if !ai_cfg.enabled || game_mode {
-        return;
-    }
-    let ep = suggest::Endpoint {
-        base_url: ai_cfg.base_url, model: ai_cfg.model, api_key: ai_cfg.api_key,
-    };
-    let app2 = app.clone();
-    let project2 = project.clone();
-    let task = tauri::async_runtime::handle().inner().spawn(async move {
-        let result = suggest::generate(&ep, &exchanges, &rule_replies).await;
-        app2.state::<crate::settings_window::AppState>().ai_answers.store(result.is_ok(), Ordering::Relaxed);
-        match result {
-            Ok(gen) => {
-                let summary = gen.summary.clone();
-                // ai_ready stores the result (false = superseded by a newer turn) — only a
-                // stored summary may reach the box, same staleness rule as the palette.
-                if crate::palette::ai_ready(&app2, &project2, turn, gen.replies, gen.summary) {
-                    if let Some(s) = summary {
-                        alert_summary_ready(&app2, &project2, turn, s);
-                    }
-                }
-            }
-            Err(e) => eprintln!("mouse-alerts: AI suggestions failed: {e}"),
-        }
-    });
-    st.turns.lock().unwrap().set_abort(&project, turn, task.abort_handle());
-}
-
-/// A generation with a summary finished and was stored: push it at the box window. Emitted
-/// unconditionally — the frontend applies it only when the visible box is a Notification for
-/// this exact project+turn (`summaryEventMatches`), so a stale or mistargeted event no-ops.
-fn alert_summary_ready(app: &AppHandle, project: &str, turn: u64, summary: String) {
-    let payload = serde_json::json!({ "project": project, "turn": turn, "summary": summary });
-    let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(win) = app2.get_webview_window("box") {
-            let _ = win.emit("ma://alert-summary", payload);
-        }
-    });
-}
-
 impl Presenter for TauriPresenter {
     fn observe(&self, req: &Request) {
         if req.can_reply && req.kind == RequestKind::Notification && !req.has_background_tasks {
             crate::dock::finished(&self.app, req);
         }
-        // Only Stop notifications carry conversation context.
-        if req.last_message.is_empty() && req.recent_messages.is_empty() {
-            return;
-        }
-        let st = self.app.state::<crate::settings_window::AppState>();
-        let turn = st.turns.lock().unwrap().record_turn(
-            &req.project, req.last_message.clone(), req.recent_messages.clone());
-
-        // A new turn means the enhanced draft was submitted (or abandoned) — the undo no
-        // longer maps onto what's in the input box.
-        *self.app.state::<crate::settings_window::AppState>().enhance_undo.lock().unwrap() = None;
-
-        // Background suggestion generation — never on the alert path's critical line.
-        spawn_suggestion_generation(
-            &self.app, req.project.clone(), turn, &req.last_message, req.recent_messages.clone());
     }
 
     fn await_reply(&self, session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
@@ -523,15 +441,12 @@ async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64)
             }
         }
         let Some(permit) = queue.admit(req.kind, source).await else {
-            // This session's notification is already up: point it at the newer turn, so
-            // it shows that turn's summary instead of a stale one.
-            let turn = app.state::<crate::settings_window::AppState>()
-                .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
-            if let Some(turn) = turn.filter(|_| req.kind == RequestKind::Notification) {
+            // This session's notification is already up: let it show what the agent says now.
+            if req.kind == RequestKind::Notification {
                 replies.forget_guess(source);
                 let (quick, is_default) = quick_replies(&app, &req);
                 emit_to_box(&app, "ma://retarget", json!({
-                    "source": source, "turn": turn, "message": reply_message(&req),
+                    "source": source, "message": reply_message(&req),
                     "quickReplies": quick, "quickDefault": is_default,
                 }));
             }
@@ -692,21 +607,6 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     let cat = category(&req.tool, &req.detail).as_str();
     let peacock = crate::peacock::resolve(&req.project_dir);
 
-    // Freshest turn state for the summary slot: read after queueing, so a box that waited behind
-    // another alert shows the summary that landed meanwhile.
-    let (turn, cached_summary, has_context) = {
-        let st = app.state::<crate::settings_window::AppState>();
-        let turns = st.turns.lock().unwrap();
-        turns.get(&project)
-            // The cache is per project: don't put another session's summary over this message.
-            .filter(|e| !req.can_reply || e.last_message == req.last_message)
-            .map(|e| (e.turn, e.ai_summary.clone(), !e.recent_messages.is_empty()))
-            .unwrap_or((0, None, false))
-    };
-    // An AI that isn't running would leave dots on the box that never turn into anything.
-    let ai_answers = app.state::<crate::settings_window::AppState>().ai_answers.load(Ordering::Relaxed);
-    let summary_expected = server::summary_expected(
-        req.kind, cfg.quick_reply.ai.enabled && ai_answers, cfg.game_mode, has_context);
     let (quick, quick_default) = quick_replies(app, req);
 
     let payload = json!({
@@ -723,6 +623,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "peacockColor": peacock,
         "theme":        cfg.theme,
         "textScale":    cfg.text_scale,
+        "voice":        crate::voice::is_on(&cfg),
         "reduceMotion": cfg.reduce_motion,
         "playSound":    play_sound,
         "themeFaithful": cfg.theme_faithful,
@@ -730,9 +631,6 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "soundVolume":   cfg.sound_volume,
         "answerable":    (cfg.answer_from_box || req.patient) && !req.questions.is_empty(),
         "background":    req.patient,
-        "summaryPending": summary_expected && cached_summary.is_none(),
-        "aiSummary":      if summary_expected { cached_summary } else { None },
-        "turn":           turn,
         "source":         alert_source(req),
         "alert":          alert,
         "canReply":       req.can_reply,

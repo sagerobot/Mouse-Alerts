@@ -263,7 +263,7 @@ fn is_from_an_agent(variable: &str) -> bool {
     variable != "PI_CODING_AGENT_DIR" && ["PI_", "OMP", "CLAUDE", "MOUSE_ALERTS_"].iter().any(|p| variable.starts_with(p))
 }
 
-fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
     let mut command = std::process::Command::new(program);
     for (variable, _) in std::env::vars_os().filter(|(v, _)| v.to_str().is_some_and(is_from_an_agent)) {
         command.env_remove(variable);
@@ -275,8 +275,8 @@ fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
 
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Start OMP in `folder`, or go on with `session` there. Returns the session.
-async fn start(app: &AppHandle, folder: &str, session: Option<String>) -> Result<String, String> {
+/// Start OMP in `folder`, or go on with `session` there. With an `opener` it speaks first. Returns the session.
+async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: Option<&str>) -> Result<String, String> {
     if let Some(session) = &session {
         if has(app, session) {
             return Ok(session.clone());
@@ -293,19 +293,20 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>) -> Result
         return Err("First connect OMP in the settings, under Agents.".into());
     }
     let key = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    launch(app, folder, &key, omp).await
+    launch(app, folder, &key, omp, opener).await
 }
 
 /// Start a chat that has its id already, as its brief is kept under it.
-pub async fn start_new(app: &AppHandle, folder: &str, session: String) -> Result<String, String> {
+pub async fn start_new(app: &AppHandle, folder: &str, session: String, opener: Option<&str>) -> Result<String, String> {
     let _turn = ONE_AT_A_TIME.lock().await;
-    start(app, folder, Some(session)).await
+    start(app, folder, Some(session), opener).await
 }
 
-async fn launch(app: &AppHandle, folder: &str, key: &str, omp: PathBuf) -> Result<String, String> {
+async fn launch(app: &AppHandle, folder: &str, key: &str, omp: PathBuf, opener: Option<&str>) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     let host = tauri::async_runtime::spawn_blocking(host_program).await.map_err(|e| e.to_string())??;
     command(host).arg(FLAG).arg(key).arg(omp).arg(folder).args(crate::roles::brief_of(key))
+        .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))) // for our extension in OMP
         .current_dir(dirs::home_dir().unwrap_or_default()) // or it would keep `folder` from being moved
         .creation_flags(CREATE_NO_WINDOW)
         .spawn().map_err(|e| format!("Couldn't start it: {e}"))?;
@@ -614,7 +615,7 @@ pub async fn omp_do(app: AppHandle, session: String, what: String, with: Value) 
 #[tauri::command]
 pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>) -> Result<String, String> {
     let _turn = ONE_AT_A_TIME.lock().await;
-    start(&app, &folder, session).await
+    start(&app, &folder, session, None).await
 }
 
 /// End `session` if it runs here.

@@ -130,6 +130,7 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     mark.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${MARKS[a.doing]}</svg>`;
     const news = a.unread ? [element("span", "count", a.unread > MOST_COUNTED ? `${MOST_COUNTED}+` : String(a.unread))] : [];
     row.setAttribute("aria-label", `${name(a)}: ${describe(a, now)}${a.unread ? `, ${a.unread} unread` : ""}`);
+    mark.style.setProperty("--turned", `${-(now % SPIN_MS)}ms`); // or it would jump back each time these are made
     row.append(bubble, mark, ...news);
     row.addEventListener("click", () => open(a.session));
     return row;
@@ -158,6 +159,22 @@ export function renderTools(open: (view: View) => void): HTMLElement {
 
 /** Where the dock is: `shown` in `dock.rs`. Null: nowhere special, so on the left. */
 export type Place = { shape: "side" | "top" | "bottom" | "corner"; right: boolean; low: boolean };
+
+/** One turn of the ring that says an agent works; also in `dock.css`. */
+const SPIN_MS = 1400;
+
+/** How everything looks, from `dock_state`. */
+export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean };
+
+export function applyLook(look: Look): void {
+  const root = document.documentElement;
+  root.dataset.theme = look.theme || "default";
+  root.style.setProperty("--ma-text-scale", String(look.textScale));
+  root.style.setProperty("--bubble-scale", String(look.bubbleScale ?? 1));
+  root.style.setProperty("--button-scale", String(look.buttonScale ?? 1));
+  root.toggleAttribute("data-still", look.reduceMotion);
+  root.toggleAttribute("data-voice", !!look.voice);
+}
 
 /** Let the styles know; they are the same for the dock and the chat. */
 export function applyPlace(place: Place | null): void {

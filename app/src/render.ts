@@ -17,6 +17,7 @@ export type Payload = {
   peacockColor?: string | null;
   theme?: string;
   textScale?: number;
+  voice?: boolean;
   reduceMotion?: boolean;
   themeFaithful?: boolean;
   playSound?: boolean;
@@ -27,9 +28,6 @@ export type Payload = {
   background?: boolean;
   /** The questions can be answered here, rather than only in the terminal. */
   answerable?: boolean;
-  summaryPending?: boolean;
-  aiSummary?: string | null;
-  turn?: number;
   /** Which session (or project, if unknown) a notification is about. */
   source?: string;
   /** This alert, across every time it is put in the box (`id` changes each time). */
@@ -46,6 +44,8 @@ export type Payload = {
 };
 
 export type ReplyHandlers = MessageHandlers & {
+  /** A microphone for the field. */
+  mic?: (field: HTMLTextAreaElement, tell: (text: string, failed?: boolean) => void) => HTMLElement;
   /** Rejects with a message to show when the reply was not delivered. */
   send: (text: string, pictures: string[]) => Promise<void>;
   /** Called when the reply is started, edited or left. `active`: don't close the box on the user. */
@@ -107,8 +107,6 @@ const ICONS: Record<string, string> = {
   tool: '<circle cx="12" cy="12" r="3"/>',
   media: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
 };
-
-const SUMMARY_DOTS = '<span class="ma-summary-dots"><span></span><span></span><span></span></span>';
 
 function svgIcon(key: string): string {
   const body = ICONS[key] ?? ICONS.tool;
@@ -172,23 +170,6 @@ export function renderBox(
 
   // There is something to read, not just a command to approve.
   box.classList.toggle("ma-wide", p.kind === "question" || !!p.message);
-
-  // AI summary slot (Notification only). Reserved at creation with a fixed two-line height —
-  // the window anchors the OK button under the cursor at show time, so content arriving later
-  // must never move it. The shimmer swaps to text via applySummary (ma://alert-summary) or
-  // fades out via fadeSummary (16s timeout in main.ts); geometry never changes.
-  if (p.kind === "notification" && (p.aiSummary || p.summaryPending)) {
-    const slot = document.createElement("div");
-    slot.className = "ma-summary";
-    if (p.aiSummary) {
-      slot.classList.add("ma-summary-ready");
-      slot.textContent = p.aiSummary;
-    } else {
-      slot.classList.add("ma-summary-pending");
-      slot.innerHTML = SUMMARY_DOTS;
-    }
-    box.appendChild(slot);
-  }
 
   if (p.kind === "notification" && p.message) {
     const said = document.createElement("div");
@@ -405,6 +386,13 @@ function replyForm(box: HTMLElement, p: Payload, reply: ReplyHandlers): HTMLButt
     });
   }
 
+  if (reply.mic) {
+    compose.append(reply.mic(field, (text, failed) => {
+      note.textContent = text || (guess ? GUESS_HINT : SEND_HINT);
+      note.classList.toggle("ma-reply-failed", !!failed);
+    }));
+  }
+
   field.addEventListener("input", () => { update(); drafted(); });
   field.addEventListener("focus", () => { focused = true; drafted(); });
   field.addEventListener("blur", () => { focused = false; drafted(); });
@@ -460,34 +448,14 @@ export function primaryButton(box: HTMLElement): HTMLElement | null {
     ?? box.querySelector<HTMLElement>(".ma-btn");
 }
 
-/** Fill the reserved summary slot with the generated text (late arrival via
- *  ma://alert-summary, after the box is already up). No-op without a slot. */
-export function applySummary(box: HTMLElement, text: string): void {
-  const slot = box.querySelector<HTMLElement>(".ma-summary");
-  if (!slot) return;
-  slot.classList.remove("ma-summary-pending", "ma-summary-faded");
-  slot.classList.add("ma-summary-ready");
-  slot.textContent = text;
-}
-
-/** Quietly fade out a shimmer that never got its summary (generation failed or timed out).
- *  The slot keeps its reserved height so the OK button never moves — a disappearing shimmer
- *  is the whole error UX. No-op if the summary already landed. */
-export function fadeSummary(box: HTMLElement): void {
-  const slot = box.querySelector<HTMLElement>(".ma-summary");
-  if (!slot || slot.classList.contains("ma-summary-ready")) return;
-  slot.classList.add("ma-summary-faded");
-}
-
 export type RetargetEvent = {
-  source: string; turn: number; message?: string | null; quickReplies?: string[] | null; quickDefault?: boolean;
+  source: string; message?: string | null; quickReplies?: string[] | null; quickDefault?: boolean;
 };
 
-/** The visible notification's session finished another turn: show what it says now, and wait for
- *  that turn's summary. Returns false when the box isn't about that session. */
+/** The visible notification's session finished another turn: show what it says now. Returns false when the box
+ *  isn't about that session. */
 export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent, handlers?: MessageHandlers): boolean {
   if (p.kind !== "notification" || p.source !== e.source) return false;
-  p.turn = e.turn;
   const said = box.querySelector<HTMLElement>(".ma-message");
   if (said && e.message) {
     said.style.minHeight = `${said.offsetHeight}px`; // a shorter message must not move the buttons
@@ -497,11 +465,6 @@ export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent, handler
     const live = liveReplies.get(box);
     live?.guess("", true);
     live?.answers(e.quickReplies ? answersFor(e.message, e.quickReplies, !!e.quickDefault) : []);
-  }
-  const slot = box.querySelector<HTMLElement>(".ma-summary");
-  if (slot) {
-    slot.className = "ma-summary ma-summary-pending";
-    slot.innerHTML = SUMMARY_DOTS;
   }
   return true;
 }
@@ -535,14 +498,6 @@ export function dragByBand(box: HTMLElement, drag: (x: number, y: number) => voi
     band.addEventListener("pointerup", stop);
     band.addEventListener("pointercancel", stop);
   });
-}
-
-export type SummaryEvent = { project: string; turn: number; summary: string };
-
-/** Gate for a live ma://alert-summary event: only a Notification box for the exact same
- *  project AND turn may consume it (multi-session safety; stale generations no-op). */
-export function summaryEventMatches(p: Payload, e: SummaryEvent): boolean {
-  return p.kind === "notification" && p.project === e.project && p.turn === e.turn && !!e.summary;
 }
 
 function button(action: string, label: string): HTMLButtonElement {
