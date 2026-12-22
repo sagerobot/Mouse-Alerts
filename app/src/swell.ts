@@ -42,7 +42,7 @@ export const roomFor = (agents: Agent[]): number => {
   return wide && Math.ceil(wide + more + RIPPLE_PX);
 };
 /** How far the window reaches from the edge, for what the mouse pulls out. */
-export const REACH_PX = 84;
+export const REACH_PX = 100;
 
 const HUES = [205, 330, 45, 155, 268, 12, 85, 182];
 const KEPT = "tints";
@@ -80,10 +80,10 @@ export function layOut(agents: Agent[], length: number, isCorner: boolean): Swel
 }
 
 /** The mouse pulls from this far, in px from the edge. */
-const PULL_FROM_PX = 130;
+const PULL_FROM_PX = 170;
 /** From here on it pulls as hard as it can. */
-const PULL_FULL_PX = 35;
-const PULL_PX = 50;
+const PULL_FULL_PX = 45;
+const PULL_PX = 64;
 /** The beam ends this many swells away: one is pulled, and those beside it a little. */
 const BEAM = 1.5;
 
@@ -141,7 +141,7 @@ function surface(f: Fluid, along: number, wide: number, stretch: number): number
   const half = (edge.isCorner ? ARC_HALF_PX : HALF_PX) * stretch;
   const u = Math.min(1, Math.abs(along - f.at) / half);
   const foot = (1 - u * u) ** 2;
-  const peak = 1 + ((along - f.at - f.tip) / (edge.isCorner ? 11 : 19)) ** 2;
+  const peak = 1 + ((along - f.at - f.tip) / (edge.isCorner ? 12 : 21)) ** 2;
   return (wide * foot + f.pull * foot ** .5 * peak ** -1.5) * f.grown;
 }
 
@@ -155,10 +155,37 @@ function shape(f: Fluid, wide: number, stretch = 1): Path2D {
   return path;
 }
 
+/** Pulled out this far, one shows what waits in it, and a click opens it. */
+const OPENS_PX = 28;
+const furthest = () => [...fluids.values()].filter((f) => !f.isLeaving && f.pull > OPENS_PX).sort((a, b) => b.pull - a.pull).at(0);
+
+/** The chat that is pulled out now. */
+export const pulledOut = () => (isOut() ? undefined : furthest()?.session);
+
+export type Area = { x: number; y: number; width: number; height: number };
+const CELL_PX = 6;
+/** Where in the window that one is, a row at a time. */
+function grip(): Area[] {
+  const f = furthest();
+  if (!f || isOut()) return [];
+  const box = swells.getBoundingClientRect();
+  const rows: Area[] = [];
+  for (let y = 0; y < height(); y += CELL_PX) {
+    let row: Area | undefined;
+    for (let x = 0; x < width(); x += CELL_PX) {
+      const [along, out] = place([x + CELL_PX / 2, y + CELL_PX / 2]);
+      if (out >= surface(f, along, f.wide, 1)) row = undefined;
+      else if (row) row.width += CELL_PX;
+      else rows.push(row = { x: box.x + x, y: box.y + y, width: CELL_PX, height: CELL_PX });
+    }
+  }
+  return rows;
+}
+
 const INK = "#11131a";
 /** What waits in the one that is pulled out: whether it needs the user or is finished, and how many messages are new. */
 function label(pen: CanvasRenderingContext2D, f: Fluid): void {
-  const shows = Math.min(1, Math.max(0, (f.pull - 24) / 12)) * f.grown;
+  const shows = Math.min(1, Math.max(0, (f.pull - OPENS_PX) / 12)) * f.grown;
   if (!shows) return;
   const parts = [f.level > 1 ? (f.asks ? "!" : "✓") : "", f.unread ? (f.unread > 99 ? "99+" : String(f.unread)) : ""].filter(Boolean);
   pen.globalAlpha = shows;
@@ -212,10 +239,10 @@ function draw(now: number): void {
 // ---- moving them ----
 
 /** A spring that goes a little too far, as a fluid would. */
-const [STIFF, DAMP] = [230, 19];
+const [STIFF, DAMP] = [280, 20];
 const GROW_MS = 350;
 /** Between frames, while they only breathe: that is slow, and goes on all day. */
-const BREATH_FRAME_MS = 40;
+const BREATH_FRAME_MS = 60;
 
 const isStill = () => !!document.querySelector("[data-still]");
 const isOut = () => document.body.matches(".out, .peeking");
@@ -245,6 +272,14 @@ function move(secs: number): boolean {
   return moves;
 }
 
+const GRIP_MS = 80;
+let gripped = 0;
+let tellGrip: (areas: Area[]) => void = () => {};
+/** `tell` gets where the pulled out one is, as it changes. */
+export function onGrip(tell: (areas: Area[]) => void): void {
+  tellGrip = tell;
+}
+
 let last = 0;
 let frame = 0;
 let later: number | undefined;
@@ -252,6 +287,7 @@ let later: number | undefined;
 function step(): void {
   frame = 0;
   later = undefined;
+  if (isPaused) return;
   const now = performance.now();
   // Not more than it takes to look smooth, on a screen that draws 240 times a second.
   if (now - last < 12) return wake();
@@ -269,15 +305,28 @@ function step(): void {
     next = Math.min(next, f.next);
   }
   draw(now);
+  if (!moves || now - gripped > GRIP_MS) {
+    gripped = now;
+    tellGrip(grip());
+  }
   if (moves) wake();
   else if (breathes) later = window.setTimeout(step, BREATH_FRAME_MS);
   else if (fluids.size && !isStill()) later = window.setTimeout(step, next - now + 1);
 }
 
 function wake(): void {
+  if (isPaused) return;
   window.clearTimeout(later);
   later = undefined;
   frame ||= requestAnimationFrame(step);
+}
+
+let isPaused = false;
+/** The window is out of sight, or back. */
+export function pause(on: boolean): void {
+  isPaused = on;
+  window.clearTimeout(later);
+  if (!on && fluids.size) wake();
 }
 
 /** The mouse is at this spot of the window, or no longer near. */

@@ -22,6 +22,7 @@ import { popFrom } from "./zoom";
 import { fanOut, groups as spots, renderStacks, stayInside } from "./stack";
 import { projectDrawer } from "./drawer";
 import { rightClickPastes } from "./paste";
+import { Stay } from "./stay";
 
 type State = Look & { agents: Agent[]; place: DockPlace | null };
 type Draft = { text: string; pictures: Picture[] };
@@ -65,8 +66,15 @@ let draft: Draft = { text: "", pictures: [] };
 
 const handlers: ChatHandlers = {
   openLink: (url) => { invoke("open_link", { url }); },
-  picture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })])),
-  enlarge: (name, from) => { invoke("chat_view_picture", { session, name, opening: popFrom(from, talk) }).catch(console.error); },
+  picture: async (path) => {
+    const url = URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })]));
+    invoke("viewer_prepare").catch(console.error);
+    return url;
+  },
+  enlarge: (name, from) => {
+    isLeaving = false; // the picture lies between the mouse and the chat, and they come back from it
+    invoke("chat_view_picture", { session, name, opening: popFrom(from, talk) }).catch(console.error);
+  },
   step: (number) => invoke<Detail>("chat_step", { session, number }),
   speak: speakButton,
 };
@@ -973,7 +981,18 @@ $("pin").addEventListener("click", () => {
   $("pin").setAttribute("aria-pressed", String(isPinned));
 });
 type Place = { session: string; view: View | "" };
-listen("ma://chat-away", () => { if (!isPinned && !isBusy) tuck(false); });
+const stay = new Stay();
+let isTakingBack = false;
+document.addEventListener("pointerdown", (e) => stay.pressed(e.target, performance.now()), true);
+document.addEventListener("keydown", (e) => stay.key(e.key, performance.now()), true);
+listen<boolean>("ma://chat-away", async ({ payload: byUser }) => {
+  if (isBusy || !isOut || isTakingBack) return;
+  if (stay.isTaken(byUser, performance.now())) {
+    isTakingBack = true;
+    const isBack = await invoke<boolean>("chat_take_back").finally(() => { isTakingBack = false; });
+    if (!isBack) isLeaving = true; // it stays, until the mouse leaves it
+  } else if (!isPinned) tuck(false);
+});
 listen("ma://chat-tuck", () => tuck(true));
 listen("ma://chat", pop);
 onIconChange(refresh);

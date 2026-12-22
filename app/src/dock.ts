@@ -10,7 +10,7 @@ import { halfAt, inOrder, type Half, type Halves } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
 import { fanOut, renderStacks, stayInside } from "./stack";
-import { feel, REACH_PX, roomFor, showSwells, swells } from "./swell";
+import { feel, onGrip, pause, pulledOut, REACH_PX, roomFor, showSwells, swells, type Area } from "./swell";
 import { rightClickPastes } from "./paste";
 
 type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
@@ -85,15 +85,16 @@ let roomy = false;
 
 const isIn = (name: string) => document.body.classList.contains(name);
 
-type Area = { x: number; y: number; width: number; height: number };
 let clicked = "";
 /** `clicked` while an answer has only just come up. */
 const NOWHERE = JSON.stringify([[], false]);
 /** Where the window takes the mouse; `null`: everywhere. With `feels`, it hears where the mouse is when that comes near. */
 async function clicks(only: Area[] | null, feels = false): Promise<void> {
   if (clicked === (clicked = JSON.stringify([only, feels]))) return;
+  if (!feels) feel(null);
   await invoke("dock_clicks", { only, feels });
 }
+listen<boolean>("ma://popped", ({ payload }) => pause(payload));
 listen<[number, number] | null>("ma://near", ({ payload }) => feel(payload));
 
 /** The `thin` edge of the tucked window, which is `long`. */
@@ -103,14 +104,38 @@ function strip(thin: number, long: number): Area {
   return isIn("flat") ? { x: 0, y, width: long + 1, height: thin } : { x, y: 0, width: thin, height: long + 1 };
 }
 
+/** The edge of the tucked window that brings out the bubbles; undefined while it is all of it. */
+let rim: Area | undefined;
+/** Where the swell is that the mouse pulled out: a click there opens its chat. */
+let held: Area[] = [];
+const holds = ({ x, y, width, height }: Area, e: MouseEvent) => e.clientX >= x && e.clientX < x + width && e.clientY >= y && e.clientY < y + height;
+/** The window has room for what the mouse pulls out, but only takes the mouse on that and at its edge. */
+function tuckedClicks(): void {
+  if (!roomy && !peek) clicks(rim ? [rim, ...held] : null, !!rim);
+}
+onGrip((areas) => {
+  held = areas;
+  tuckedClicks();
+});
+document.addEventListener("mousemove", (e) => {
+  if (roomy || isPeeking()) return;
+  if (!rim || holds(rim, e)) return void comeOut();
+  document.documentElement.style.cursor = pulledOut() ? "pointer" : "";
+});
+document.addEventListener("click", (e) => {
+  const session = !roomy && !isPeeking() && rim && !holds(rim, e) && pulledOut();
+  if (session) open(session);
+});
+
 /** Make the window fit what the page shows, or is about to show. */
 function fit(): Promise<unknown> {
   const swelling = roomFor(agents);
   const [width, height] = [dock.offsetWidth, dock.offsetHeight];
   const [beside, tall] = [CARD_PX * scale, CARD_MAX_PX * scale];
   const tucked = swelling ? REACH_PX : EDGE_PX;
-  // The window has room for what the mouse pulls out, but only its edge takes the mouse.
-  if (!peek) clicks(!roomy && swelling ? [strip(isIn("corner") ? CURVE_CORNER_PX : swelling, isIn("flat") ? width : height)] : null, !roomy && !!swelling);
+  rim = !roomy && swelling ? strip(isIn("corner") ? CURVE_CORNER_PX : swelling, isIn("flat") ? width : height) : undefined;
+  if (roomy && !peek) clicks(null);
+  tuckedClicks();
   if (isIn("corner")) {
     const small = swelling ? REACH_PX : EDGE_CORNER_PX;
     return invoke("dock_fit", roomy ? { width: width + beside, height: Math.max(height, tall), room: 0 } : { width: small, height: small, room: 0 });
@@ -570,6 +595,7 @@ function away(): void {
 }
 
 dock.addEventListener("mouseenter", () => {
+  if (rim && !roomy && !isPeeking()) return; // as the mouse moves, by where it is
   if (!isPeeking() || !card.matches(":hover")) comeOut();
 });
 async function comeOut(): Promise<void> {

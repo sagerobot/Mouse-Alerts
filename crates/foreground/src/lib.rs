@@ -621,6 +621,43 @@ unsafe fn focus_confirmed(hwnd: isize) -> bool {
     false
 }
 
+/// Whether the user holds down what they switch windows with: a mouse button, Alt or the Windows key.
+#[cfg(windows)]
+pub fn is_switching() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_LWIN, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_RWIN};
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_MENU, VK_LWIN, VK_RWIN].iter().any(|key| unsafe { GetAsyncKeyState(key.0 as i32) < 0 })
+}
+
+/// Give `hwnd` the foreground back that another program took. Windows only lets the program in front do that, so
+/// this speaks for it a moment. Not for the main thread: that program may be slow to answer.
+#[cfg(windows)]
+pub fn take_back(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, PeekMessageW, SetForegroundWindow, MSG, PM_NOREMOVE,
+    };
+    let target = HWND(hwnd as *mut core::ffi::c_void);
+    unsafe {
+        let _ = SetForegroundWindow(target);
+        let front = GetForegroundWindow();
+        if front == target {
+            return true;
+        }
+        if front.is_invalid() || IsHungAppWindow(front).as_bool() {
+            return false;
+        }
+        let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE); // only a thread with messages can be attached
+        let (own, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(front, None));
+        let attached = AttachThreadInput(own, other, true).as_bool();
+        let _ = SetForegroundWindow(target);
+        if attached {
+            let _ = AttachThreadInput(own, other, false);
+        }
+        GetForegroundWindow() == target
+    }
+}
+
 /// Bring `hwnd` to the foreground (used to return focus after answering). Best-effort.
 #[cfg(windows)]
 pub fn focus_window(hwnd: isize) {

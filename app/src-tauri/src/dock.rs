@@ -594,6 +594,7 @@ pub fn put(app: &AppHandle, win: &WebviewWindow, size: impl Fn((f64, f64)) -> (f
 pub fn set_popped(app: &AppHandle, popped: bool) {
     app.state::<Dock>().popped.store(popped, Ordering::Relaxed);
     refresh_visibility(app);
+    let _ = app.emit_to(LABEL, "ma://popped", popped);
     if popped {
         let _ = app.emit_to(LABEL, "ma://tuck", ()); // out of sight, for when it comes back
     }
@@ -779,7 +780,7 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>, feels
     const LOOK: Duration = Duration::from_millis(40);
     const LOOK_NEAR: Duration = Duration::from_millis(16);
     /// In CSS px from the window.
-    const NEAR: f64 = 60.0;
+    const NEAR: f64 = 90.0;
     let Some(win) = app.get_webview_window(LABEL) else { return };
     let turn = app.state::<Dock>().clicks.fetch_add(1, Ordering::Relaxed) + 1;
     let Some(areas) = only else {
@@ -801,20 +802,24 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>, feels
         move |(x, y): (f64, f64)| areas.iter().any(|a| a.holds(x, y))
     };
     let mut cursor = foreground::cursor_position();
-    let mut inside = cursor.and_then(&find).is_some_and(|(at, _)| is_on(at));
+    let found = cursor.and_then(&find);
+    let mut inside = found.is_some_and(|(at, _)| is_on(at));
+    let mut was_near = feels && found.is_some_and(|(_, is_near)| is_near);
+    if feels && !was_near {
+        let _ = app.emit_to(LABEL, "ma://near", Value::Null);
+    }
     let _ = win.set_ignore_cursor_events(!inside);
+    if feels && inside {
+        foreground::nudge_mouse(); // what the mouse pulled out may have come under it
+    }
     if areas.is_empty() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let mut was_near = false;
         let mut looks = 0u32;
         loop {
             tokio::time::sleep(if was_near { LOOK_NEAR } else { LOOK }).await;
             if app.state::<Dock>().clicks.load(Ordering::Relaxed) != turn {
-                if was_near {
-                    let _ = app.emit_to(LABEL, "ma://near", Value::Null);
-                }
                 return;
             }
             let now = foreground::cursor_position();

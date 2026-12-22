@@ -178,7 +178,7 @@ pub async fn make(app: &AppHandle) -> Result<bool, String> {
         .map_err(|e| e.to_string())?;
     let app = app.clone();
     win.on_window_event(move |event| match event {
-        WindowEvent::Focused(false) if !crate::viewer::is_over(&app, LABEL) => left(&app),
+        WindowEvent::Focused(false) if !crate::viewer::is_over(&app, LABEL) => left(&app, foreground::is_switching()),
         WindowEvent::ScaleFactorChanged { .. } => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { place(&app) }); // see `dock::create`
@@ -188,9 +188,41 @@ pub async fn make(app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// The user went to another window.
-pub fn left(app: &AppHandle) {
-    let _ = app.emit_to(LABEL, "ma://chat-away", ());
+/// Another window came in front. `by_user`: they went there, as far as we can tell.
+pub fn left(app: &AppHandle, by_user: bool) {
+    let _ = app.emit_to(LABEL, "ma://chat-away", by_user);
+}
+
+/// Another program came in front by itself: go back to where the user was typing. False if Windows won't have it.
+#[tauri::command]
+pub async fn chat_take_back(app: AppHandle) -> bool {
+    let Some(hwnd) = app.get_webview_window(LABEL).and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize) else { return false };
+    // Windows can refuse, or let the other program have it once more while that is still coming up.
+    const TRIES: u32 = 8;
+    const APART: Duration = Duration::from_millis(60);
+    let mut stays = 0;
+    for _ in 0..TRIES {
+        if foreground::is_switching() {
+            return false;
+        }
+        if foreground::foreground_window_handle() == Some(hwnd) {
+            stays += 1;
+            if stays == 2 {
+                if let Some(win) = app.get_webview_window(LABEL) {
+                    let _ = win.as_ref().set_focus(); // its page: the window can come back without it
+                }
+                return true;
+            }
+        } else {
+            stays = 0;
+            let _ = tauri::async_runtime::spawn_blocking(move || foreground::take_back(hwnd)).await;
+            if let Some(win) = app.get_webview_window(LABEL) {
+                let _ = win.set_focus(); // and its page
+            }
+        }
+        tokio::time::sleep(APART).await;
+    }
+    foreground::foreground_window_handle() == Some(hwnd)
 }
 
 /// The size of the window on a monitor of size `whole`, in CSS px: the chat, and the drawer on its far side.

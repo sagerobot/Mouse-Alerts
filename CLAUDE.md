@@ -183,7 +183,7 @@ The agent's guess at the next message arrives a moment later as `ModMessage::Gue
 `innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
 on this PC's drives only. Web ones are links, since fetching one would let agent text phone home.
 `viewer.rs` + `viewer.ts` pop a picture out of the box: a clear window over the monitor's work area,
-created on first use and then hidden, on which the picture animates from where it was clicked. While
+created once a chat shows a picture and then hidden, on which the picture animates from where it was clicked. While
 it is open nothing takes the box away (`viewing`); it closes when it loses focus.
 
 ## The dock
@@ -198,9 +198,10 @@ free. Finished turns still pop a box; the user wants to be told.
 - **The swells** (`swell.ts`): tucked away, the edge swells for each chat with something for the user, in a color the chat
   keeps (its bubble has a ring of it). `levelOf` says how much it matters: said something, finished, needs the user, and more
   when they left its box (`dock::ignored`, from `Outcome::Deferred`). That sets its size and how often it breathes. The mouse
-  pulls them out from 130 px away, one and a little of those beside it (`pulls`), and that one shows its count and a mark.
+  pulls them out from 170 px away, one and a little of those beside it (`pulls`), and that one shows its count and a mark.
   They are drawn on a canvas, only while something moves, and breaths at 25 frames a second: CSS animations of the same
-  cost a whole processor core. For this the window is 84 px wide while there are swells, but only a strip at the edge takes the mouse;
+  cost a whole processor core. For this the window is 100 px wide while there are swells, but only a strip at the edge and the one pulled out (`grip`; a click opens
+  its chat) take the mouse;
   `dock_clicks` lets the rest through and tells the page where the mouse is (`ma://near`).
 - **What agents do** comes from `ModMessage::Status`: Claude Code's `session.state` / `session.end` hooks
   (`mouse-alerts-hook.exe --status`), and the OMP extension's `report`. `at` orders them, since each has its
@@ -235,7 +236,8 @@ free. Finished turns still pop a box; the user wants to be told.
   new branch): show the branch its last line is on. Its pictures are in `~/.omp/agent/blobs`.
 - **The chat is the dock popped out**, not a window of its own: no title bar or taskbar button. Its page draws
   the same bubbles in the same place (`chat_pop` returns the offset), so the swap doesn't show, and the panel
-  grows out of the strip behind them. It goes back after sending, on Esc and on losing focus, unless pinned.
+  grows out of the strip behind them. It goes back after sending, on Esc and when the user goes to another window, unless pinned.
+  When a program comes in front by itself (an agent opens a page), the chat takes the keyboard back: `stay.ts`, `foreground::take_back`.
   Dragging an edge resizes it around the dock (`chat_resize`); the size is kept in `chat_size`.
 - **Where it is** (`classify::DockPlace`): a side, the top, the bottom, or a corner, where the bubbles fan out
   (`fan.ts`). Dragging snaps it live (`dock_drag`). The page gets it as body classes: `flat`, `corner`, `right`, `bottom`.

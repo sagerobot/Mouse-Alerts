@@ -83,9 +83,21 @@ pub async fn pop_out(app: &AppHandle, from: &'static str, alert: Option<u64>, by
     opening.screen = Size { width: area.size.width as f64 / scale, height: area.size.height as f64 / scale };
     *app.state::<Viewer>().0.lock().unwrap() = Showing { from, alert, is_open: true, bytes, opening, area: (area.position, area.size) };
 
-    if app.get_webview_window(LABEL).is_some() {
-        return app.emit_to(LABEL, "ma://picture", ()).map_err(|e| e.to_string());
+    // One that can't be made is there already, perhaps since a moment ago.
+    if app.get_webview_window(LABEL).is_none() && make(app).is_ok() {
+        return Ok(());
     }
+    app.emit_to(LABEL, "ma://picture", ()).map_err(|e| e.to_string())
+}
+
+/// There are pictures to click: have the window ready, since making it can take a second.
+#[tauri::command]
+pub async fn viewer_prepare(app: AppHandle) -> Result<(), String> {
+    if app.get_webview_window(LABEL).is_some() { Ok(()) } else { make(&app) }
+}
+
+/// Make the window, hidden. Its page then looks whether there is a picture to show.
+fn make(app: &AppHandle) -> Result<(), String> {
     let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("viewer.html".into()))
         .title("Picture")
         .decorations(false)
@@ -94,6 +106,7 @@ pub async fn pop_out(app: &AppHandle, from: &'static str, alert: Option<u64>, by
         .resizable(false)
         .always_on_top(true)
         .skip_taskbar(true)
+        .focused(false) // or the window with the picture loses the focus
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
@@ -122,8 +135,9 @@ pub fn box_closed(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn viewer_opening(viewer: tauri::State<'_, Viewer>) -> Opening {
-    viewer.0.lock().unwrap().opening.clone()
+pub fn viewer_opening(viewer: tauri::State<'_, Viewer>) -> Option<Opening> {
+    let showing = viewer.0.lock().unwrap();
+    showing.is_open.then(|| showing.opening.clone())
 }
 
 #[tauri::command]
@@ -165,6 +179,6 @@ pub fn viewer_closed(app: AppHandle, refocus: bool) {
     }
     app.state::<Viewer>().0.lock().unwrap().is_open = false;
     if !refocus {
-        crate::chat::left(&app);
+        crate::chat::left(&app, true);
     }
 }

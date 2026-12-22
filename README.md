@@ -43,7 +43,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ![One agent's whole chat, popped out of the dock](docs/images/chat.webp)
 
-- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve for each chat that has something for you, each in its own color; the bubble has a ring of the same color. A chat that only said something breathes slowly. One that finished is bigger, one that needs you bigger still, and if you left its box it breathes more often and sends out a ripple. Bring the mouse near and the closest one reaches out to it, to show how many messages wait and whether the agent needs you (!) or is finished (✓).
+- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve for each chat that has something for you, each in its own color; the bubble has a ring of the same color. A chat that only said something breathes slowly. One that finished is bigger, one that needs you bigger still, and if you left its box it breathes more often and sends out a ripple. Bring the mouse near and the closest one reaches out to it, to show how many messages wait and whether the agent needs you (!) or is finished (✓). Click it to open that chat.
 - **Point at a bubble** to see what it is doing right now. The half by the screen edge shows its to-do list and what each helper is up to; the other half shows its messages. Hold **Shift** for both. In the settings you can keep the to-do list on the left half, or turn the halves off.
 - **The line above the message field** in the chat shows how far the agent is and who is helping. Click it for the whole plan, and for each helper its task, its current step and what it reported.
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send, and it tucks itself away once your mouse leaves, or pin it to keep it open. Drag its edges to resize it. Open a step to see the exact command, its output, or the lines it changed.
@@ -64,7 +64,8 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **What agents say as they work** pops up beside their bubble for a few seconds, starting with their answer to you. Point at a message to mark it as read, or at a bubble to list all you haven't seen. It doesn't take the keyboard, and clicks around it go to what is under it. You can turn the progress updates off under **Focus**.
 - **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
 - **Pause what you're watching** from the corner of the chat: it shows what is playing, with a pause button.
-- **Click a picture** in the chat to pop it out over the screen. Scroll to zoom, drag to move around.
+- **The chat keeps the keyboard** when another program comes in front by itself, for example when an agent opens a page in your browser. It still goes away when you click somewhere else.
+- **Click a picture** in the chat to pop it out over the screen. The chat stays out behind it. Scroll to zoom, drag to move around.
 - It works over fullscreen video and stays out of fullscreen games. Drag the small bar next to the bubbles to move them to another edge, or into a corner, where they fan out. You can turn them off in the settings.
 
 ![A quick message to one agent](docs/images/quick-message.webp)

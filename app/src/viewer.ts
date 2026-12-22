@@ -83,7 +83,9 @@ function zoom(width: number, at: { x: number; y: number }): void {
 }
 
 async function open(): Promise<void> {
-  opening = await invoke<Opening>("viewer_opening");
+  const asked = await invoke<Opening | null>("viewer_opening");
+  if (!asked) return; // the window was only made ready
+  opening = asked;
   const url = URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("viewer_picture")]));
   img.src = url;
   await img.decode().finally(() => URL.revokeObjectURL(url));
