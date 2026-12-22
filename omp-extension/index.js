@@ -2,7 +2,7 @@
 // it updates. Shows a box at the mouse when OMP is done, asks a question or needs an approval, and
 // carries the answer back. Everything goes to the Mouse Alerts app on this PC, over a named pipe.
 import { connect } from "node:net";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,6 +13,10 @@ const BUSY_RETRIES = 20;
 const LISTEN_AGAIN_MS = 10_000;
 /** OMP runs without a terminal, so the app is the only place to answer in. */
 const IN_BACKGROUND = process.env.MOUSE_ALERTS_BACKGROUND === "1";
+/** This one is the agent for the whole PC: where its notes are. Not for an OMP that it starts. */
+const PC_NOTES = process.env.MOUSE_ALERTS_PC;
+delete process.env.MOUSE_ALERTS_PC;
+const PC_NOTES_CHARS = 8000;
 /** Then a question the app lost, because it was restarted, is asked again. */
 const ASK_AGAIN_MS = 3000;
 
@@ -367,7 +371,59 @@ export function withPictures(text, paths) {
 	];
 }
 
+/** The agent of `session` in the app's list, or undefined when it isn't open. */
+export function openAgent(file, session) {
+	try {
+		return JSON.parse(readFileSync(file, "utf8")).find(agent => agent.session === session);
+	} catch {
+		return undefined;
+	}
+}
+
+/** What only the agent for the whole PC can do. */
+function addPcTools(pi) {
+	const z = pi.zod;
+	const agents = join(dirname(PC_NOTES), "..", "agents.json");
+	const said = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
+	pi.registerTool({
+		name: "tell_agent",
+		label: "Message another chat",
+		description: "Send a message to another agent that is open on this PC, as if the user typed it in that chat. The user is asked first.",
+		parameters: z.object({
+			session: z.string().describe("Its `session` in agents.json"),
+			text: z.string().describe("What to say; it doesn't know this chat, so say all it needs"),
+		}),
+		approval: "write",
+		formatApprovalDetails: ({ session, text }) => {
+			const agent = openAgent(agents, session);
+			return [`To: ${agent ? [agent.project, agent.title].filter(Boolean).join(", ") : "a chat that isn't open"}`, String(text)];
+		},
+		async execute(_id, { session, text }, _signal, _onUpdate, ctx) {
+			if (session === ctx.sessionManager.getSessionId()) return said("That is this chat.", true);
+			if (!openAgent(agents, session)) return said("That chat isn't open. Read agents.json again.", true);
+			const message = `From the user's assistant for this PC, with the user's OK:\n\n${text}`;
+			const told = await new Promise(done => send({ mod: "tell", session_id: session, text: message }, done));
+			if (!told) return said("Mouse Alerts didn't answer, so it may not have arrived.", true);
+			return told.error ? said(`Not sent: ${told.error}`, true) : said("Sent. The answer comes in that chat.");
+		},
+	});
+	pi.registerTool({
+		name: "keep_notes",
+		label: "Keep notes",
+		description: "Replace your notes, which you get at the start of every new chat.",
+		parameters: z.object({ text: z.string().describe("All of them: the old ones that still hold, and the new") }),
+		approval: "read", // its own file, and nothing else
+		async execute(_id, { text }) {
+			if (text.length > PC_NOTES_CHARS) return said(`Too long: at most ${PC_NOTES_CHARS} characters.`, true);
+			writeFileSync(PC_NOTES, `${text.trim()}\n`);
+			return said("Kept.");
+		},
+	});
+}
+
 export default function mouseAlerts(pi) {
+	if (PC_NOTES) addPcTools(pi);
+
 	// Tells the hook exe, which inherits it, to ignore an older hand-made bridge in the same session.
 	process.env.MOUSE_ALERTS_OMP = "1";
 

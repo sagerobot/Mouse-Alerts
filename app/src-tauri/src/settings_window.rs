@@ -77,6 +77,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
+        "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
         "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
         "agent_choices"           => { if let Some(b) = value.as_bool() { cfg.agent_choices = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
@@ -127,6 +128,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "answerFromBox": cfg.answer_from_box,
         "dock": cfg.dock,
         "dockMessages": cfg.dock_messages,
+        "pcAgent": cfg.pc_agent,
         "dockHalves": cfg.dock_halves,
         "agentChoices": cfg.agent_choices,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
@@ -187,7 +189,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") {
+    if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" {

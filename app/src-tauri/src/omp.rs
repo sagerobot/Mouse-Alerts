@@ -305,7 +305,9 @@ pub async fn start_new(app: &AppHandle, folder: &str, session: String, opener: O
 async fn launch(app: &AppHandle, folder: &str, key: &str, omp: PathBuf, opener: Option<&str>) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     let host = tauri::async_runtime::spawn_blocking(host_program).await.map_err(|e| e.to_string())??;
-    command(host).arg(FLAG).arg(key).arg(omp).arg(folder).args(crate::roles::brief_of(key))
+    command(host).arg(FLAG).arg(key).arg(omp).arg(folder)
+        .args(crate::roles::brief_of(key).map(|b| format!("--append-system-prompt={}", b.display())))
+        .args(crate::pc::options(folder)?).envs(crate::pc::notes_for(folder))
         .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))) // for our extension in OMP
         .current_dir(dirs::home_dir().unwrap_or_default()) // or it would keep `folder` from being moved
         .creation_flags(CREATE_NO_WINDOW)
@@ -614,8 +616,18 @@ pub async fn omp_do(app: AppHandle, session: String, what: String, with: Value) 
 /// Start an agent in `folder`, or go on with `session` there. Returns its session.
 #[tauri::command]
 pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>) -> Result<String, String> {
-    let _turn = ONE_AT_A_TIME.lock().await;
-    start(&app, &folder, session, None).await
+    let is_pc = crate::pc::is_its(&folder);
+    if is_pc && session.is_none() {
+        return crate::pc::fresh(&app).await;
+    }
+    let started = {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        start(&app, &folder, session, None).await?
+    };
+    if is_pc {
+        crate::pc::is_now(&app, &started);
+    }
+    Ok(started)
 }
 
 /// End `session` if it runs here.
@@ -637,6 +649,9 @@ pub async fn end(app: &AppHandle, session: &str) -> Result<(), String> {
 pub async fn open_in_terminal(app: AppHandle, session: String, folder: String, agent: String) -> Result<(), String> {
     if !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || !Path::new(&folder).is_dir() {
         return Err("Its folder is gone.".into());
+    }
+    if crate::pc::is_its(&folder) {
+        return Err("This one only runs here.".into());
     }
     if has(&app, &session) {
         end(&app, &session).await?;

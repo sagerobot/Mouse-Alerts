@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerText, knowsRule, readForm, withPictures } from "../../omp-extension/index.js";
+import { answerText, knowsRule, openAgent, readForm, withPictures } from "../../omp-extension/index.js";
 
 const labels = (question) => question.options.map((o) => o.label);
 
@@ -86,4 +86,14 @@ test("reads the pictures of a question", () => {
     <label><input type="radio" name="x" value="1"> One</label><label><input type="radio" name="x" value="2"> Two</label></fieldset></form>`);
   expect(form.questions[0].pictures[0]).toBe("a.png");
   expect(atob(form.questions[0].pictures[1].split(",")[1])).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>`);
+});
+
+test("the agent for the PC finds only chats that are open", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma-"));
+  const file = join(dir, "agents.json");
+  writeFileSync(file, JSON.stringify([{ session: "a", project: "Game" }]));
+  expect(openAgent(file, "a").project).toBe("Game");
+  expect(openAgent(file, "b")).toBeUndefined();
+  expect(openAgent(join(dir, "none.json"), "a")).toBeUndefined();
+  rmSync(dir, { recursive: true });
 });

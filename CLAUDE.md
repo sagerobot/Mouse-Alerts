@@ -266,6 +266,25 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 - A worktree without a drawer of its own has that of the main checkout.
 - The window grows by the drawer (`chat_drawer`), on the side away from the screen's edge; `--d` keeps the chat its width.
 
+## My PC
+
+The agent without a project (`pc.rs`, brief in `roles/pc.md`): an OMP without a terminal in `%APPDATA%\mouse-alerts\My PC`,
+whose bubble is always first in the dock (setting `pc_agent`). While it doesn't run its session is `pc`.
+
+- **Limits:** it reads anything but asks before it changes, runs or sends something. `pc::options` gives those to every OMP
+  started in its folder, so going on with an old chat can't lift them. Leave `task`, `eval` and MCP out of its tools:
+  what those start doesn't ask.
+- **Its own tools** are in the OMP extension, only when `MOUSE_ALERTS_PC` is set: `tell_agent` (`ModMessage::Tell`, asks
+  first) and `keep_notes` (writes only `notes.md`, which goes into the brief of each new chat).
+- It ends after an hour of rest and starts the next time with an empty chat.
+
+## The PC meter
+
+`load.rs` + `load.ts`, under the ring for the AI accounts: processor, memory and graphics, and how much of it the agents of
+each project use: everything their process started, and any program started with a path in a folder of that name. It measures only while the chat is out. Don't add up the graphics memory
+of processes: Windows gets some wrong by hundreds of GB. `TURNS` lists projects that limit their own runs with a folder of
+numbered files; Critterra Wilds is the only one.
+
 ## OMP
 
 `omp-extension/index.js` talks to the pipe itself; the hook exe isn't involved. Its readForm tests are

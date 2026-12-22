@@ -17,6 +17,7 @@ type Settings = {
   agentChoices: boolean;
   dock: boolean;
   dockMessages: boolean;
+  pcAgent: boolean;
   dockHalves: string;
   suppressOnBackgroundTasks: boolean;
   subagentAlerts: boolean;
@@ -35,6 +36,7 @@ const CAMEL: Record<string, keyof Settings> = {
   agent_choices: "agentChoices",
   dock: "dock",
   dock_messages: "dockMessages",
+  pc_agent: "pcAgent",
   dock_halves: "dockHalves",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
   subagent_alerts: "subagentAlerts",

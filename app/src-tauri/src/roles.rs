@@ -93,7 +93,7 @@ pub fn brief_of(session: &str) -> Option<PathBuf> {
     dir().ok().map(|d| d.join("briefs").join(format!("{session}.md"))).filter(|f| f.is_file())
 }
 
-fn write_brief(session: &str, brief: &str) -> Result<PathBuf, String> {
+pub fn write_brief(session: &str, brief: &str) -> Result<PathBuf, String> {
     let dir = dir()?.join("briefs");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{session}.md"));

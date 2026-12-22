@@ -66,7 +66,7 @@ field.rows = 1;
 field.setAttribute("aria-label", "Quick message");
 const status = document.createElement("div");
 status.setAttribute("role", "status");
-const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "Remove bubble", title: "It goes on working. You find it again under earlier chats." });
+const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "Remove bubble" });
 const end = Object.assign(document.createElement("button"), { type: "button" });
 const jotTools = Object.assign(document.createElement("div"), { className: "jot-tools" });
 jotTools.append(remove, end);
@@ -184,7 +184,7 @@ const edges = () => ({ flat: isIn("flat"), corner: isIn("corner"), right: isIn("
 function showHalves(agent: Agent): void {
   const isBoth = halves === "both" || shift;
   const unread = glimpse?.unread ?? [];
-  tabs.hidden = halves === "both" || isPeeking() || jotting;
+  tabs.hidden = !!agent.resting || halves === "both" || isPeeking() || jotting;
   tabs.replaceChildren(...inOrder(halves, edges()).map((which) => {
     const count = which === "words" && unread.length ? ` ${unread.length}` : "";
     const tab = Object.assign(document.createElement("span"), { textContent: (which === "work" ? "To-do" : "Messages") + count });
@@ -197,7 +197,7 @@ function showHalves(agent: Agent): void {
     drawnWork = stamp;
     const at = working.scrollTop;
     const parts = hasWork && glimpse ? renderWorkPanel(glimpse, Date.now(), openedIn(agent.session, showCard)) : [];
-    if (hasWork && glimpse && !parts.length && !isBoth) parts.push(Object.assign(document.createElement("div"), { className: "none", textContent: "No to-do list or helpers" }));
+    if (hasWork && glimpse && !agent.resting && !parts.length && !isBoth) parts.push(Object.assign(document.createElement("div"), { className: "none", textContent: "No to-do list or helpers" }));
     working.replaceChildren(...parts);
     working.scrollTop = at;
   }
@@ -483,6 +483,9 @@ async function startJotting(session: string): Promise<void> {
   document.body.classList.add("jotting");
   field.value = drafts.get(session) ?? "";
   end.textContent = "End session";
+  const agent = agents.find((a) => a.session === session);
+  end.hidden = !!agent?.resting;
+  remove.title = agent?.pc ? "The settings bring it back, under Bubbles and chat." : "It goes on working. You find it again under earlier chats.";
   say("");
   await invoke("dock_type", { on: true, refocus: false });
   field.focus();

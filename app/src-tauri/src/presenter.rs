@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{AgentStatus, Decision, ReplyAnswer, Request, RequestKind, Response};
+use protocol::{AgentStatus, Decision, ReplyAnswer, Request, RequestKind, Response, Told};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
@@ -310,6 +310,11 @@ impl Presenter for TauriPresenter {
     fn listen(&self, session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         let replies = self.app.state::<Pending>().replies.clone();
         Box::pin(async move { replies.listen(&session).await })
+    }
+
+    fn tell(&self, session: String, text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        let app = self.app.clone();
+        Box::pin(async move { Told { error: crate::chat::chat_write(app, session, text, Vec::new()).await.err() } })
     }
 
     fn guessed(&self, session: &str, text: String) {

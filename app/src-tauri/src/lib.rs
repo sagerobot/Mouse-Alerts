@@ -15,12 +15,14 @@ mod icons;
 mod media;
 mod news;
 mod omp;
+mod pc;
 mod peacock;
 mod pictures;
 mod presenter;
 mod roles;
 mod settings_window;
 mod updater;
+mod load;
 mod usage;
 mod viewer;
 mod voice;
@@ -322,8 +324,10 @@ pub fn run() {
         .manage(omp::Omps::default())
         .manage(icons::Icons::default())
         .manage(usage::Usage::default())
+        .manage(load::Meter::default())
         .manage(voice::Voice::default())
         .manage(drawer::Drawers::default())
+        .manage(pc::Pc::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -373,7 +377,10 @@ pub fn run() {
             icons::set_agent_icon,
             icons::save_icon,
             usage::usage,
+            load::pc_load,
             voice::dictate,
+            pc::pc_start,
+            pc::pc_notes,
             drawer::drawer,
             drawer::drawer_do,
             drawer::drawer_stop,
@@ -503,6 +510,7 @@ pub fn run() {
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
             tauri::async_runtime::spawn(news::run(app.handle().clone()));
             tauri::async_runtime::spawn(omp::run(app.handle().clone()));
+            tauri::async_runtime::spawn(pc::run(app.handle().clone()));
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();

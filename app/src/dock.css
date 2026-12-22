@@ -62,6 +62,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
   border: 2px solid var(--ma-bg-solid); border-radius: var(--badge); background: var(--new); color: var(--on-accent); font-size: calc(11px * var(--b)); line-height: calc(15px * var(--b)); font-weight: 700; text-align: center;
 }
 .right .count { left: auto; right: calc(36px * var(--b)); }
+.resting .mark { display: none; }
 .seen .fill { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .seen .on { stroke: currentColor; }
 

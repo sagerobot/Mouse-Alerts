@@ -14,7 +14,7 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 
-/// How to start this program as a host: `--host <session> <omp.exe> <folder> [<file with its brief>]`.
+/// How to start this program as a host: `--host <session> <omp.exe> <folder> [<what else to tell OMP>...]`.
 pub const FLAG: &str = "--host";
 pub const PIPE: &str = r"\\.\pipe\mouse-alerts-omp-";
 /// What the app sends to end the session.
@@ -31,7 +31,7 @@ pub fn run(mut args: impl Iterator<Item = String>) {
     let (Some(session), Some(omp), Some(folder)) = (args.next(), args.next(), args.next()) else { return };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     if let Ok(runtime) = runtime {
-        runtime.block_on(host(&session, &omp, &folder, args.next()));
+        runtime.block_on(host(&session, &omp, &folder, args.collect()));
     }
 }
 
@@ -64,13 +64,13 @@ impl Open {
     }
 }
 
-async fn host(session: &str, omp: &str, folder: &str, brief: Option<String>) {
+async fn host(session: &str, omp: &str, folder: &str, options: Vec<String>) {
     let name = format!("{PIPE}{session}");
     // Whoever has the name first runs the session: a second host for it must not start another OMP.
     let Ok(mut pipe) = ServerOptions::new().first_pipe_instance(true).create(&name) else { return };
     let started = Command::new(omp)
         .args(["--mode", "rpc-ui", "--session-id", session])
-        .args(brief.map(|b| format!("--append-system-prompt={b}")))
+        .args(options)
         .current_dir(folder)
         .env("MOUSE_ALERTS_BACKGROUND", "1")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())

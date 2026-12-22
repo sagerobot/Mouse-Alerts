@@ -20,6 +20,10 @@ export type Agent = {
   background?: boolean;
   /** The names of its helpers at work. */
   helpers?: string[];
+  /** It is there for the whole PC. */
+  pc?: boolean;
+  /** That one, while it isn't running: clicking it starts it. */
+  resting?: boolean;
 };
 
 /** What the user or the project put on its bubble. */
@@ -44,6 +48,7 @@ export function ago(ms: number): string {
 }
 
 export function describe(a: Agent, now: number): string {
+  if (a.resting) return "Ask me anything, or let me find something on this PC";
   const time = ago(now - a.since);
   switch (a.doing) {
     case "working": return time === "just now" ? "Working" : `Working for ${time}`;
@@ -120,6 +125,7 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     row.style.setProperty("--hue", String(hue(a.project)));
     row.dataset.session = a.session;
     row.dataset.doing = a.doing;
+    row.classList.toggle("resting", !!a.resting);
     row.classList.toggle("seen", a.doing === "done" && a.seen);
     const bubble = faceOf(a, icons.get(a.session));
     const called = calling(a, now);
@@ -140,7 +146,7 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
 }
 
 /** What the user can do besides: start an agent, look at the chats of before, and change the settings. */
-export type View = "new" | "past" | "settings";
+export type View = "new" | "past" | "settings" | "pc";
 const TOOLS: [View, string, string][] = [
   ["new", "Start an agent", `<path d="M10 4.5v11M4.5 10h11"/>`],
   ["past", "Earlier chats", `<circle cx="10" cy="10" r="6.5"/><path d="M10 6.3V10l2.6 1.7"/>`],

@@ -1,11 +1,12 @@
+#meters { position: absolute; left: 0; top: 14px; width: var(--w); display: flex; flex-direction: column; align-items: center; gap: 12px; }
 #usage {
-  position: absolute; left: 0; top: 14px; box-sizing: border-box; width: var(--w); padding: 0;
-  display: flex; flex-direction: column; align-items: center; gap: 7px; border: 0; background: none; color: inherit; cursor: pointer;
+  box-sizing: border-box; width: 100%; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 7px; border: 0; background: none; color: inherit; cursor: pointer;
 }
-#usage[hidden], #limits[hidden] { display: none; }
-.right #usage { left: auto; right: 0; }
-.flat #usage { left: 14px; top: 0; width: auto; height: var(--w); flex-direction: row; }
-.flat.bottom #usage { top: auto; bottom: 0; }
+#usage[hidden], #load[hidden], .readings[hidden] { display: none; }
+.right #meters { left: auto; right: 0; }
+.flat #meters { left: 14px; top: 0; width: auto; height: var(--w); flex-direction: row; }
+.flat.bottom #meters { top: auto; bottom: 0; }
+.flat #usage { width: auto; flex-direction: row; }
 /* All in one, until the mouse is on it. */
 #usage .each { display: none; flex-direction: inherit; align-items: center; gap: 7px; }
 #usage:is(:hover, :focus-visible, .single) .each { display: flex; }
@@ -24,13 +25,13 @@
   background: var(--ring, conic-gradient(var(--brand) calc(var(--part) * 1turn), color-mix(in srgb, var(--brand) 28%, transparent) 0));
 }
 #usage:hover .ring { scale: 1.06; }
-#limits {
+.readings {
   position: absolute; z-index: 3; left: calc(var(--w) + 4px); top: 12px; width: min(320px, 100% - 90px); max-height: calc(100% - 24px); overflow-y: auto; box-sizing: border-box; padding: 4px 16px 14px;
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--ma-bg-solid); box-shadow: 0 8px 26px rgba(0, 0, 0, .55);
 }
-.right #limits { left: auto; right: calc(var(--w) + 4px); }
-.flat #limits { left: 12px; top: calc(var(--w) + 4px); max-height: calc(100% - 90px); }
-.flat.bottom #limits { top: auto; bottom: calc(var(--w) + 4px); }
+.right .readings { left: auto; right: calc(var(--w) + 4px); }
+.flat .readings { left: 12px; top: calc(var(--w) + 4px); max-height: calc(100% - 90px); }
+.flat.bottom .readings { top: auto; bottom: calc(var(--w) + 4px); }
 .account h3 { margin: 13px 0 5px; padding-left: 9px; border-left: 3px solid var(--brand); font-size: .95em; overflow-wrap: anywhere; }
 .limit { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 9px; font-size: .9em; }
 .limit-bar { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: linear-gradient(var(--brand) 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }

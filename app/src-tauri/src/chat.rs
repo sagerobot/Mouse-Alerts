@@ -422,6 +422,7 @@ pub async fn chat_view_picture(app: AppHandle, session: String, name: String, op
 /// Send `text` to `session`. An error means it was NOT sent.
 #[tauri::command]
 pub async fn chat_write(app: AppHandle, session: String, text: String, pictures: Vec<String>) -> Result<(), String> {
+    let session = if session == crate::pc::RESTING { crate::pc::pc_start(app.clone()).await? } else { session };
     let (written, from) = (text.clone(), crate::news::extent(&app, &session).await);
     match crate::omp::write(&app, &session, &text, &pictures).await {
         Some(sent) => sent?,

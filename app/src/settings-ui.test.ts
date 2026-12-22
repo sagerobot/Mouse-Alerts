@@ -16,7 +16,7 @@ describe("buildPanel", () => {
       "text_scale", "bubble_scale", "button_scale", "voice", "voice_name", "voice_speed", "reduce_motion", "theme_faithful",
       "sound_chime", "sound_only_when_away",
       "suppress_on_background_tasks", "subagent_alerts", "pause_on_alert", "exit_fullscreen_on_alert",
-      "keep_spotify_playing", "answer_from_box", "dock", "dock_messages", "dock_halves", "theme", "codex_cloud_enabled",
+      "keep_spotify_playing", "answer_from_box", "dock", "dock_messages", "pc_agent", "dock_halves", "theme", "codex_cloud_enabled",
       "qr_enabled", "agent_choices", "launch_at_login",
     ];
     for (const key of keys) {

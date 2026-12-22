@@ -124,6 +124,9 @@ pub fn hide(app: &AppHandle, session: &str, hidden: bool) {
 
 #[tauri::command]
 pub fn dock_hide(app: AppHandle, session: String) {
+    if crate::pc::put_away(&app, &session) {
+        return;
+    }
     hide(&app, &session, true);
 }
 
@@ -376,6 +379,15 @@ pub fn pop(app: &AppHandle, session: &str, message: Value) {
     }
 }
 
+/// Since when `session` has nothing to do and nothing to tell, in ms since 1970; `None` when it does.
+pub fn rests(app: &AppHandle, session: &str) -> Option<u64> {
+    let dock = app.state::<Dock>();
+    let is_asking = dock.asks.lock().unwrap().iter().any(|a| a.session == session);
+    let since = dock.roster.lock().unwrap().get(session)
+        .filter(|a| a.doing == Doing::Stopped || a.doing == Doing::Done && a.seen).map(|a| a.since);
+    since.filter(|_| !is_asking && app.state::<crate::news::News>().count(session) == 0)
+}
+
 pub fn is_listed(app: &AppHandle, session: &str) -> bool {
     app.state::<Dock>().roster.lock().unwrap().get(session).is_some()
 }
@@ -397,7 +409,7 @@ fn shown(place: &DockPlace) -> Value {
 pub fn dock_state(app: AppHandle) -> Value {
     let (dock, news) = (app.state::<Dock>(), app.state::<crate::news::News>());
     let asks = dock.asks.lock().unwrap();
-    let agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().filter(|a| !a.hidden).map(|a| {
+    let mut agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().filter(|a| !a.hidden).map(|a| {
         let ask = asks.iter().find(|ask| ask.session == a.session);
         let said = a.turn.as_ref().map(|t| t.last_message.chars().take(MESSAGE_CHARS).collect::<String>());
         json!({
@@ -414,6 +426,8 @@ pub fn dock_state(app: AppHandle) -> Value {
             "background": crate::omp::has(&app, &a.session),
         })
     }).collect();
+    drop(asks);
+    crate::pc::put_first(&app, &mut agents);
     let st = app.state::<AppState>();
     let cfg = st.config.lock().unwrap();
     json!({
@@ -624,6 +638,11 @@ fn create(app: &AppHandle) {
     });
 }
 
+/// The project and process of each agent.
+pub fn processes(app: &AppHandle) -> Vec<(String, u32)> {
+    app.state::<Dock>().roster.lock().unwrap().agents.iter().filter(|a| a.pid != 0).map(|a| (a.project.clone(), a.pid)).collect()
+}
+
 /// Keep the dock up to date for as long as the app runs. Sleeps while it is switched off.
 pub async fn run(app: AppHandle) {
     load(&app);
@@ -747,6 +766,9 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>) {
 /// Show the conversation of `session`, with what it asks the user, or else its box, or else its terminal.
 #[tauri::command]
 pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
+    if session == crate::pc::RESTING {
+        return crate::chat::chat_home(app, session).await; // the page starts it
+    }
     if crate::chat::open(&app, &session).await? {
         seen(&app, &session);
         return Ok(());

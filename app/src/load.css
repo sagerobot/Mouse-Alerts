@@ -1,0 +1,18 @@
+#load {
+  --brand: #8fa3b8; box-sizing: border-box; width: calc(46px * var(--t)); padding: 2px 0; display: grid; gap: calc(4px * var(--t));
+  border: 0; background: none; color: inherit; cursor: pointer; font-size: calc(9px * var(--t));
+}
+#load span { display: grid; grid-template-columns: 1fr auto; line-height: 1.2; }
+#load b { font-weight: 600; }
+#load i { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: linear-gradient(var(--bar) 0 0) no-repeat 0 / calc(var(--part) * 100%) 100% color-mix(in srgb, var(--ma-fg) 16%, transparent); }
+#load span, #loads .limit { --bar: var(--brand); }
+#load [data-level]:not([data-level="fine"]) { --bar: var(--level); }
+#load [data-level]:not([data-level="fine"]) b { color: var(--level); }
+#load:hover { filter: brightness(1.2); }
+.flat #load { width: auto; padding: 0; grid-auto-flow: column; grid-auto-columns: calc(42px * var(--t)); gap: 9px; }
+#loads { --brand: #8fa3b8; }
+#loads table { width: 100%; border-collapse: collapse; font-size: .88em; font-variant-numeric: tabular-nums; }
+#loads th { padding: 0 0 4px 8px; font-weight: 400; opacity: .6; }
+#loads td { padding: 3px 0 3px 8px; text-align: right; white-space: nowrap; }
+#loads td:first-child { width: 100%; max-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+#loads tr.rest { opacity: .6; }

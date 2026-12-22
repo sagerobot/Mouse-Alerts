@@ -75,6 +75,14 @@ pub enum ModMessage {
     Guessed { session_id: String, text: String },
     /// What the session is doing, for the dock.
     Status(AgentStatus),
+    /// The agent for the whole PC has something to say to another session, and the user agreed. Gets a [`Told`].
+    Tell { session_id: String, text: String },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Told {
+    /// Why it didn't get there.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

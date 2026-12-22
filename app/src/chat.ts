@@ -13,6 +13,7 @@ import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
 import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
 import { quickAnswers } from "./question";
 import { usageMeter } from "./usage";
+import { loadMeter } from "./load";
 import { readPicture, type Picture } from "./picture";
 import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
@@ -78,7 +79,7 @@ async function refresh(): Promise<void> {
   loadIcons(agents.map((a) => a.session), refresh);
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
-    b.classList.toggle("picked", b.dataset.session === session);
+    b.classList.toggle("picked", b.dataset.session === (view === "pc" ? "pc" : session));
     b.addEventListener("contextmenu", () => { pick(b.dataset.session!).then(() => field.focus()); });
   }
   const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
@@ -103,6 +104,7 @@ async function openHelper(which: string, helper: string): Promise<void> {
 
 /** Show the conversation of `which`; resolves once it is there. */
 async function pick(which: string): Promise<void> {
+  if (which === "pc") return goHome("pc"); // it isn't running
   if (which === session) return look();
   if (session) drafts.set(session, draft);
   session = which;
@@ -149,18 +151,23 @@ function setView(which: View | ""): void {
 }
 
 async function goHome(which: View): Promise<void> {
+  if (which === "pc" && view === "pc" && isBusy) return;
   if (session) drafts.set(session, draft);
   session = "";
   setView(which);
   refresh();
   drawer.look("");
-  $("name").textContent = { new: "Start an agent", past: "Earlier chats", settings: "Settings" }[which];
-  $("doing").textContent = { new: "In three steps", past: "", settings: "Mouse Alerts" }[which];
+  $("name").textContent = { new: "Start an agent", past: "Earlier chats", settings: "Settings", pc: "My PC" }[which];
+  $("doing").textContent = { new: "In three steps", past: "", settings: "Mouse Alerts", pc: "" }[which];
   $("doing").dataset.doing = "";
   if (which === "settings") return refreshSettings();
   $("home-note").textContent = "";
-  search.hidden = which === "new";
+  search.hidden = which === "new" || which === "pc";
   search.value = "";
+  if (which === "pc") {
+    $("home-list").replaceChildren();
+    return start("", () => invoke<string>("pc_start"), "Getting ready…");
+  }
   if (which === "new") starter.begin();
   else drawHome();
   if (!search.hidden) search.focus();
@@ -173,6 +180,7 @@ async function loadPasts(): Promise<void> {
 }
 
 function drawHome(): void {
+  if (view === "pc") return;
   if (view === "past") renderPast($("home-list"), pasts, search.value, unfolded, openPast);
   else starter.draw();
 }
@@ -346,15 +354,16 @@ $("more").addEventListener("click", () => {
   const isClaude = last.agent === "claude";
   const all = [
     choice("Change icon…", "for all chats of this project", chooseIcon),
-    choice("Remove bubble", "it goes on; you find it under earlier chats", async () => {
+    choice("Remove bubble", agent.pc ? "the settings bring it back" : "it goes on; you find it under earlier chats", async () => {
       await invoke("dock_hide", { session });
       tuck(true);
     }),
   ];
   if (writable && !drawer.has()) all.push(choice("Make a drawer", "buttons and controls for this project", makeDrawer));
   if (!isClaude) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
+  if (agent.pc) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("pc_notes").catch((error) => tell(String(error), true)); }));
   if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
-  if (isClaude || agent.background) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
+  if (isClaude || (agent.background && !agent.pc)) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
   all.push(choice("End session", "you find it under earlier chats", end, busy || "Sure? End it"));
   openSheet(name(agent), ...all);
 });
@@ -451,7 +460,7 @@ function draw(): void {
 function drawEmpty(): void {
   const agent = agents.find((a) => a.session === session);
   empty.hidden = !agent || !version || items.length > 0 || sent.length > 0 || !!live?.text;
-  empty.textContent = live?.working ? "It is having a look around, and will say hello." : "It is ready. Write below what you want to do.";
+  empty.textContent = agent?.pc ? "Ask me anything: a question, a file you can't find, or what your other chats are doing. I ask before I change or run something." : live?.working ? "It is having a look around, and will say hello." : "It is ready. Write below what you want to do.";
 }
 
 // ---- what the user hasn't seen ----
@@ -831,6 +840,7 @@ async function pop(): Promise<void> {
   arrive();
   showMedia();
   showUsage();
+  showLoad();
   document.body.classList.add("out", "instant");
   const { session: which, view: home } = await invoke<Place>("chat_session");
   await Promise.race([home ? goHome(home) : pick(which), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
@@ -899,6 +909,7 @@ window.setInterval(look, LOOK_MS);
 window.setInterval(() => { if (isOut) drawer.look(session); }, DRAWER_MS);
 const showMedia = mediaButton($<HTMLButtonElement>("media"));
 const showUsage = usageMeter($<HTMLButtonElement>("usage"), $("limits"));
+const showLoad = loadMeter($<HTMLButtonElement>("load"), $("loads"), () => isOut);
 window.setInterval(() => {
   if (!isOut) return;
   showMedia();

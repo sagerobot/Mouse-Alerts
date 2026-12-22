@@ -97,6 +97,9 @@ pub struct Config {
     /// Show what agents say beside their bubble as they work, not only their answer to the user.
     #[serde(default = "default_dock")]
     pub dock_messages: bool,
+    /// Show the agent that is there for the whole PC.
+    #[serde(default = "default_dock")]
+    pub pc_agent: bool,
     /// What each half of a bubble shows.
     #[serde(default)]
     pub dock_halves: DockHalves,
@@ -326,6 +329,7 @@ impl Default for Config {
             answer_from_box: default_answer_from_box(),
             dock: default_dock(),
             dock_messages: default_dock(),
+            pc_agent: default_dock(),
             dock_halves: DockHalves::Edge,
             dock_place: None,
             chat_size: None,

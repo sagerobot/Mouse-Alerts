@@ -1,6 +1,6 @@
 use classify::{classify, Classification, Config};
 use foreground::{is_watching, ForegroundInfo};
-use protocol::{write_frame, AgentStatus, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response};
+use protocol::{write_frame, AgentStatus, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response, Told};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -28,6 +28,10 @@ pub trait Presenter: Send + Sync + 'static {
     fn prompted(&self, _session: &str) {}
     /// The agent expects the user to answer `session`'s alert with `text`.
     fn guessed(&self, _session: &str, _text: String) {}
+    /// Send `text` to `session`, as if the user wrote it.
+    fn tell(&self, _session: String, _text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()) } })
+    }
     /// A session says what it is doing.
     fn status(&self, _status: AgentStatus) {}
 }
@@ -128,6 +132,10 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::Guessed { session_id, text })) => {
                     presenter.guessed(&session_id, text);
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Tell { session_id, text })) => {
+                    respond(&mut server, &presenter.tell(session_id, text).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Status(status))) => {

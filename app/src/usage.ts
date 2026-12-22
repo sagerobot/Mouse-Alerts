@@ -61,7 +61,7 @@ function renderTotal(all: { service: string; used: number }[]): HTMLElement {
   return element("span", "total", ring);
 }
 
-const level = (used: number) => (used >= FULL ? "full" : used >= HIGH ? "high" : "fine");
+export const level = (used: number) => (used >= FULL ? "full" : used >= HIGH ? "high" : "fine");
 
 export function renderUsage(limits: Limit[], now: number): HTMLElement[] {
   const accounts = new Map<string, Limit[]>();

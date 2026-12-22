@@ -58,7 +58,8 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
       button("test", "Show a test box"),
   },
   { id: "bubbles", title: "Bubbles and chat", hint: "Your agents at the screen edge", icon: "bubbles", color: "sp-c-accent", body:
-      group("", row("Messages as they work", toggle("dock_messages"), "Off: only answers to what you wrote pop up beside a bubble.")) +
+      group("", row("Messages as they work", toggle("dock_messages"), "Off: only answers to what you wrote pop up beside a bubble.") +
+        row("My PC", toggle("pc_agent"), "An agent for anything: questions, finding files, what your other chats do. It asks before it changes or runs something. Needs OMP.")) +
       group("When you point at one", row("To-do list on", select("dock_halves", [["edge", "The half by the screen edge"], ["left", "The left half"], ["both", "No halves, show all"]]), "The other half shows its messages. Hold Shift to see both.")) +
       group("How they work", `<ul class="sp-tips"><li><b>Point</b> at one to see what it is doing</li><li><b>Click</b> it for the whole chat</li><li><b>Right-click</b> to send a quick message</li><li><b>Drag</b> the small bar beside them to another edge or a corner</li></ul>`),
   },
