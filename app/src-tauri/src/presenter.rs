@@ -1,27 +1,226 @@
 use classify::{Classification, category};
 use protocol::{Decision, Request, RequestKind};
-use serde_json::json;
+use serde_json::{json, Value};
+use server::queue::{AlertQueue, Permit};
 use server::Presenter;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
-use tokio::sync::{oneshot, Semaphore};
+use tokio::sync::{oneshot, Notify};
 
-/// Serializes box presentations (one box at a time; concurrent requests queue on `sem`)
-/// and holds the oneshot sender that `submit_decision` fires.
+/// The alert id the tray's "Test box" preview uses. Real alerts start at 1.
+pub const TEST_BOX_ID: u64 = 0;
+
+/// How long the box page may take to put an alert on screen before it counts as dead. A healthy
+/// page takes well under 100 ms.
+const SHOW_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a new box page may take to load. Generous: at login the whole PC is busy.
+const WARM_TIMEOUT: Duration = Duration::from_secs(20);
+/// Don't restart the daemon over a dead box this soon after launch, so a box that can never work
+/// (e.g. a broken WebView2 install) can't cause a restart loop.
+const MIN_UPTIME_FOR_RESTART: Duration = Duration::from_secs(120);
+/// Give up on an ignored box just before the agents' own 600 s hook timeout.
+const BACKSTOP: Duration = Duration::from_secs(590);
+/// Longest a media call may hold up an alert. These ask another process (the player) to answer.
+const MEDIA_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// The alert that owns the box right now.
+struct ActiveBox {
+    id: u64,
+    decide: Option<oneshot::Sender<Decision>>,
+    shown: Option<oneshot::Sender<()>>,
+}
+
+/// The queue for the single alert box, and the state of whatever is in it.
 pub struct Pending {
-    pub slot: Mutex<Option<oneshot::Sender<Decision>>>,
-    pub sem: Arc<Semaphore>,
+    pub queue: Arc<AlertQueue>,
+    active: Mutex<Option<ActiveBox>>,
+    /// Whether the box page has loaded and is listening for `ma://show`.
+    page_ready: AtomicBool,
+    page_ready_changed: Notify,
+    started: Instant,
 }
 
 impl Default for Pending {
     fn default() -> Self {
         Self {
-            slot: Mutex::new(None),
-            sem: Arc::new(Semaphore::new(1)),
+            queue: Arc::default(),
+            active: Mutex::new(None),
+            page_ready: AtomicBool::new(false),
+            page_ready_changed: Notify::new(),
+            started: Instant::now(),
         }
     }
+}
+
+impl Pending {
+    fn open(&self, id: u64) -> (oneshot::Receiver<Decision>, oneshot::Receiver<()>) {
+        let (decide, decided) = oneshot::channel();
+        let (shown_tx, shown) = oneshot::channel();
+        *self.active.lock().unwrap() =
+            Some(ActiveBox { id, decide: Some(decide), shown: Some(shown_tx) });
+        (decided, shown)
+    }
+
+    fn close(&self, id: u64) {
+        self.active.lock().unwrap().take_if(|a| a.id == id);
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.active.lock().unwrap().is_some()
+    }
+
+    fn is_active(&self, id: u64) -> bool {
+        self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id)
+    }
+
+    fn mark_shown(&self, id: u64) {
+        if let Some(a) = self.active.lock().unwrap().as_mut().filter(|a| a.id == id) {
+            if let Some(tx) = a.shown.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    /// Deliver a click to the alert it was made on. False when that alert is no longer the one
+    /// in the box: the click must not answer whatever replaced it.
+    fn decide(&self, id: u64, decision: Decision) -> bool {
+        let mut active = self.active.lock().unwrap();
+        let Some(a) = active.as_mut().filter(|a| a.id == id) else { return false };
+        match a.decide.take() {
+            Some(tx) => tx.send(decision).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Resolve the current alert, if any, as Ask.
+    pub fn defer_current(&self) {
+        if let Some(tx) = self.active.lock().unwrap().as_mut().and_then(|a| a.decide.take()) {
+            let _ = tx.send(Decision::Ask);
+        }
+    }
+
+    pub fn page_gone(&self) {
+        self.page_ready.store(false, Ordering::SeqCst);
+    }
+
+    fn page_loaded(&self) {
+        self.page_ready.store(true, Ordering::SeqCst);
+        self.page_ready_changed.notify_waiters();
+    }
+
+    /// Wait until the box page is listening. False if it doesn't get there in time.
+    async fn wait_for_page(&self) -> bool {
+        let ready = async {
+            loop {
+                let changed = self.page_ready_changed.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
+                if self.page_ready.load(Ordering::SeqCst) {
+                    return;
+                }
+                changed.await;
+            }
+        };
+        tokio::time::timeout(WARM_TIMEOUT, ready).await.is_ok()
+    }
+}
+
+/// Undoes everything a box set up. A guard, so it also runs when the agent disconnects and the
+/// whole `present` future is dropped with the box still on screen.
+struct BoxCleanup {
+    app: AppHandle,
+    id: u64,
+    keep_spotify: bool,
+}
+
+impl Drop for BoxCleanup {
+    fn drop(&mut self) {
+        self.app.state::<Pending>().close(self.id);
+        let app = self.app.clone();
+        let _ = self.app.run_on_main_thread(move || {
+            if let Some(win) = app.get_webview_window("box") {
+                let _ = win.hide();
+            }
+        });
+
+        // The captured handle/target are only valid while this box is up.
+        let st = self.app.state::<crate::settings_window::AppState>();
+        *st.engage_hwnd.lock().unwrap() = None;
+        *st.answer_target.lock().unwrap() = None;
+
+        // Resume whatever this box auto-paused, unless the user is heading to the terminal
+        // (OK click, or focusing the matching VS Code window). `toggle_media` clears
+        // `auto_paused` early, so the user's own control isn't fought here.
+        let stay_paused = st.stay_paused_on_hide.load(Ordering::Relaxed);
+        if st.auto_paused.swap(false, Ordering::Relaxed) && !stay_paused {
+            let keep = self.keep_spotify;
+            std::thread::spawn(move || foreground::resume_active_media(keep));
+        }
+    }
+}
+
+/// Run a media/window call that waits on another process, without letting a hung one hold up the
+/// alert or freeze the UI thread.
+async fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let task = tauri::async_runtime::spawn_blocking(f);
+    match tokio::time::timeout(MEDIA_TIMEOUT, task).await {
+        Ok(result) => result.ok(),
+        Err(_) => {
+            crate::boxlog::log("media: call timed out");
+            None
+        }
+    }
+}
+
+fn emit_to_box(app: &AppHandle, event: &'static str, payload: Value) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app2.get_webview_window("box") {
+            let _ = win.emit(event, payload);
+        } else {
+            crate::boxlog::log(&format!("{event}: no box window to emit to"));
+        }
+    });
+}
+
+/// Get the alert on screen, repairing the box if it doesn't come up: a WebView2 page can die (or
+/// its window go missing) while the daemon runs on for weeks. False when it can't be shown.
+async fn deliver(app: &AppHandle, payload: &Value, mut shown: oneshot::Receiver<()>) -> bool {
+    let pending = app.state::<Pending>();
+    for attempt in 1..=2 {
+        if pending.wait_for_page().await {
+            emit_to_box(app, "ma://show", payload.clone());
+            if matches!(tokio::time::timeout(SHOW_TIMEOUT, &mut shown).await, Ok(Ok(()))) {
+                return true;
+            }
+        }
+        crate::boxlog::log(&format!("present: box did not appear (attempt {attempt})"));
+        if attempt == 1 {
+            pending.page_gone();
+            let app2 = app.clone();
+            let rebuild = tauri::async_runtime::spawn_blocking(move || {
+                crate::rebuild_window(&app2, "box")
+            });
+            if !matches!(tokio::time::timeout(WARM_TIMEOUT, rebuild).await, Ok(Ok(true))) {
+                break;
+            }
+        }
+    }
+    if pending.started.elapsed() > MIN_UPTIME_FOR_RESTART {
+        crate::boxlog::log("present: box is beyond repair -> restarting the daemon");
+        let env = app.env();
+        // Off the main thread on purpose: the main thread may be what is stuck. The pause lets
+        // this alert's "ask in the terminal" answer reach its agent first.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            tauri::process::restart(&env);
+        });
+    }
+    false
 }
 
 pub struct TauriPresenter {
@@ -119,184 +318,158 @@ impl Presenter for TauriPresenter {
     ) -> Pin<Box<dyn Future<Output = Decision> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            // Read live settings up front (clone out, drop the lock before any await), and record
-            // this project as an active Claude Code session (for the panel's instance count).
-            let (theme, text_scale, reduce_motion, suppress_in_vscode, paused, sound_enabled, sound_only_when_away, theme_faithful, sound_chime, sound_volume, answer_from_box, pause_on_alert, game_mode, keep_spotify, ai_enabled) = {
+            {
                 let st = app.state::<crate::settings_window::AppState>();
                 crate::settings_window::record_session(&st, &req.project_dir);
-                let paused = st.paused.load(std::sync::atomic::Ordering::Relaxed);
-                let cfg = st.config.lock().unwrap();
-                (cfg.theme.clone(), cfg.text_scale, cfg.reduce_motion, cfg.suppress_in_vscode, paused, cfg.sound_enabled, cfg.sound_only_when_away, cfg.theme_faithful, cfg.sound_chime.clone(), cfg.sound_volume, cfg.answer_from_box, cfg.pause_on_alert, cfg.game_mode, cfg.keep_spotify_playing, cfg.quick_reply.ai.enabled)
-            };
-            if crate::settings_window::should_defer(paused) {
-                return Decision::Ask; // global mute: defer without showing
-            }
-
-            // Serialize: only one box is shown at a time. Concurrent requests queue here.
-            let sem = app.state::<Pending>().sem.clone();
-            let _permit = sem.acquire_owned().await.expect("semaphore closed");
-
-            // Capture the window the user is on (e.g. a fullscreen video) *before* our box can
-            // steal focus, for a later Esc on engage. Only for qualifying kinds (the ones with an
-            // OK button that can engage); clear it otherwise so a stale handle isn't reused.
-            {
-                let st = app.state::<crate::settings_window::AppState>();
-                let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
-                *st.engage_hwnd.lock().unwrap() =
-                    if qualifying { foreground::foreground_window_handle() } else { None };
-                *st.answer_target.lock().unwrap() =
-                    if matches!(req.kind, RequestKind::Question) { foreground::find_project_vscode_window(&req.project) } else { None };
-                // Reset the "heading to terminal" flag for this fresh box; it's set below only
-                // if this box's resolution turns out to be OK-engage or VS-Code-focus dismiss.
-                st.stay_paused_on_hide.store(false, std::sync::atomic::Ordering::Relaxed);
-            }
-
-            // Auto-pause media the moment the box appears (Question only, per pause_on_alert/
-            // game_mode; waiting/Notification alerts pause on the OK click instead). The pause
-            // only holds while the box is up: the box-hide handler below resumes it once the
-            // question is resolved (answered OR ignored). Only the manual pause/play button
-            // clears `auto_paused` to suppress that auto-resume (the user took control).
-            if server::should_auto_pause(req.kind, pause_on_alert, game_mode)
-                && foreground::pause_active_media(keep_spotify)
-            {
-                let st = app.state::<crate::settings_window::AppState>();
-                st.auto_paused.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-
-            let (tx, rx) = oneshot::channel();
-            *app.state::<Pending>().slot.lock().unwrap() = Some(tx);
-
-            let project = req.project.clone();
-
-            let at_terminal = foreground::is_matching_vscode(
-                foreground::current_foreground().as_ref(), &req.project);
-            let play_sound = crate::settings_window::should_play_sound(
-                sound_enabled, sound_only_when_away, at_terminal);
-
-            let kind = match req.kind {
-                RequestKind::Question => "question",
-                RequestKind::Approval => "approval",
-                RequestKind::Notification => "notification",
-            };
-            let cat = category(&req.tool, &req.detail).as_str();
-            let peacock = crate::peacock::resolve(&req.project_dir);
-
-            // Freshest turn state for the summary slot — read AFTER the semaphore so a box
-            // that queued behind another alert shows the summary that landed meanwhile.
-            let (turn, cached_summary, has_context) = {
-                let st = app.state::<crate::settings_window::AppState>();
-                let turns = st.turns.lock().unwrap();
-                turns.get(&req.project)
-                    .map(|e| (e.turn, e.ai_summary.clone(), !e.recent_messages.is_empty()))
-                    .unwrap_or((0, None, false))
-            };
-            let summary_expected = server::summary_expected(req.kind, ai_enabled, game_mode, has_context);
-
-            let answerable = answer_from_box
-                && matches!(req.kind, RequestKind::Question)
-                && req.questions.len() == 1
-                && !req.questions.first().map(|q| q.multi_select).unwrap_or(false)
-                && app.state::<crate::settings_window::AppState>()
-                    .answer_target.lock().unwrap().is_some();
-            let payload = json!({
-                "kind":         kind,
-                "project":      req.project,
-                "tool":         req.tool,
-                "summary":      req.summary,
-                "detail":       req.detail,
-                "options":      req.options,
-                "dangerous":    class.dangerous,
-                "reasons":      class.reasons,
-                "category":     cat,
-                "peacockColor": peacock,
-                "theme":        theme,
-                "textScale":    text_scale,
-                "reduceMotion": reduce_motion,
-                "playSound":    play_sound,
-                "themeFaithful": theme_faithful,
-                "soundChime":    sound_chime,
-                "soundVolume":   sound_volume,
-                "answerable":    answerable,
-                "summaryPending": summary_expected && cached_summary.is_none(),
-                "aiSummary":      if summary_expected { cached_summary } else { None },
-                "turn":           turn,
-            });
-
-            // Emit the payload to the hidden box window; the frontend will resize the window
-            // to fit its content and then invoke box_ready, which positions and shows the window.
-            // The two log lines bracket the webview round-trip: an "emit" with no following
-            // "show:" line in box.log means the frontend broke between ma://show and box_ready.
-            crate::boxlog::log(&format!("present: emit ma://show kind={kind} project={project}"));
-            let app2 = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                if let Some(win) = app2.get_webview_window("box") {
-                    let _ = win.emit("ma://show", payload);
-                } else {
-                    crate::boxlog::log("present: no box window to emit to");
+                if crate::settings_window::should_defer(st.paused.load(Ordering::Relaxed)) {
+                    return Decision::Ask; // global mute: defer without showing
                 }
-            });
-
-            // Wait for the user's click, but auto-close (→ Ask, defer to the terminal) the
-            // moment they move on: switch focus into the project's VS Code, or leave the box
-            // (+buffer) with the mouse for 5s. A long absolute backstop self-heals any wedge.
-            //
-            // We also need to know WHY it resolved, to drive the resume-media matrix below:
-            // stay paused only when the user is heading to the terminal (VS-Code-focus dismiss,
-            // or the OK/engage click handled separately in `engage_alert`); resume on every other
-            // path (answered, ×/auto-dismiss, mouse-away, or the absolute backstop).
-            enum Resolved {
-                User(Decision),
-                Dismiss(DismissReason),
-                Backstop,
             }
-            let resolved = tokio::select! {
-                biased;
-                r = rx => Resolved::User(r.unwrap_or(Decision::Ask)),
-                reason = watch_for_dismiss(&app, &project, suppress_in_vscode) => Resolved::Dismiss(reason),
-                _ = tokio::time::sleep(std::time::Duration::from_secs(600)) => Resolved::Backstop,
-            };
-            let vscode_dismiss = matches!(resolved, Resolved::Dismiss(DismissReason::VsCodeFocus));
-            let decision = match resolved {
-                Resolved::User(d) => d,
-                _ => Decision::Ask,
-            };
-            if vscode_dismiss {
-                // Focusing the matching VS Code window means the user is heading to the
-                // terminal to deal with it there — keep media paused past the box-hide below.
-                app.state::<crate::settings_window::AppState>()
-                    .stay_paused_on_hide
-                    .store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-
-            // Hide the box on the main thread once the decision is in.
-            let app3 = app.clone();
-            let _ = app.run_on_main_thread(move || {
-                if let Some(win) = app3.get_webview_window("box") {
-                    let _ = win.hide();
+            let queue = app.state::<Pending>().queue.clone();
+            loop {
+                let Some(permit) = queue.admit(req.kind, &req.project).await else {
+                    // This project's notification is already up: point it at the newer turn, so
+                    // it shows that turn's summary instead of a stale one.
+                    let turn = app.state::<crate::settings_window::AppState>()
+                        .turns.lock().unwrap().get(&req.project).map(|e| e.turn);
+                    if let Some(turn) = turn {
+                        emit_to_box(&app, "ma://retarget", json!({ "project": req.project, "turn": turn }));
+                    }
+                    return Decision::Ask;
+                };
+                match show(&app, &req, &class, &permit).await {
+                    Outcome::Decided(d) => {
+                        if matches!(req.kind, RequestKind::Notification) {
+                            queue.acknowledge(&req.project);
+                        }
+                        return d;
+                    }
+                    Outcome::Deferred => return Decision::Ask,
+                    Outcome::Preempted => {} // back in line, behind the approval
                 }
-            });
-
-            // The captured handle/target are only valid while this box is up; clear them on hide
-            // so a stale handle can never be consumed by a later engage.
-            {
-                let st = app.state::<crate::settings_window::AppState>();
-                *st.engage_hwnd.lock().unwrap() = None;
-                *st.answer_target.lock().unwrap() = None;
             }
-
-            // Resume whatever this box auto-paused — UNLESS the user is heading to the terminal
-            // (OK/engage click, or focusing the matching VS Code window), in which case media
-            // should stay paused. Every other resolution (answered, ×/close, mouse-away
-            // auto-dismiss, or the absolute backstop) resumes. Manual `toggle_media` is the one
-            // path that clears `auto_paused` early, so the user's own control isn't fought here.
-            let st = app.state::<crate::settings_window::AppState>();
-            let stay_paused = st.stay_paused_on_hide.load(std::sync::atomic::Ordering::Relaxed);
-            if st.auto_paused.swap(false, std::sync::atomic::Ordering::Relaxed) && !stay_paused {
-                foreground::resume_active_media(keep_spotify);
-            }
-
-            decision
         })
+    }
+}
+
+/// How one showing of a box ended.
+enum Outcome {
+    /// The user clicked something.
+    Decided(Decision),
+    /// Nobody answered here (moved on, timed out, or the box can't be shown): ask in the terminal.
+    Deferred,
+    /// An approval or question needs the box more than this notification does.
+    Preempted,
+}
+
+/// Show one alert in the box and wait for it to be resolved.
+async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &Permit) -> Outcome {
+    let id = permit.id();
+    let project = req.project.clone();
+    // Read after queueing, so a setting changed meanwhile applies.
+    let cfg = app.state::<crate::settings_window::AppState>().config.lock().unwrap().clone();
+    let keep_spotify = cfg.keep_spotify_playing;
+
+    // Capture the window the user is on (e.g. a fullscreen video) before our box can steal focus,
+    // for a later Esc on engage. Only for the kinds with an OK button that can engage.
+    {
+        let st = app.state::<crate::settings_window::AppState>();
+        let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
+        *st.engage_hwnd.lock().unwrap() =
+            if qualifying { foreground::foreground_window_handle() } else { None };
+        *st.answer_target.lock().unwrap() =
+            if matches!(req.kind, RequestKind::Question) { foreground::find_project_vscode_window(&project) } else { None };
+        // "Heading to the terminal": set below only if this box ends in OK or VS Code focus.
+        st.stay_paused_on_hide.store(false, Ordering::Relaxed);
+    }
+
+    let (decided, shown) = app.state::<Pending>().open(id);
+    let _cleanup = BoxCleanup { app: app.clone(), id, keep_spotify };
+
+    // Auto-pause media when a question appears (notifications pause on the OK click instead).
+    // `BoxCleanup` resumes it once the question is resolved, answered or not.
+    if server::should_auto_pause(req.kind, cfg.pause_on_alert, cfg.game_mode)
+        && bounded(move || foreground::pause_active_media(keep_spotify)).await == Some(true)
+    {
+        app.state::<crate::settings_window::AppState>().auto_paused.store(true, Ordering::Relaxed);
+    }
+
+    let at_terminal = foreground::is_matching_vscode(
+        foreground::current_foreground().as_ref(), &project);
+    let play_sound = crate::settings_window::should_play_sound(
+        cfg.sound_enabled, cfg.sound_only_when_away, at_terminal);
+
+    let kind = match req.kind {
+        RequestKind::Question => "question",
+        RequestKind::Approval => "approval",
+        RequestKind::Notification => "notification",
+    };
+    let cat = category(&req.tool, &req.detail).as_str();
+    let peacock = crate::peacock::resolve(&req.project_dir);
+
+    // Freshest turn state for the summary slot: read after queueing, so a box that waited behind
+    // another alert shows the summary that landed meanwhile.
+    let (turn, cached_summary, has_context) = {
+        let st = app.state::<crate::settings_window::AppState>();
+        let turns = st.turns.lock().unwrap();
+        turns.get(&project)
+            .map(|e| (e.turn, e.ai_summary.clone(), !e.recent_messages.is_empty()))
+            .unwrap_or((0, None, false))
+    };
+    let summary_expected = server::summary_expected(
+        req.kind, cfg.quick_reply.ai.enabled, cfg.game_mode, has_context);
+
+    let answerable = cfg.answer_from_box
+        && matches!(req.kind, RequestKind::Question)
+        && req.questions.len() == 1
+        && !req.questions.first().map(|q| q.multi_select).unwrap_or(false)
+        && app.state::<crate::settings_window::AppState>()
+            .answer_target.lock().unwrap().is_some();
+    let payload = json!({
+        "id":           id,
+        "kind":         kind,
+        "project":      req.project,
+        "tool":         req.tool,
+        "summary":      req.summary,
+        "detail":       req.detail,
+        "options":      req.options,
+        "dangerous":    class.dangerous,
+        "reasons":      class.reasons,
+        "category":     cat,
+        "peacockColor": peacock,
+        "theme":        cfg.theme,
+        "textScale":    cfg.text_scale,
+        "reduceMotion": cfg.reduce_motion,
+        "playSound":    play_sound,
+        "themeFaithful": cfg.theme_faithful,
+        "soundChime":    cfg.sound_chime,
+        "soundVolume":   cfg.sound_volume,
+        "answerable":    answerable,
+        "summaryPending": summary_expected && cached_summary.is_none(),
+        "aiSummary":      if summary_expected { cached_summary } else { None },
+        "turn":           turn,
+    });
+
+    // The page resizes the hidden window to fit, then invokes box_ready, which positions and
+    // shows it. These lines and the "show:" line bracket that round trip in box.log.
+    crate::boxlog::log(&format!("present: emit ma://show id={id} kind={kind} project={project}"));
+    if !deliver(app, &payload, shown).await {
+        return Outcome::Deferred;
+    }
+
+    tokio::select! {
+        biased;
+        d = decided => Outcome::Decided(d.unwrap_or(Decision::Ask)),
+        _ = permit.preempted() => Outcome::Preempted,
+        reason = watch_for_dismiss(app, &project, cfg.suppress_in_vscode) => {
+            if matches!(reason, DismissReason::VsCodeFocus) {
+                // Going to the terminal to deal with it there: keep media paused.
+                app.state::<crate::settings_window::AppState>()
+                    .stay_paused_on_hide.store(true, Ordering::Relaxed);
+            }
+            Outcome::Deferred
+        }
+        _ = tokio::time::sleep(BACKSTOP) => Outcome::Deferred,
     }
 }
 
@@ -377,7 +550,9 @@ async fn watch_for_dismiss(app: &AppHandle, project: &str, suppress_in_vscode: b
 /// during startup.
 #[tauri::command]
 pub fn warm_done(app: AppHandle) {
-    if app.state::<Pending>().slot.lock().unwrap().is_some() {
+    let pending = app.state::<Pending>();
+    pending.page_loaded();
+    if pending.is_busy() {
         return;
     }
     if let Some(win) = app.get_webview_window("box") {
@@ -391,7 +566,12 @@ pub fn warm_done(app: AppHandle) {
 /// it. Anchoring the button at the cursor means one-click approval and keeps the box growing
 /// *upward*, so its bottom (the buttons) can never fall off the screen.
 #[tauri::command]
-pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
+pub fn box_ready(app: AppHandle, id: u64, anchor_x: f64, anchor_y: f64) {
+    let pending = app.state::<Pending>();
+    if id != TEST_BOX_ID && !pending.is_active(id) {
+        crate::boxlog::log(&format!("box_ready: id={id} was withdrawn -> not showing"));
+        return;
+    }
     if let Some(win) = app.get_webview_window("box") {
         // A Show Desktop (Win+D) while a box was up leaves this window minimized, and a
         // plain show() on a minimized window keeps it invisible forever — restore it first.
@@ -407,6 +587,7 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         crate::verify_box_on_screen(&app, &win);
+        pending.mark_shown(id);
     } else {
         crate::boxlog::log("box_ready: no box window exists");
     }
@@ -421,7 +602,7 @@ pub fn box_ready(app: AppHandle, anchor_x: f64, anchor_y: f64) {
 /// handler in `present()` must NOT resume whatever this box auto-paused (Question only —
 /// `auto_paused` is never set for a Notification, so this is harmless there).
 #[tauri::command]
-pub fn engage_alert(app: AppHandle) {
+pub async fn engage_alert(app: AppHandle) {
     let (pause, exit_fs, game, keep_spotify) = {
         let st = app.state::<crate::settings_window::AppState>();
         let cfg = st.config.lock().unwrap();
@@ -433,35 +614,34 @@ pub fn engage_alert(app: AppHandle) {
     if game {
         return;
     }
+    let target = if exit_fs {
+        *app.state::<crate::settings_window::AppState>().engage_hwnd.lock().unwrap()
+    } else {
+        None
+    };
     // Exit fullscreen FIRST — it steals foreground to the watched window so its Esc lands.
     // The pause MUST come after: a media key injected *before* this foreground change races
     // it and gets dropped/misrouted (the box was still foreground when it was queued). Sending
     // the pause last, against the now-stable foreground, makes it reliable — and by then the
     // video is already windowed, so the media key pauses it cleanly either way.
-    if exit_fs {
-        let hwnd = {
-            let st = app.state::<crate::settings_window::AppState>();
-            let x = *st.engage_hwnd.lock().unwrap();
-            x
-        };
-        if let Some(h) = hwnd {
-            if foreground::is_fullscreen(h) {
-                foreground::exit_fullscreen(h);
-            }
+    bounded(move || {
+        if let Some(h) = target.filter(|h| foreground::is_fullscreen(*h)) {
+            foreground::exit_fullscreen(h);
         }
-    }
-    if pause {
-        foreground::pause_active_media(keep_spotify);
-    }
+        if pause {
+            foreground::pause_active_media(keep_spotify);
+        }
+    })
+    .await;
 }
 
 /// Manual media toggle from the box's pause/play button. Clears `auto_paused` — using it means
 /// the user took control, so resume-on-ignore won't fight them.
 #[tauri::command]
-pub fn toggle_media(app: AppHandle) {
+pub async fn toggle_media(app: AppHandle) {
     let keep = { app.state::<crate::settings_window::AppState>().config.lock().unwrap().keep_spotify_playing };
     app.state::<crate::settings_window::AppState>().auto_paused.store(false, std::sync::atomic::Ordering::Relaxed);
-    foreground::toggle_active_media(keep);
+    bounded(move || foreground::toggle_active_media(keep)).await;
 }
 
 /// Answer a single-select question by selecting option `index` (1-based) in the live terminal
@@ -499,19 +679,54 @@ pub fn answer_question(app: AppHandle, index: usize) {
 }
 
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
-/// `decision` is one of "allow", "deny", or "ask".
+/// `decision` is one of "allow", "deny", or "ask"; `id` is the alert the button belonged to.
 #[tauri::command]
-pub fn submit_decision(app: AppHandle, decision: String) {
+pub fn submit_decision(app: AppHandle, id: u64, decision: String) {
     let d = match decision.as_str() {
         "allow" => Decision::Allow,
         "deny" => Decision::Deny,
         _ => Decision::Ask,
     };
-    if let Some(tx) = app.state::<Pending>().slot.lock().unwrap().take() {
-        let _ = tx.send(d);
+    let pending = app.state::<Pending>();
+    if pending.decide(id, d) {
+        return;
+    }
+    if pending.is_busy() {
+        crate::boxlog::log(&format!("submit: ignored a click on alert {id}, no longer in the box"));
     } else if let Some(win) = app.get_webview_window("box") {
-        // No pending real request (e.g. the tray "Test box" preview) — nothing to decide,
-        // so just dismiss the box on any button/close click.
+        // Nothing is waiting (e.g. the "Test box" preview), so any click just closes the box.
         let _ = win.hide();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_click_only_answers_the_alert_it_was_made_on() {
+        let p = Pending::default();
+        let (mut first, _) = p.open(1);
+        assert!(p.decide(1, Decision::Allow));
+        assert_eq!(first.try_recv(), Ok(Decision::Allow));
+
+        // The second click of a double-click lands after the next alert took the box.
+        let (mut second, _) = p.open(2);
+        assert!(!p.decide(1, Decision::Allow));
+        assert!(!p.decide(TEST_BOX_ID, Decision::Allow));
+        assert!(second.try_recv().is_err());
+        assert!(p.decide(2, Decision::Deny));
+        assert_eq!(second.try_recv(), Ok(Decision::Deny));
+    }
+
+    #[test]
+    fn closing_an_old_alert_leaves_the_current_one() {
+        let p = Pending::default();
+        let _first = p.open(1);
+        let _second = p.open(2);
+        p.close(1);
+        assert!(p.is_active(2));
+        p.close(2);
+        assert!(!p.is_busy());
     }
 }

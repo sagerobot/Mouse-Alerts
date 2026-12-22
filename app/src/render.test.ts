@@ -1,13 +1,41 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   renderBox, primaryButton, type Payload, glanceLine, basename, hostname, categoryMeta,
-  applySummary, fadeSummary, summaryEventMatches, type SummaryEvent,
+  applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type SummaryEvent,
 } from "./render";
 
 const base: Payload = {
-  kind: "approval", project: "Mouse Alerts", tool: "Bash",
+  id: 1, kind: "approval", project: "Mouse Alerts", tool: "Bash",
   summary: "Run the test suite", detail: "npm test", dangerous: false, reasons: [],
 };
+
+describe("guardClicks", () => {
+  it("ignores clicks already in flight when the box appears, then lets them through", () => {
+    const onDecision = vi.fn();
+    const el = renderBox(base, onDecision);
+    const approve = el.querySelector('[data-action="allow"]') as HTMLButtonElement;
+    const allow = guardClicks(el);
+    approve.click();
+    (el.querySelector(".ma-close") as HTMLButtonElement).click();
+    expect(onDecision).not.toHaveBeenCalled();
+    allow();
+    approve.click();
+    expect(onDecision.mock.calls).toEqual([["allow"]]);
+  });
+});
+
+describe("retarget", () => {
+  it("drops an outdated summary and accepts the newer turn's", () => {
+    const p: Payload = { ...base, kind: "notification", turn: 1, aiSummary: "old news" };
+    const el = renderBox(p, () => {});
+    expect(retarget(el, p, { project: "someone else", turn: 9 })).toBe(false);
+    expect(el.querySelector(".ma-summary")?.textContent).toBe("old news");
+    expect(retarget(el, p, { project: base.project, turn: 2 })).toBe(true);
+    expect(el.querySelector(".ma-summary")?.textContent).toBe("");
+    expect(summaryEventMatches(p, { project: base.project, turn: 1, summary: "old" })).toBe(false);
+    expect(summaryEventMatches(p, { project: base.project, turn: 2, summary: "new" })).toBe(true);
+  });
+});
 
 describe("renderBox", () => {
   it("shows project, summary and Approve/Deny for a normal approval", () => {

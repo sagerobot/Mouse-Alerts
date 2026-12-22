@@ -77,6 +77,7 @@ fn parse_hook_input(v: &Value) -> Request {
         // detail: prefer command, then file_path/path/url, else compact JSON of the input.
         let detail = input["command"].as_str()
             .or_else(|| input["file_path"].as_str())
+            .or_else(|| input["notebook_path"].as_str())
             .or_else(|| input["path"].as_str())
             .or_else(|| input["url"].as_str())
             .map(String::from)
@@ -108,9 +109,26 @@ fn decision_to_output(d: Decision) -> Option<Value> {
     }))
 }
 
+/// Connect to the daemon. With several agents running, two hooks can arrive in the instant before
+/// the daemon has put up its next pipe instance; that "busy" is worth waiting out, or the alert is
+/// lost. Any other error (e.g. the daemon isn't running) fails at once.
+fn open_pipe() -> std::io::Result<std::fs::File> {
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut tries = 0;
+    loop {
+        match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 60 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Talk to the daemon. Any failure returns Ask (fail-safe).
 fn ask_daemon(req: &Request) -> Decision {
-    let mut pipe = match OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+    let mut pipe = match open_pipe() {
         Ok(p) => p,
         Err(_) => return Decision::Ask,
     };
@@ -127,7 +145,7 @@ fn ask_daemon(req: &Request) -> Decision {
 /// Used for Stop notifications — the Stop hook must not block Claude from ending its turn,
 /// so we just push the alert and exit. `write_frame` flushes before the pipe is dropped.
 fn notify_daemon(req: &Request) {
-    if let Ok(mut pipe) = OpenOptions::new().read(true).write(true).open(PIPE_NAME) {
+    if let Ok(mut pipe) = open_pipe() {
         let _ = write_frame(&mut pipe, req);
     }
 }
@@ -140,6 +158,9 @@ fn log_invocation(note: &str) {
         .or_else(|_| std::env::var("TMP"))
         .unwrap_or_else(|_| ".".to_string());
     let path = std::path::Path::new(&dir).join("mouse-alerts-hook.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024) {
+        let _ = std::fs::rename(&path, path.with_extension("log.old"));
+    }
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(f, "{note}");
     }

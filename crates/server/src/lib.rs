@@ -5,6 +5,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+pub mod queue;
+
 pub trait Presenter: Send + Sync + 'static {
     /// Called for every request before any suppression decision, so side-effects like caching
     /// the last message happen even when the box is suppressed. Default: no-op.
@@ -52,8 +54,16 @@ pub async fn handle_request(
     presenter.present(req, class).await
 }
 
-/// Accept-loop over the named pipe. One request/response per connection.
-pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
+/// Accept-loop over the named pipe. One request/response per connection. `config` is read for
+/// every request, so settings changed in the panel apply without a restart.
+pub async fn run<P, C>(config: C, presenter: Arc<P>) -> !
+where
+    P: Presenter,
+    C: Fn() -> Config + Send + Sync + 'static,
+{
+    /// ERROR_NO_DATA: a fire-and-forget client wrote its frame and left before we got to
+    /// `connect`. The frame is still in the pipe.
+    const CLIENT_ALREADY_LEFT: i32 = 232;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::windows::named_pipe::ServerOptions;
 
@@ -72,11 +82,13 @@ pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
         };
         first = false;
 
-        if server.connect().await.is_err() {
-            continue;
+        if let Err(e) = server.connect().await {
+            if e.raw_os_error() != Some(CLIENT_ALREADY_LEFT) {
+                continue;
+            }
         }
 
-        let cfg = cfg.clone();
+        let cfg = config();
         let presenter = presenter.clone();
         tokio::spawn(async move {
             let mut server = server;
@@ -96,7 +108,21 @@ pub async fn run<P: Presenter>(cfg: Config, presenter: Arc<P>) -> ! {
             };
 
             let fg = foreground::current_foreground();
-            let decision = handle_request(req, &cfg, fg, presenter.as_ref()).await;
+            // A Stop hook never waits for an answer, so its disconnect means nothing. For the
+            // others it means the agent was cancelled, timed out or was answered in the terminal:
+            // withdraw the box instead of asking about something nobody is waiting for.
+            let fire_and_forget = matches!(req.kind, RequestKind::Notification);
+            let answer = handle_request(req, &cfg, fg, presenter.as_ref());
+            let decision = if fire_and_forget {
+                answer.await
+            } else {
+                let mut probe = [0u8; 1];
+                tokio::select! {
+                    biased;
+                    d = answer => d,
+                    _ = server.read(&mut probe) => return,
+                }
+            };
 
             // Write the response frame.
             let resp = Response { decision };

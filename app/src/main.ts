@@ -1,5 +1,5 @@
 import "./theme.css";
-import { renderBox, primaryButton, applySummary, fadeSummary, summaryEventMatches, type Payload, type SummaryEvent } from "./render";
+import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type Payload, type SummaryEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -7,6 +7,11 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { windowSizeForBox } from "./layout";
 
 const root = document.getElementById("app")!;
+
+/** How long a box ignores clicks after appearing under the cursor. */
+const CLICK_GUARD_MS = 400;
+/** One second past the daemon's 15s generation timeout: no summary is coming any more. */
+const SUMMARY_TIMEOUT_MS = 16_000;
 
 function applySettings(s: { theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithful?: boolean }) {
   const root = document.documentElement;
@@ -33,19 +38,27 @@ listen<SummaryEvent>("ma://alert-summary", (e) => {
   applySummary(current.box, e.payload.summary);
 });
 
+listen<{ project: string; turn: number }>("ma://retarget", (e) => {
+  if (!current || !retarget(current.box, current.payload, e.payload)) return;
+  const { box } = current;
+  clearTimeout(summaryTimer);
+  summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
+});
+
 listen<Payload>("ma://show", async (e) => {
+  const { id } = e.payload;
   const box = renderBox(
     e.payload,
-    (d) => invoke("submit_decision", { decision: d }),
+    (d) => invoke("submit_decision", { id, decision: d }),
     () => invoke("engage_alert"),
     (index) => invoke("answer_question", { index }),
     () => invoke("toggle_media"),
   );
+  const allowClicks = guardClicks(box);
   clearTimeout(summaryTimer);
   current = { box, payload: e.payload };
   if (e.payload.kind === "notification" && e.payload.summaryPending && !e.payload.aiSummary) {
-    // One second past the daemon's 15s generation timeout: nothing is coming — fade the shimmer.
-    summaryTimer = window.setTimeout(() => fadeSummary(box), 16_000);
+    summaryTimer = window.setTimeout(() => fadeSummary(box), SUMMARY_TIMEOUT_MS);
   }
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);
@@ -82,7 +95,11 @@ listen<Payload>("ma://show", async (e) => {
   } catch {
     /* keep going: show at the window's current size */
   }
-  await invoke("box_ready", { anchorX, anchorY });
+  try {
+    await invoke("box_ready", { id, anchorX, anchorY });
+  } finally {
+    window.setTimeout(allowClicks, CLICK_GUARD_MS);
+  }
 
   // The synchronous measure above can under-report height on a COLD WebView2 layout, which
   // intermittently clips tall boxes (e.g. the wrapped "Claude is waiting for you" notification).

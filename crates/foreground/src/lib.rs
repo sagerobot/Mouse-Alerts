@@ -9,7 +9,7 @@ pub fn is_vscode(process_name: &str) -> bool {
 }
 
 pub fn title_matches_project(title: &str, project: &str) -> bool {
-    title.to_lowercase().contains(&project.to_lowercase())
+    !project.is_empty() && title.to_lowercase().contains(&project.to_lowercase())
 }
 
 /// Returns true if the box should be SHOWN. Suppress (false) only when the
@@ -407,6 +407,23 @@ pub fn find_project_vscode_window(project: &str) -> Option<isize> {
 #[cfg(not(windows))]
 pub fn find_project_vscode_window(_project: &str) -> Option<isize> { None }
 
+/// Bring `hwnd` to the foreground and wait until it really is there. Windows can refuse or delay
+/// the switch, and keystrokes go to whatever has focus, so nothing may be typed on a `false`.
+#[cfg(windows)]
+unsafe fn focus_confirmed(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+    let target = HWND(hwnd as *mut core::ffi::c_void);
+    let _ = SetForegroundWindow(target);
+    for _ in 0..25 {
+        if GetForegroundWindow() == target {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    false
+}
+
 /// Bring `hwnd` to the foreground (used to return focus after answering). Best-effort.
 #[cfg(windows)]
 pub fn focus_window(hwnd: isize) {
@@ -423,29 +440,28 @@ pub fn focus_window(_hwnd: isize) {}
 /// clicked our box, so our process holds the last-input privilege Windows requires.
 #[cfg(windows)]
 pub fn exit_fullscreen(hwnd: isize) {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
-        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
-        tap_key(VK_ESCAPE);
+        if focus_confirmed(hwnd) {
+            tap_key(VK_ESCAPE);
+        }
     }
 }
 
 /// Restore focus to `hwnd`, type `text` as Unicode keystrokes, then optionally press Enter.
 /// Used by the quick-reply palette after the user clicks a response. Does NOT touch the
 /// clipboard. `SetForegroundWindow` is allowed because this fires right after our palette
-/// click (our process holds the last-input privilege). Best-effort: errors are swallowed.
+/// click (our process holds the last-input privilege). Types nothing if `hwnd` didn't get focus.
 #[cfg(windows)]
 pub fn type_text(hwnd: isize, text: &str, press_enter: bool) {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_RETURN,
     };
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
-        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        if !focus_confirmed(hwnd) {
+            return;
+        }
         for unit in text.encode_utf16() {
             let inputs = [
                 INPUT {
@@ -499,11 +515,11 @@ pub fn backspace_count(appended: &str) -> usize {
 /// last-input privilege.
 #[cfg(windows)]
 pub fn capture_draft_keys(hwnd: isize) {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{VK_BACK, VK_ESCAPE, VK_SPACE, VK_UP};
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
-        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        if !focus_confirmed(hwnd) {
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(80));
         tap_key(VK_SPACE);
         std::thread::sleep(std::time::Duration::from_millis(50));
@@ -525,14 +541,14 @@ pub fn capture_draft_keys(_hwnd: isize) {}
 /// Code's toggle-panel binding). No trailing Enter — the user reviews and submits themselves.
 #[cfg(windows)]
 pub fn type_append(hwnd: isize, text: &str) {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
         KEYEVENTF_UNICODE, VIRTUAL_KEY, VK_RETURN,
     };
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
-        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        if !focus_confirmed(hwnd) {
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(60));
         let send_unit = |unit: u16| {
             let inputs = [
@@ -565,11 +581,11 @@ pub fn type_append(_hwnd: isize, _text: &str) {}
 /// from `backspace_count`). Backspace on an already-empty input is a harmless no-op.
 #[cfg(windows)]
 pub fn send_backspaces(hwnd: isize, n: usize) {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::VK_BACK;
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
-        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        if !focus_confirmed(hwnd) {
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(60));
         for _ in 0..n {
             tap_key(VK_BACK);
@@ -584,11 +600,11 @@ pub fn send_backspaces(_hwnd: isize, _n: usize) {}
 /// when the input turned out to be empty).
 #[cfg(windows)]
 pub fn capture_esc(hwnd: isize) {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
-    use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
-        let _ = SetForegroundWindow(HWND(hwnd as *mut core::ffi::c_void));
+        if !focus_confirmed(hwnd) {
+            return;
+        }
         std::thread::sleep(std::time::Duration::from_millis(60));
         tap_key(VK_ESCAPE);
     }

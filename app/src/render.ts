@@ -1,4 +1,6 @@
 export type Payload = {
+  /** Which alert this is; every click reports it back. 0 = the "Test box" preview. */
+  id: number;
   kind: "approval" | "question" | "notification";
   project: string;
   tool: string;
@@ -65,6 +67,8 @@ const ICONS: Record<string, string> = {
   tool: '<circle cx="12" cy="12" r="3"/>',
   media: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
 };
+
+const SUMMARY_DOTS = '<span class="ma-summary-dots"><span></span><span></span><span></span></span>';
 
 function svgIcon(key: string): string {
   const body = ICONS[key] ?? ICONS.tool;
@@ -136,7 +140,7 @@ export function renderBox(
       slot.textContent = p.aiSummary;
     } else {
       slot.classList.add("ma-summary-pending");
-      slot.innerHTML = '<span class="ma-summary-dots"><span></span><span></span><span></span></span>';
+      slot.innerHTML = SUMMARY_DOTS;
     }
     box.appendChild(slot);
   }
@@ -249,6 +253,27 @@ export function fadeSummary(box: HTMLElement): void {
   const slot = box.querySelector<HTMLElement>(".ma-summary");
   if (!slot || slot.classList.contains("ma-summary-ready")) return;
   slot.classList.add("ma-summary-faded");
+}
+
+/** The visible notification's project finished another turn: wait for that turn's summary instead
+ *  of keeping one that is now out of date. Returns false when the box isn't about that project. */
+export function retarget(box: HTMLElement, p: Payload, e: { project: string; turn: number }): boolean {
+  if (p.kind !== "notification" || p.project !== e.project) return false;
+  p.turn = e.turn;
+  const slot = box.querySelector<HTMLElement>(".ma-summary");
+  if (slot) {
+    slot.className = "ma-summary ma-summary-pending";
+    slot.innerHTML = SUMMARY_DOTS;
+  }
+  return true;
+}
+
+/** Swallow every click on `box` until the returned function is called. A new box appears right
+ *  under the cursor, so a click already on its way to something else must not approve it. */
+export function guardClicks(box: HTMLElement): () => void {
+  const swallow = (e: Event) => { e.stopImmediatePropagation(); e.preventDefault(); };
+  box.addEventListener("click", swallow, true);
+  return () => box.removeEventListener("click", swallow, true);
 }
 
 export type SummaryEvent = { project: string; turn: number; summary: string };

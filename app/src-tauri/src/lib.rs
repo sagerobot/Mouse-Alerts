@@ -174,9 +174,8 @@ pub(crate) fn verify_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewW
 /// the terminal).
 pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
     boxlog::log("reset: rebuilding box + palette + enhance windows");
-    if let Some(tx) = app.state::<Pending>().slot.lock().unwrap().take() {
-        let _ = tx.send(protocol::Decision::Ask);
-    }
+    app.state::<Pending>().defer_current();
+    app.state::<Pending>().page_gone();
     palette::dismiss(app); // clears the visible flag + captured target for the old window
     // Kill any in-flight clarifier session/undo — both point at the window being destroyed
     // (the generation-id gate then silences that session's still-running background task).
@@ -185,34 +184,45 @@ pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
         *st.enhance.lock().unwrap() = None;
         *st.enhance_undo.lock().unwrap() = None;
     }
-    for label in ["box", "palette", "enhance"] {
-        if let Some(win) = app.get_webview_window(label) {
-            let _ = win.destroy();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        for label in ["box", "palette", "enhance"] {
+            rebuild_window(&app, label);
         }
-        let Some(wcfg) = app.config().app.windows.iter().find(|w| w.label == label).cloned()
-        else {
-            continue;
-        };
-        // Two attempts: destroy() unregisters the label asynchronously enough that an
-        // immediate rebuild can transiently collide with the old registration.
-        let mut built = None;
-        for attempt in 0..2 {
-            match tauri::WebviewWindowBuilder::from_config(app, &wcfg).and_then(|b| b.build()) {
-                Ok(win) => {
-                    built = Some(win);
-                    break;
-                }
-                Err(e) => {
-                    boxlog::log(&format!("reset: rebuilding '{label}' failed (attempt {attempt}): {e}"));
-                    std::thread::sleep(std::time::Duration::from_millis(150));
-                }
-            }
+    });
+}
+
+/// Destroy window `label` and create it again from its original config. MUST run off the main
+/// thread: the old label is only released once the main event loop has processed the destroy, so
+/// waiting for it there would wait forever (and the rebuild fail with "already exists").
+pub(crate) fn rebuild_window(app: &tauri::AppHandle, label: &str) -> bool {
+    use std::time::{Duration, Instant};
+    let Some(wcfg) = app.config().app.windows.iter().find(|w| w.label == label).cloned() else {
+        return false;
+    };
+    if let Some(win) = app.get_webview_window(label) {
+        let _ = win.destroy();
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.get_webview_window(label).is_some() {
+        if Instant::now() > deadline {
+            boxlog::log(&format!("rebuild: '{label}' was not released after 5s"));
+            return false;
         }
-        if let Some(win) = built {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    match tauri::WebviewWindowBuilder::from_config(app, &wcfg).and_then(|b| b.build()) {
+        Ok(win) => {
             // Same warm-up as launch: initialize the webview far off-screen; the page
             // hides itself via warm_done / palette_warm_done once its listeners are live.
             let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
             let _ = win.show();
+            boxlog::log(&format!("rebuild: '{label}' recreated"));
+            true
+        }
+        Err(e) => {
+            boxlog::log(&format!("rebuild: '{label}' failed: {e}"));
+            false
         }
     }
 }
@@ -223,6 +233,9 @@ pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
 /// notification — can be previewed. (Previously this just showed an empty box window.)
 pub(crate) fn show_test_box(app: &tauri::AppHandle) {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    if app.state::<Pending>().is_busy() {
+        return; // never paint a sample over a real request
+    }
     static IDX: AtomicUsize = AtomicUsize::new(0);
     // Preview boxes go to screen center (the cursor is usually on the tray/panel, which
     // would otherwise cover the box).
@@ -245,8 +258,10 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
             "dangerous":false,"reasons":[],"category":"wait","peacockColor":"#8b5cf6" }),
     ];
     let i = IDX.fetch_add(1, Ordering::Relaxed) % samples.len();
+    let mut sample = samples[i].clone();
+    sample["id"] = presenter::TEST_BOX_ID.into();
     if let Some(win) = app.get_webview_window("box") {
-        let _ = win.emit("ma://show", samples[i].clone());
+        let _ = win.emit("ma://show", sample);
     }
 }
 
@@ -288,8 +303,13 @@ fn load_config() -> classify::Config {
     if let Some(dir) = dirs::config_dir() {
         let path = dir.join("mouse-alerts").join("config.toml");
         if let Ok(s) = std::fs::read_to_string(&path) {
-            if let Ok(c) = classify::Config::from_toml(&s) {
-                return c;
+            match classify::Config::from_toml(&s) {
+                Ok(c) => return c,
+                // The next settings change writes the whole file, so keep the user's version.
+                Err(e) => {
+                    boxlog::log(&format!("config: unreadable, kept as config.toml.bad: {e}"));
+                    let _ = std::fs::copy(&path, dir.join("mouse-alerts").join("config.toml.bad"));
+                }
             }
         }
     }
@@ -523,12 +543,15 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 cloud_watch::run(cloud_app, cloud_presenter).await;
             });
+            let config_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 loop {
-                    let cfg = cfg.clone();
+                    let app = config_app.clone();
+                    let live_config =
+                        move || app.state::<AppState>().config.lock().unwrap().clone();
                     let presenter = presenter.clone();
                     let task = tauri::async_runtime::spawn(async move {
-                        server::run(cfg, presenter).await;
+                        server::run(live_config, presenter).await;
                     });
                     if let Err(e) = task.await {
                         eprintln!("mouse-alerts: server task panicked, restarting: {e}");

@@ -8,9 +8,11 @@ and behavior reference for an agent working in the repo.
 
 ## Architecture
 
-Cargo workspace + a Tauri app. One alert is shown at a time (serialized on a
-semaphore); the daemon never auto-decides — on any failure it falls back to the
-terminal prompt.
+Cargo workspace + a Tauri app. One alert is shown at a time (`server::queue::AlertQueue`:
+approvals and questions go ahead of notifications and take the box over from one; at most one
+notification per project). The daemon never auto-decides — on any failure it falls back to the
+terminal prompt. Every alert has an id that the box page sends back with each click
+(`submit_decision`), so a click can only answer the alert it was made on; keep it that way.
 
 - `crates/protocol` — wire types + named-pipe framing. Pipe `\\.\pipe\mouse-alerts`;
   each frame is a 4-byte little-endian length + JSON. One request → one response
@@ -235,7 +237,12 @@ Every alert-box show is logged to `%APPDATA%\mouse-alerts\box.log` (rotated to
 the payload goes to the webview and a `show:` line from `box_ready` with the
 final position/visibility. An `emit` with no following `show:` means the
 frontend broke between `ma://show` and `box_ready` — check that log FIRST for
-any "sound played but no box appeared" report. The show path self-heals three
+any "sound played but no box appeared" report. `presenter::deliver` waits 5 s for
+`box_ready`; without it, it rebuilds the box window and tries once more, and if that
+fails too it restarts the daemon and the alert resolves as Ask. (Before 2026-12 a dead
+box page went unnoticed: one episode lost every alert for a week.) A window can only be
+rebuilt OFF the main thread (`rebuild_window`): its label is released by the main event
+loop. The show path also self-heals three
 failure modes seen around display-sleep cycles (DP monitors detach when
 displays sleep, so window coords can go stale): a failed cursor read centers on
 a live monitor instead of leaving the stale position, a minimized box (Win+D
