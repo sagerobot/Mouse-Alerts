@@ -363,6 +363,7 @@ panel.addEventListener("click", async (e) => {
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
   else if (action === "open_config") { await invoke("open_config"); }
+  else if (action === "show_welcome") { await invoke("show_welcome"); }
   else if (action === "update_check") {
     updStatus = { ...updStatus, state: "checking" };
     renderUpdates();

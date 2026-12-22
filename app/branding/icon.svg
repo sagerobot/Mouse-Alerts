@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The mouse from app/src/movie.ts. icon-small.svg is the same one for 32 pixels and less. -->
+  <defs>
+    <linearGradient id="night" x2="0" y2="1"><stop stop-color="#2b2468"/><stop offset=".6" stop-color="#47296a"/><stop offset="1" stop-color="#743a68"/></linearGradient>
+    <linearGradient id="fur" x2="0" y2="1"><stop stop-color="#eeeafc"/><stop offset="1" stop-color="#cbc3e8"/></linearGradient>
+    <clipPath id="plate"><rect x="16" y="16" width="480" height="480" rx="112"/></clipPath>
+  </defs>
+  <g clip-path="url(#plate)">
+    <path fill="url(#night)" d="M0 0h512v512H0z"/>
+    <circle cx="372" cy="150" r="82" fill="#ffdf9e"/>
+    <g fill="#e9b96f"><circle cx="404" cy="112" r="13"/><circle cx="418" cy="172" r="17"/><circle cx="352" cy="96" r="9"/></g>
+    <g transform="translate(232 288) scale(2.24)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M-44 56C-62 46 -72 70 -98 58" stroke="#d9825a" stroke-width="22"/>
+      <path d="M-44 50C-62 40 -72 64 -98 52" stroke="#fab387" stroke-width="20"/>
+    </g>
+    <ellipse cx="-8" cy="124" rx="66" ry="70" fill="#cfc7ec"/>
+    <ellipse cx="16" cy="128" rx="40" ry="56" fill="#f4f0ff"/>
+    <path d="M-50 52Q-6 88 42 50" fill="none" stroke="#d9825a" stroke-width="26" stroke-linecap="round"/>
+    <path d="M-50 46Q-6 82 42 44" fill="none" stroke="#fab387" stroke-width="26" stroke-linecap="round"/>
+    <ellipse cx="38" cy="-54" rx="32" ry="34" fill="#a79fca"/>
+    <ellipse cx="40" cy="-52" rx="20" ry="22" fill="#c17f9b"/>
+    <ellipse cx="4" cy="0" rx="62" ry="57" fill="url(#fur)"/>
+    <ellipse cx="52" cy="14" rx="36" ry="27" fill="#e4def6"/>
+    <ellipse cx="-30" cy="-52" rx="45" ry="47" fill="#dcd6f2" transform="rotate(-17 -30 -52)"/>
+    <ellipse cx="-28" cy="-49" rx="30" ry="32" fill="#f5a9c0" transform="rotate(-17 -28 -49)"/>
+    <ellipse cx="88" cy="6" rx="10" ry="9" fill="#e8849f"/>
+    <ellipse cx="24" cy="24" rx="15" ry="10" fill="#f5a9c0" opacity=".45"/>
+    <ellipse cx="36" cy="-10" rx="9" ry="13" fill="#231b3a"/>
+    <ellipse cx="39" cy="-15" rx="3.4" ry="4" fill="#fff"/>
+    <path d="M74 26C66 34 56 36 48 30" fill="none" stroke="#8d83b4" stroke-width="4" stroke-linecap="round"/>
+    <path d="M62 11C40 7 22 6 0 0M62 16Q30 17 0 22M62 20C40 25 22 35 0 43" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

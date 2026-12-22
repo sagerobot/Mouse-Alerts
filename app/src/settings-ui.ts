@@ -142,6 +142,7 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
       `<div class="sp-hook-note" data-codex-cloud-status>Cloud watcher: disabled</div>` +
       row("Launch at login", toggle("launch_at_login"), TIPS.launch) +
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Updates${info(TIPS.updates)}</span><div data-updates-mount></div></div>` +
+      row("Welcome window", `<button class="sp-action" data-action="show_welcome">Show…</button>`) +
       row("Advanced patterns", `<button class="sp-action" data-action="open_config">Edit config…</button>`, TIPS.patterns),
   },
 ];

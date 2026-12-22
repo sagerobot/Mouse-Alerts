@@ -1,0 +1,21 @@
+html body { /* theme.css has other ideas for the box, and can load after this */
+  display: flex; flex-direction: column; height: 100vh; padding: 0; background: var(--sp-bg); color: var(--sp-fg); user-select: none; }
+#movie { flex: 1; width: 100%; min-height: 0; }
+main { padding: 22px 34px 28px; }
+h1 { margin: 0; font-size: 26px; line-height: 1.2; }
+p { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: color-mix(in srgb, var(--sp-fg) 78%, transparent); }
+#agents { margin: 18px 0 0; padding: 0; list-style: none; border: 1px solid var(--sp-card-border); border-radius: 14px; background: var(--sp-card); }
+li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 16px; padding: 10px 12px 10px 18px; font-size: 15px; font-weight: 600; }
+li + li { border-top: 1px solid var(--sp-card-border); }
+li small { grid-column: 1 / -1; font-size: 13px; font-weight: 400; color: #fab387; }
+li small:empty { display: none; }
+button { min-width: 104px; padding: 8px 16px; border: 1px solid var(--sp-card-border); border-radius: 9px; background: color-mix(in srgb, var(--sp-fg) 10%, var(--sp-card)); color: var(--sp-fg); font: 600 14px var(--ma-font); cursor: pointer; }
+button:hover { background: color-mix(in srgb, var(--sp-fg) 17%, var(--sp-card)); }
+button:focus-visible { outline: 2px solid var(--sp-ai); outline-offset: 2px; }
+button:disabled { cursor: default; opacity: 0.5; }
+li[data-status="connected"] button { border-color: transparent; background: none; color: var(--sp-ok); opacity: 1; }
+li[data-status="connected"] button::before { content: "✓ "; }
+.tray { margin-top: 16px; }
+.buttons { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+#done { border-color: transparent; background: #89b4fa; color: #11111b; }
+#done:hover { background: #a5c6fb; }

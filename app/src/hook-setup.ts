@@ -3,7 +3,7 @@
 export type HookStatus = "notSetUp" | "connected" | "repliesOff" | "stalePath" | "noHook";
 export type HookProvider = "claude" | "codex" | "omp";
 
-const LABEL: Record<HookProvider, string> = { claude: "Claude Code", codex: "Codex", omp: "OMP" };
+export const LABEL: Record<HookProvider, string> = { claude: "Claude Code", codex: "Codex", omp: "OMP" };
 
 const STATUS_TEXT: Record<HookStatus, string> = {
   connected: "Connected ✓",
@@ -12,6 +12,11 @@ const STATUS_TEXT: Record<HookStatus, string> = {
   stalePath: "Needs re-link",
   noHook: "Hook file not found",
 };
+
+/** What is left to do after setting up or removing an integration. */
+export const restartNote = (provider: HookProvider): string => provider === "codex"
+  ? "Restart Codex, then run /hooks once to review and trust it."
+  : `Restart your ${LABEL[provider]} sessions to apply.`;
 
 export function buildHookSetup(
   status: HookStatus,
@@ -39,10 +44,7 @@ export function buildHookSetup(
     control = `<div class="sp-hook-note">mouse-alerts-hook.exe wasn't found next to the app — rebuild the hook.</div>`;
   }
 
-  const restart = provider === "codex"
-    ? "Restart Codex, then run /hooks once to review and trust it."
-    : `Restart your ${label} sessions to apply.`;
-  const note = justChanged ? `<div class="sp-hook-note">${restart}</div>` : "";
+  const note = justChanged ? `<div class="sp-hook-note">${restartNote(provider)}</div>` : "";
 
   wrap.innerHTML = line + control + note;
   return wrap;

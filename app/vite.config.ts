@@ -21,6 +21,7 @@ export default defineConfig(async () => ({
         viewer: "viewer.html",
         dock: "dock.html",
         chat: "chat.html",
+        welcome: "welcome.html",
       },
     },
   },

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- icon.svg without what is lost in 32 pixels: no plate, no whiskers, a big eye, and a dark edge for light taskbars. -->
+  <defs>
+    <linearGradient id="fur" x2="0" y2="1"><stop stop-color="#eeeafc"/><stop offset="1" stop-color="#cbc3e8"/></linearGradient>
+  </defs>
+  <g transform="translate(222 318) scale(2.62)">
+    <g fill="#231b3a" stroke="#231b3a" stroke-width="18"><ellipse cx="38" cy="-54" rx="32" ry="34"/><ellipse cx="4" cy="0" rx="62" ry="57"/><ellipse cx="52" cy="14" rx="36" ry="27"/><ellipse cx="-30" cy="-52" rx="45" ry="47" transform="rotate(-17 -30 -52)"/><ellipse cx="88" cy="6" rx="13" ry="12"/></g>
+    <ellipse cx="38" cy="-54" rx="32" ry="34" fill="#a79fca"/>
+    <ellipse cx="40" cy="-52" rx="20" ry="22" fill="#c17f9b"/>
+    <ellipse cx="4" cy="0" rx="62" ry="57" fill="url(#fur)"/>
+    <ellipse cx="52" cy="14" rx="36" ry="27" fill="#e4def6"/>
+    <ellipse cx="-30" cy="-52" rx="45" ry="47" fill="#dcd6f2" transform="rotate(-17 -30 -52)"/>
+    <ellipse cx="-28" cy="-49" rx="30" ry="32" fill="#f5a9c0" transform="rotate(-17 -28 -49)"/>
+    <ellipse cx="88" cy="6" rx="13" ry="12" fill="#e8849f"/>
+    <ellipse cx="36" cy="-10" rx="15" ry="20" fill="#231b3a"/>
+    <ellipse cx="40" cy="-16" rx="5" ry="6" fill="#fff"/>
+  </g>
+</svg>

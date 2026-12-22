@@ -87,6 +87,9 @@ pub struct Config {
     /// How big the user made the chat that pops out of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_size: Option<ChatSize>,
+    /// The welcome window has been offered, so it doesn't open by itself again.
+    #[serde(default)]
+    pub welcomed: bool,
     /// Our add-ons ask agents to end a question with replies the box can offer as buttons.
     #[serde(default = "default_agent_choices")]
     pub agent_choices: bool,
@@ -343,6 +346,7 @@ impl Default for Config {
             dock: default_dock(),
             dock_place: None,
             chat_size: None,
+            welcomed: false,
             agent_choices: default_agent_choices(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
             subagent_alerts: false,

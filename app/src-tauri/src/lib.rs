@@ -21,6 +21,7 @@ mod settings_window;
 mod turn_cache;
 mod updater;
 mod viewer;
+mod welcome;
 use presenter::{Pending, TauriPresenter};
 use settings_window::AppState;
 
@@ -411,6 +412,9 @@ pub fn run() {
             settings_window::setup_codex_hook,
             settings_window::remove_codex_hook,
             settings_window::show_ai_window,
+            welcome::show_welcome,
+            welcome::welcome_ready,
+            welcome::close_welcome,
             palette::palette_ready,
             palette::pick_reply,
             palette::palette_dismiss,
@@ -550,6 +554,7 @@ pub fn run() {
             // `AppState` is already managed (pre-builder, so webview IPC can never race it);
             // just stash the tray icon now that it exists.
             *app.state::<AppState>().tray.lock().unwrap() = Some(tray);
+            welcome::greet(app.handle());
 
             #[cfg(feature = "updater")]
             {
