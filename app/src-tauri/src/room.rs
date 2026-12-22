@@ -340,6 +340,10 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
             let is_busy = !is_idle && !r.owed.contains_key(&session);
             (r.missed(&session, &all, is_busy), r.last)
         });
+        let text = match crate::jobs::line_for(app, &session, false) {
+            Some(line) => format!("{text}\n\n{line}"),
+            None => text,
+        };
         let sent = match crate::omp::write(app, &session, &text, &pictures).await {
             Some(sent) => sent,
             None => {
@@ -443,6 +447,15 @@ pub fn stand_in(app: &AppHandle, session: &str) -> Option<String> {
         Some(project) => members(app, project).into_iter().next().map(|m| m.session),
         None => Some(session.into()),
     }
+}
+
+/// Who leads the agents of `project`, and what each is called.
+pub fn leader(app: &AppHandle, project: &str) -> Option<(String, HashMap<String, String>)> {
+    let all = members(app, project);
+    app.state::<Rooms>().with(project, |r| {
+        r.name_all(&all);
+        r.lead(&all).map(|lead| (lead.to_string(), r.names.clone()))
+    })
 }
 
 // ---- for the pages ----

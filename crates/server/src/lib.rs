@@ -46,6 +46,10 @@ pub trait Presenter: Send + Sync + 'static {
         Box::pin(async { Turn { go: true, ..Default::default() } })
     }
     fn job_done(&self, _id: u64) {}
+    /// The lead of a project puts its waiting jobs in order.
+    fn order(&self, _pids: Vec<u32>, _ids: Vec<u64>) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        Box::pin(async { Told::default() })
+    }
     fn await_turn(&self, _id: u64) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
         Box::pin(async { Turn { go: true, ..Default::default() } })
     }
@@ -163,6 +167,10 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::Say { session_id, text })) => {
                     respond(&mut server, &presenter.say(session_id, text)).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Order { pids, ids })) => {
+                    respond(&mut server, &presenter.order(pids, ids).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Rules)) => {

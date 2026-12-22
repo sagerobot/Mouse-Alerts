@@ -88,6 +88,9 @@ pub enum ModMessage {
     JobDone { id: u64 },
     /// Hold the line until it is this job's turn. Gets a [`Turn`].
     AwaitTurn { id: u64 },
+    /// The lead of a project puts its waiting jobs in this order; with none, it only asks for them. `pids`: the processes
+    /// above the sender, to know which agent it is. Gets a [`Told`].
+    Order { pids: Vec<u32>, ids: Vec<u64> },
     /// What agents should know about sharing the PC. Gets a [`Told`] with it in `text`.
     Rules,
 }

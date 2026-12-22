@@ -91,7 +91,7 @@ function jobs(load: Load, does: Does): HTMLElement[] {
       ...(job.why ? [element("div", "job-why", job.why)] : []),
       element("div", "limit-when", job.waits_for === "the PC to recover" ? "Waits for the PC to recover" : state));
   };
-  const sorted = [...load.jobs].sort((a, b) => Number(a.is_waiting) - Number(b.is_waiting) || b.secs - a.secs);
+  const sorted = [...load.jobs].sort((a, b) => Number(a.is_waiting) - Number(b.is_waiting) || (a.is_waiting ? 0 : b.secs - a.secs)); // those that wait come in line
   return [element("section", "account", element("h3", "", "Heavy jobs"),
     ...(load.is_holding ? [element("div", "holding", "Your PC was about to freeze, so nothing heavy starts until it has recovered.")] : []),
     ...sorted.map(line))];

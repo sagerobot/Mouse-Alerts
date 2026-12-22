@@ -315,6 +315,9 @@ numbered files; Critterra Wilds is the only one.
 - **Fails open:** when the app isn't running or something breaks, commands just run.
 - **Safety** (`safety.rs`): short of memory or hung, it first holds new jobs, then ends the biggest job of an agent, one at a
   time. It never touches what isn't under an agent. Don't try it by filling the memory: it has tests.
+- **The lead of a project** (`room::leader`) may order its waiting jobs: `mouse-alerts-hook.exe --order <ids>`, known by the
+  processes above it. `Board::reorder` only trades places among that project's own, and the user's "Start now" beats it. It hears
+  of the line (`line_for`) with a group message or its next command, when two or more wait. It is never woken for it.
 - **`limits.json`** is for projects that count their own runs: Critterra Wilds' `tools/godot/run.js` reads it.
 - What agents are told is `RULE`: an add-on brings it, or `SessionStart` and `SubagentStart`. Codex has no line to it, so
   notes for it wait for its next command.

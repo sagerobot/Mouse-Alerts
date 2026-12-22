@@ -198,6 +198,8 @@ pub struct Job {
     pub since: Duration,
     /// The user said it goes first.
     first: bool,
+    /// Where it is in line: when it came, unless the lead of its project traded places among their own.
+    place: Duration,
     /// While it waits: when its agent last held on for it. Its place is kept for a while.
     held: Duration,
     /// Its agent waits with a command of ours, and runs its own again once that is over.
@@ -312,7 +314,7 @@ impl Board {
         self.last_id += 1;
         self.jobs.push(Job {
             id: self.last_id, session: ask.session.into(), project: ask.project.into(), agent: ask.agent, key,
-            kind: read.kind, is_heavy, state: if is_heavy { State::Waiting } else { State::Running }, since: now, first: false, held: now, comes_back: false,
+            kind: read.kind, is_heavy, state: if is_heavy { State::Waiting } else { State::Running }, since: now, first: false, place: now, held: now, comes_back: false,
             from: clock, expects: known.map_or(guess, |k| k.took), hint: read.hint, processes: HashMap::new(), uses: Need::default(),
             peak: Need::default(), core_secs: 0.0, seen: None, is_done: false, odd: HashMap::new(), told: HashSet::new(),
         });
@@ -355,6 +357,27 @@ impl Board {
         }
     }
 
+    /// Put the waiting jobs of `project` in this order, those that `ids` leaves out after them. They only trade
+    /// places among themselves, so nobody else waits longer or shorter. False if none of `ids` is one of them.
+    pub fn reorder(&mut self, project: &str, ids: &[u64]) -> bool {
+        let mut own: Vec<&mut Job> = self.jobs.iter_mut().filter(|j| j.state == State::Waiting && !j.first && j.project == project).collect();
+        if !own.iter().any(|j| ids.contains(&j.id)) {
+            return false;
+        }
+        own.sort_by_key(|j| j.place);
+        let places: Vec<Duration> = own.iter().map(|j| j.place).collect();
+        own.sort_by_key(|j| ids.iter().position(|id| *id == j.id).unwrap_or(ids.len()));
+        for (job, place) in own.into_iter().zip(places) {
+            job.place = place;
+        }
+        true
+    }
+
+    /// The jobs of `project` that wait, first to last.
+    pub fn waiting(&self, project: &str, now: Duration) -> Vec<&Job> {
+        self.line(now).into_iter().filter_map(|id| self.get(id)).filter(|j| j.project == project).collect()
+    }
+
     /// How many are in front of it.
     pub fn in_front(&self, id: u64, now: Duration) -> usize {
         self.line(now).iter().take_while(|j| **j != id).count()
@@ -362,7 +385,7 @@ impl Board {
 
     fn line(&self, now: Duration) -> Vec<u64> {
         let mut waiting: Vec<&Job> = self.jobs.iter().filter(|j| j.state == State::Waiting && !j.is_away(now)).collect();
-        waiting.sort_by_key(|j| (!j.first, j.since));
+        waiting.sort_by_key(|j| (!j.first, j.place));
         waiting.iter().map(|j| j.id).collect()
     }
 
@@ -643,6 +666,24 @@ mod tests {
         let again = ask(&mut b, &BIG, "a", "python train.py --more", 50);
         let job = b.get(again).unwrap();
         assert!(job.is_heavy && job.state == State::Waiting && job.expects.ram == 10 * GB, "{job:?}");
+    }
+
+    #[test]
+    fn a_lead_only_moves_the_jobs_of_its_own_project() {
+        let mut b = Board::default();
+        let mut add = |project: &str, session: &str, secs: u64| b.ask(&Ask { session, project, agent: 7, command: "cargo build" }, &BIG, at(secs), clock(secs)).unwrap();
+        let (a, other, c, d) = (add("Game", "a", 0), add("Site", "b", 1), add("Game", "c", 2), add("Game", "d", 3));
+        assert!(b.reorder("Game", &[d, other, 99]));
+        assert_eq!(b.line(at(4)), [d, other, a, c]);
+        assert_eq!(b.waiting("Game", at(4)).iter().map(|j| j.id).collect::<Vec<_>>(), [d, a, c]);
+        assert!(!b.reorder("Game", &[other]));
+        b.go_first(c); // the user's word counts more
+        b.reorder("Game", &[a, d, c]);
+        assert_eq!(b.line(at(4)), [c, a, other, d]);
+        // The first in line starts, whatever the lead put there.
+        b.admit(&BIG, &Limits { push: Push::AllOut, most_jobs: 1, most_games: 0 }, &idle(&BIG), at(4), clock(4));
+        assert_eq!(b.get(c).unwrap().state, State::Running);
+        assert_eq!(b.waiting("Game", at(4)).len(), 2);
     }
 
     #[test]

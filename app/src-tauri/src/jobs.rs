@@ -51,6 +51,8 @@ pub struct Jobs {
     notes: Mutex<HashMap<String, Vec<String>>>,
     /// Processes we put behind others, with their start and what they had before.
     lowered: Mutex<HashMap<u32, (u64, u32)>>,
+    /// The waiting jobs each lead was last told of.
+    lines: Mutex<HashMap<String, Vec<u64>>>,
     places_idle: Mutex<HashMap<String, (Instant, bool)>>,
 }
 
@@ -173,10 +175,65 @@ impl Drop for Held {
     }
 }
 
+/// The jobs that wait in the project that `session` leads, and how to change their order. Only when there is something to
+/// order, and with `once` not again while the same ones wait.
+pub fn line_for(app: &AppHandle, session: &str, once: bool) -> Option<String> {
+    let project = crate::dock::project_of(app, session)?;
+    let jobs = app.state::<Jobs>();
+    let now = since_start();
+    if jobs.board.lock().unwrap().waiting(&project, now).len() < 2 {
+        return None;
+    }
+    let (_, names) = crate::room::leader(app, &project).filter(|(lead, _)| lead == session)?;
+    let board = jobs.board.lock().unwrap();
+    let waiting = board.waiting(&project, now);
+    let mut ids: Vec<u64> = waiting.iter().map(|j| j.id).collect();
+    let lines: Vec<String> = waiting.iter().map(|j| {
+        let whose = if j.session == session { "you" } else { names.get(&j.session).map_or("another agent", String::as_str) };
+        let why = if j.hint.why.is_empty() { String::new() } else { format!(": {}", j.hint.why) };
+        format!("{}. `{}` by {whose}{why} (waits for {})", j.id, what(&j.key), turns::time(now.saturating_sub(j.since).as_secs()))
+    }).collect();
+    ids.sort_unstable();
+    if jobs.lines.lock().unwrap().insert(session.into(), ids.clone()).is_some_and(|before| once && before == ids) {
+        return None;
+    }
+    let exe = crate::settings_window::hook_exe_path().map(|p| p.display().to_string()).unwrap_or_default();
+    Some(format!("Heavy jobs of this project that wait, first to last:\n{}\nYou lead, so if another one matters more, you may put them in \
+        order by number: \"{exe}\" --order <numbers> (in PowerShell put & in front). Mouse Alerts still decides when each starts. \
+        If two do the same, ask one agent to leave it.", lines.join("\n")))
+}
+
+/// The agent in one of the processes `pids` wants the jobs of its project in the order of `ids`.
+pub async fn order(app: AppHandle, pids: Vec<u32>, ids: Vec<u64>) -> Result<String, String> {
+    let session = crate::dock::in_process(&app, &pids).ok_or("Mouse Alerts doesn't know this agent.")?;
+    let project = crate::dock::project_of(&app, &session).unwrap_or_default();
+    if crate::room::leader(&app, &project).is_none_or(|(lead, _)| lead != session) {
+        return Err("Only the agent that leads this project can order its jobs.".into());
+    }
+    if !ids.is_empty() {
+        if !app.state::<Jobs>().board.lock().unwrap().reorder(&project, &ids) {
+            return Err("None of those wait in this project. They may have started.".into());
+        }
+        crate::boxlog::log(&format!("jobs: the lead of {project} ordered {ids:?}"));
+        if let Some(look) = look(&app, Duration::from_secs(5)).await {
+            admit(&app, &look);
+        }
+    }
+    let state = app.state::<Jobs>();
+    let board = state.board.lock().unwrap();
+    let now = since_start();
+    let line: Vec<String> = board.waiting(&project, now).iter().map(|j| format!("{}. {}", j.id, what(&j.key))).collect();
+    Ok(if line.is_empty() { "No job of this project waits now.".into() } else { format!("In line now, first to last:\n{}", line.join("\n")) })
+}
+
 /// An agent is about to run `ask.command`: hold it until its turn, or refuse it when that takes too long.
 pub async fn ask(app: AppHandle, ask: JobAsk) -> Turn {
     let jobs = app.state::<Jobs>();
-    let notes = || jobs.notes.lock().unwrap().remove(&ask.session_id).unwrap_or_default().join("\n\n");
+    let notes = || {
+        let mut all = jobs.notes.lock().unwrap().remove(&ask.session_id).unwrap_or_default();
+        all.extend(line_for(&app, &ask.session_id, true));
+        all.join("\n\n")
+    };
     // Our own command, which waits for a turn.
     if ask.command.contains("mouse-alerts-hook") {
         return Turn { go: true, ..Default::default() };
@@ -215,7 +272,8 @@ pub async fn ask(app: AppHandle, ask: JobAsk) -> Turn {
         say: format!(
             "Not started: {why}. This is no error, and your place in line is kept. Do other work first if you have any that isn't heavy. \
              Otherwise run this, which ends when it is your turn (in PowerShell put & in front; give it a timeout of an hour, or run it \
-             in the background):\n\"{exe}\" --turn {id}\nThen run your own command again, unchanged."
+             in the background):\n\"{exe}\" --turn {id}\nThen run your own command again, unchanged.{}",
+            line_for(&app, &ask.session_id, true).map(|line| format!("\n\n{line}")).unwrap_or_default()
         ),
     }
 }
@@ -258,10 +316,12 @@ pub fn shown(app: &AppHandle, look: &Look) -> Shown {
     let is_big = |j: &turns::Job| j.is_heavy || j.uses.cores > look.machine.cores * 0.1 || j.uses.ram > look.machine.ram / 32;
     // One that never showed a process is over, or waits for the user.
     let shows = |j: &&turns::Job| j.state == State::Waiting && !j.is_away(now) || j.pids().next().is_some() && is_big(j);
+    let mut listed: Vec<&turns::Job> = board.jobs.iter().filter(shows).collect();
+    listed.sort_by_key(|j| board.in_front(j.id, now)); // those that wait come in line
     Shown {
         push: limits.push, push_until: if turns.push_until > unix_ms() { turns.push_until } else { 0 }, on_battery: is_on_battery(), is_holding,
         turns_on: turns.on,
-        jobs: board.jobs.iter().filter(shows).map(|j| ShownJob {
+        jobs: listed.into_iter().map(|j| ShownJob {
             id: j.id, project: j.project.clone(), what: what(&j.key).into(), why: j.hint.why.clone(), is_waiting: j.state == State::Waiting,
             secs: now.saturating_sub(j.since).as_secs(), cpu: j.uses.cores * 100.0 / look.machine.cores, ram: j.uses.ram,
             waits_for: match j.state {

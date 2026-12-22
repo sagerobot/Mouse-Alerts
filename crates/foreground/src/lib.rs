@@ -191,6 +191,12 @@ pub fn process_started(pid: u32) -> Option<u64> {
     }
 }
 
+/// The ids of the processes above this one, the nearest first.
+#[cfg(windows)]
+pub fn processes_above() -> Vec<u32> {
+    ancestors().into_iter().map(|(pid, _)| pid).collect()
+}
+
 /// The process that started this one, not counting shells in between: agents run a hook through one.
 #[cfg(windows)]
 pub fn agent_process() -> Option<u32> {

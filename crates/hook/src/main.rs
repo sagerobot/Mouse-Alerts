@@ -186,6 +186,16 @@ fn await_turn(id: u64) {
     }
 }
 
+/// Run by the agent that leads a project: puts its waiting jobs in the order of `ids`, or lists them without any.
+fn order(ids: impl Iterator<Item = String>) {
+    let ids = ids.filter_map(|id| id.trim_matches(',').parse().ok()).collect();
+    match converse::<Told>(&ModMessage::Order { pids: foreground::processes_above(), ids }) {
+        Ok(Told { error: Some(error), .. }) => println!("Not changed: {error}"),
+        Ok(told) => println!("{}", told.text),
+        Err(_) => println!("Mouse Alerts isn't running."),
+    }
+}
+
 /// Fire-and-forget: hand a request to the daemon and return WITHOUT waiting for a response.
 /// Used for Stop notifications — the Stop hook must not block Claude from ending its turn,
 /// so we just push the alert and exit. `write_frame` flushes before the pipe is dropped.
@@ -344,6 +354,7 @@ fn main() {
         }
         (Some("--status"), Some(session_id)) => return report_status(session_id, args),
         (Some("--turn"), Some(id)) => return await_turn(id.parse().unwrap_or(0)),
+        (Some("--order"), first) => return order(first.into_iter().chain(args)),
         (Some("--await-reply"), Some(session)) => return await_reply(session),
         (Some("--listen"), Some(session)) => return listen(session),
         (Some("--prompted"), Some(session_id)) => {

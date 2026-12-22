@@ -352,6 +352,16 @@ impl Presenter for TauriPresenter {
         crate::jobs::done(&self.app, id);
     }
 
+    fn order(&self, pids: Vec<u32>, ids: Vec<u64>) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            match crate::jobs::order(app, pids, ids).await {
+                Ok(text) => Told { text, error: None },
+                Err(e) => Told { error: Some(e), ..Default::default() },
+            }
+        })
+    }
+
     fn await_turn(&self, id: u64) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
         Box::pin(crate::jobs::await_turn(self.app.clone(), id))
     }

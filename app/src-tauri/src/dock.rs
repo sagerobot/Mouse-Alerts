@@ -658,6 +658,13 @@ pub fn project_of(app: &AppHandle, session: &str) -> Option<String> {
     app.state::<Dock>().roster.lock().unwrap().get(session).map(|a| a.project.clone())
 }
 
+/// The agent that runs in one of these processes, the first that is one.
+pub fn in_process(app: &AppHandle, pids: &[u32]) -> Option<String> {
+    let dock = app.state::<Dock>();
+    let roster = dock.roster.lock().unwrap();
+    pids.iter().find_map(|pid| roster.agents.iter().find(|a| a.pid == *pid)).map(|a| a.session.clone())
+}
+
 /// The session, title and state of each agent in `project` that has a bubble.
 pub fn of_project(app: &AppHandle, project: &str) -> Vec<(String, String, Doing)> {
     app.state::<Dock>().roster.lock().unwrap().agents.iter()
