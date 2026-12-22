@@ -48,7 +48,7 @@ h1 { margin: 0; font-size: 1.05em; font-weight: 600; white-space: nowrap; overfl
 #doing { opacity: .8; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #doing[data-doing="working"] { color: var(--work); opacity: 1; }
 #doing[data-doing="working"]::before { content: ""; display: inline-block; box-sizing: border-box; width: .85em; height: .85em; margin-right: .5em; vertical-align: -.08em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; }
-.popped #doing[data-doing="working"]::before { animation: spin 1.1s linear infinite; }
+.popped #doing[data-doing="working"]::before { animation: spin 1.2s steps(12) infinite; }
 [data-still] #doing::before { animation: none !important; }
 #doing[data-doing="asking"] { color: var(--ask); opacity: 1; }
 #terminal, .earlier { flex: none; margin-right: 4px; padding: 4px 11px; font-size: .92em; border: 1px solid var(--line); border-radius: var(--r-s); background: none; cursor: pointer; }

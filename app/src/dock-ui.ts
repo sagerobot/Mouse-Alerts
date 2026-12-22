@@ -172,7 +172,7 @@ export function renderTools(open: (view: View) => void): HTMLElement {
 export type Place = { shape: "side" | "top" | "bottom" | "corner"; right: boolean; low: boolean };
 
 /** One turn of the ring that says an agent works; also in `dock.css`. */
-const SPIN_MS = 1400;
+const SPIN_MS = 1200;
 
 /** How everything looks, from `dock_state`. */
 export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean };

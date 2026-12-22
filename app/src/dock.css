@@ -43,8 +43,8 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 }
 .right .mark { left: auto; right: calc(37px * var(--b)); }
 .mark svg { display: block; width: 100%; height: 100%; }
-/* Only while someone can see it. */
-.out [data-doing="working"] .mark svg, .peeking .looking[data-doing="working"] .mark svg { animation: spin 1.4s linear var(--turned, 0s) infinite; }
+/* Only while someone can see it, and in steps: a smooth one redraws the whole window with every frame of the screen. */
+.out [data-doing="working"] .mark svg, .peeking .looking[data-doing="working"] .mark svg { animation: spin 1.2s steps(12) var(--turned, 0s) infinite; }
 @keyframes spin { to { rotate: 360deg; } }
 [data-still] .mark svg { animation: none !important; }
 .mark .fill { fill: currentColor; stroke: none; }

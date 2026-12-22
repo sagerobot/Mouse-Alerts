@@ -16,7 +16,7 @@
 .pieces { display: flex; gap: 3px; margin-top: 7px; }
 .pieces i { flex: 1; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--ma-fg) 18%, transparent); }
 .pieces [data-progress="done"] { background: var(--ok); }
-.pieces [data-progress="doing"] { background: var(--work); animation: at-work 1.6s ease-in-out infinite alternate; }
+.pieces [data-progress="doing"] { background: var(--work); animation: at-work 1.6s steps(8) infinite alternate; }
 @keyframes at-work { to { opacity: .45; } }
 .helper-face { flex: none; display: grid; place-items: center; width: 24px; height: 24px; box-sizing: border-box; border: 2px solid var(--ma-bg-solid); border-radius: var(--shape); background: hsl(var(--hue) 50% 42%); color: #fff; font-size: 9.5px; font-weight: 700; }
 
@@ -47,7 +47,7 @@
 :is(.helper-task, .helper-said) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 [aria-expanded="true"] > :is(.helper-task, .helper-said) { display: block; user-select: text; }
 .helper-now { position: relative; padding-left: 18px; color: var(--work); overflow-wrap: anywhere; }
-.helper-now::before { content: ""; position: absolute; left: 1px; top: .28em; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: spin 1.1s linear infinite; }
+.helper-now::before { content: ""; position: absolute; left: 1px; top: .28em; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: spin 1.2s steps(12) infinite; }
 @keyframes spin { to { rotate: 1turn; } }
 .helper-now small { opacity: .75; }
 .helper-now .long { color: var(--ask); opacity: 1; }
