@@ -3,7 +3,7 @@ import "./chat.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
-import { groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
+import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
 import { applyLook, applyPlace, cacheLeft, doingNow, hue, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Look, type View } from "./dock-ui";
 import { folderName, recentFolders, renderPast, titleOf, type Past } from "./home";
@@ -36,6 +36,8 @@ const WAIT_MS = 300;
 /** How many groups to show at first, and to add each time. */
 const PAGE = 60;
 const NEAR_END_PX = 80;
+/** With more unread messages than this, the chat offers to sum them up. */
+const MANY_UNREAD = 10;
 /** Long enough to stop a click that was on its way to whatever was there before. */
 const GUARD_MS = 600;
 /** The mouse can slip out for a moment without the chat going away. */
@@ -461,6 +463,8 @@ let isAway = false;
 let news = new Set<Item>();
 /** Where the news begins, for as long as the chat is out: a line above it says so. */
 let line: Item | undefined;
+/** The first of many unread messages. It stays while the user reads some of them. */
+let missed: Item | undefined;
 /** Seen here; the app may not know it yet. */
 const seen = new WeakSet<Item>();
 const looks = new WeakMap<Element, { start: number; end: number }>();
@@ -468,7 +472,7 @@ const said = () => [...list.children] as Shown[];
 
 /** The chat came out, or shows another agent: begin at what is new. */
 function arrive(): void {
-  [isArriving, line, news] = [true, undefined, new Set()];
+  [isArriving, line, missed, news] = [true, undefined, undefined, new Set()];
 }
 
 function showNews(): void {
@@ -493,6 +497,10 @@ function guide(): void {
   $("up").hidden = !above;
   $("up").textContent = `↑ ${above} unread`;
   $("seen").hidden = !news.size;
+  if (!news.size || (missed && !items.includes(missed))) missed = undefined;
+  if (news.size > MANY_UNREAD) missed ??= items.find((item) => news.has(item));
+  // A message would take the place of an answer to what it asks.
+  $("catch-up").hidden = !missed || !writable || !!asking || agents.find((a) => a.session === session)?.doing === "asking";
   $("down").hidden = isAtEnd();
   $("down").textContent = below ? `↓ ${below} new` : "↓ Latest";
 }
@@ -510,6 +518,11 @@ function markSeen(which: Item[]): void {
 $("up").addEventListener("click", () => { goTo(said().find((m) => m.classList.contains("unread"))!); });
 $("down").addEventListener("click", () => { talk.scrollTop = talk.scrollHeight; });
 $("seen").addEventListener("click", () => markSeen([...news]));
+$("catch-up").addEventListener("click", async () => {
+  if (!missed) return;
+  const [from, isWorking] = [session, agents.find((a) => a.session === session)?.doing === "working"];
+  if (await send(catchUp(items, missed, isWorking, new Date()), []) && from === session) markSeen([...news]);
+});
 window.setInterval(() => {
   if (!news.size || isAway || !document.body.classList.contains("popped")) return;
   const view = talk.getBoundingClientRect();
@@ -558,8 +571,8 @@ async function look(): Promise<void> {
   line ??= begins;
   if (isChanged || begins) draw();
   if (first) talk.scrollTop = talk.scrollHeight;
-  showNews();
   about(now);
+  showNews();
   isArriving = false;
   const start = begins && said().find((m) => m.group![0] === begins);
   if (start && start.getBoundingClientRect().top < talk.getBoundingClientRect().top) goTo(start);
@@ -743,10 +756,10 @@ async function attach(files: File[]): Promise<void> {
 }
 
 let sending = false;
-/** Send what is in the field, or `quick` instead, with the pictures. */
-async function send(quick?: string): Promise<void> {
-  const [text, pictures, to] = [quick ?? field.value.trim(), draft.pictures, session];
-  if (sending || !writable || (!text && !pictures.length)) return;
+/** Send what is in the field, or `quick` instead, with the pictures. False if it wasn't sent. */
+async function send(quick?: string, pictures = draft.pictures): Promise<boolean> {
+  const [text, to] = [quick ?? field.value.trim(), session];
+  if (sending || !writable || (!text && !pictures.length)) return false;
   sending = true;
   tell("Sending…");
   try {
@@ -754,7 +767,7 @@ async function send(quick?: string): Promise<void> {
     const kept = quick === undefined ? "" : field.value; // half-written text stays
     drafts.delete(to);
     if (to === session) {
-      draft = { text: kept, pictures: [] };
+      draft = { text: kept, pictures: draft.pictures.filter((p) => !pictures.includes(p)) };
       field.value = kept;
       offer(NOTHING);
       notesFrom = live?.notes.at(-1)?.id ?? 0;
@@ -765,8 +778,10 @@ async function send(quick?: string): Promise<void> {
       talk.scrollTop = talk.scrollHeight;
       leaveWithMouse();
     }
+    return true;
   } catch (error) {
     tell(`Not sent. ${error}`, true);
+    return false;
   } finally {
     sending = false;
   }

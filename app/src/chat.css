@@ -145,8 +145,8 @@ textarea:disabled { border-style: dashed; background: none; }
 .first-new::before { background: linear-gradient(currentColor 0 0) no-repeat 2.8em 50% / 100% 1px; }
 .first-new::after { top: calc(.5em + 42px * var(--s)); }
 .empty { margin: 22vh auto 0; text-align: center; opacity: .65; }
-#guide { position: relative; z-index: 1; flex: none; height: 0; display: flex; justify-content: center; align-items: flex-end; gap: 8px; pointer-events: none; }
-#guide button { flex: none; margin-bottom: 10px; padding: 5px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--ma-bg-solid); font-size: .88em; box-shadow: 0 3px 12px rgba(0, 0, 0, .45); cursor: pointer; pointer-events: auto; }
+#guide { position: relative; z-index: 1; flex: none; height: 0; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-end; gap: 0 8px; pointer-events: none; }
+#guide button { flex: none; margin-bottom: 10px; white-space: nowrap; padding: 5px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--ma-bg-solid); font-size: .88em; box-shadow: 0 3px 12px rgba(0, 0, 0, .45); cursor: pointer; pointer-events: auto; }
 #guide button[hidden] { display: none; }
 #guide button:hover { background: color-mix(in srgb, var(--ma-fg) 12%, var(--ma-bg-solid)); }
 #up { color: var(--new); }

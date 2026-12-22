@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { groups, merge, renderGroup, replies, show, unread, type Item } from "./chat-ui";
+import { catchUp, groups, merge, renderGroup, replies, show, unread, when, type Item } from "./chat-ui";
 import type { Agent } from "./dock-ui";
 
 const item = (who: Item["who"], text: string, more: Partial<Item> = {}): Item =>
@@ -46,6 +46,23 @@ describe("a message sent from here", () => {
     const sent = [{ text: "ok", after: 1 }, { text: "ok", after: 1 }, { text: "more", after: 1 }];
     expect(unread(sent, items).map((s) => s.text)).toEqual(["ok", "more"]);
     expect(unread(sent, items.slice(0, 2))).toEqual(sent);
+  });
+});
+
+describe("catching up", () => {
+  const now = new Date("2026-01-01T12:00:00Z");
+  const items = [item("user", "go"), item("step", "x", { at: "2026-01-01T11:00:00Z" }), item("agent", "Found\n the spot"), item("step", "y"), item("agent", "Done")];
+
+  it("tells since when, how many and where it begins", () => {
+    const text = catchUp(items, items[2], false, now);
+    expect(text).toContain(`since ${when(items[0].at, now)}, 2 messages ago. The first one I missed starts with: "Found the spot"`);
+    expect(text).not.toContain("go on");
+    expect(catchUp(items, items[2], true, now)).toContain("go on with your work");
+  });
+
+  it("works for a chat the user never saw, and quotes only the start", () => {
+    const long = [item("agent", "word ".repeat(100))];
+    expect(catchUp(long, long[0], false, now)).toMatch(/ 1 messages ago.*word…"/);
   });
 });
 

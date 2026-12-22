@@ -238,6 +238,8 @@ free. Finished turns still pop a box; the user wants to be told.
 - **The plan and the helpers** (`work.ts`) are the same in that card and above the chat's message field. What a
   helper was asked is read once from the start of its file, its report from OMP's `<Name>.md`.
 - **The settings** are a view of the chat window (`#settings`), opened by the gear or the tray icon.
+- **Catch me up** (`catchUp` in `chat-ui.ts`) sends a message like any other, and marks all read only once it was sent. It is
+  hidden while the agent asks something, since OMP closes its form when a message arrives.
 - **Right-clicking a bubble** puts a field in its card. The dock can't take the keyboard otherwise, so that
   clicking it leaves the user where they are; `dock_type` lets it for as long as they type.
 - **Starting an agent** (`start.ts`, `roles.rs`): folder, program, role. Our roles are in `app/src-tauri/roles/*.md`, the

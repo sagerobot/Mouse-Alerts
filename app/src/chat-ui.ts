@@ -64,6 +64,9 @@ export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
   speak?: (said: HTMLElement) => HTMLElement;
 };
 
+/** How much of a message is quoted, to find it by. */
+const MOST_QUOTED = 80;
+
 /** The conversation with `news` in it. Unchanged items stay the same objects. */
 export function merge(items: Item[], news: Pick<News, "items">): Item[] {
   return news.items.map((item, i) => item ?? items[i]).filter(Boolean);
@@ -123,6 +126,18 @@ export function unread(sent: { text: string; after: number }[], items: Item[]): 
     if (at >= 0) taken.add(at);
     return at < 0;
   });
+}
+
+/** What asks the agent to sum up what the user missed, which begins with `from`. */
+export function catchUp(items: Item[], from: Item, isWorking: boolean, now: Date): string {
+  const at = items.indexOf(from);
+  const before = items.slice(0, at).reverse().find((item) => item.who !== "step");
+  const count = items.slice(at).filter((item) => item.who === "agent").length;
+  const words = from.text.replace(/\s+/g, " ").trim();
+  const start = words.length > MOST_QUOTED ? `${words.slice(0, MOST_QUOTED).trimEnd()}…` : words;
+  return `I've been away since ${when((before ?? from).at, now)}, ${count} messages ago.${start && ` The first one I missed starts with: "${start}"`}\n\n`
+    + "Catch me up in a few short lines: what happened since then, what is done, and what you need from me."
+    + (isWorking ? " Then go on with your work." : "");
 }
 
 function element(tag: string, className: string, ...children: (Node | string)[]): HTMLElement {
