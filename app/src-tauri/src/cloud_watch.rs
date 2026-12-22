@@ -179,7 +179,7 @@ fn save_tracker(tracker: &Tracker) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(text) = serde_json::to_string(tracker) {
-        let _ = std::fs::write(path, text);
+        let _ = crate::store::replace(&path, text);
     }
 }
 

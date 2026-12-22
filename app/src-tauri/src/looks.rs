@@ -77,7 +77,7 @@ pub fn set_chat_look(app: AppHandle, session: String, name: String, tint: Option
     with(&app, |all| {
         put(all, key, &name, tint, now);
         let file = file().ok_or("no settings folder")?;
-        std::fs::write(file, serde_json::to_vec(all).map_err(|e| e.to_string())?).map_err(|e| format!("It couldn't be saved: {e}"))
+        crate::store::replace(&file, serde_json::to_vec(all).map_err(|e| e.to_string())?).map_err(|e| format!("It couldn't be saved: {e}"))
     })?;
     crate::dock::changed(&app);
     Ok(())

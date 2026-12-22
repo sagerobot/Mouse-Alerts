@@ -24,6 +24,7 @@ mod presenter;
 mod roles;
 mod room;
 mod settings_window;
+mod store;
 mod updater;
 mod jobs;
 mod load;

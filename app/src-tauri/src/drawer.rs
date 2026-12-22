@@ -214,7 +214,7 @@ fn agree(project: &Path, what: String) -> Result<(), String> {
     let mut all = agreed();
     all.entry(project.to_string_lossy().into_owned()).or_default().insert(what);
     let file = agreed_file().ok_or("no settings folder")?;
-    std::fs::write(file, serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    crate::store::replace(&file, serde_json::to_vec_pretty(&all).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 // ---- the page ----

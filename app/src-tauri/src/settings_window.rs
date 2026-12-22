@@ -112,7 +112,7 @@ pub(crate) fn persist(cfg: &classify::Config) {
         let dir = dir.join("mouse-alerts");
         let _ = std::fs::create_dir_all(&dir);
         if let Ok(s) = cfg.to_toml() {
-            let _ = std::fs::write(dir.join("config.toml"), s);
+            let _ = crate::store::replace(&dir.join("config.toml"), s);
         }
     }
 }

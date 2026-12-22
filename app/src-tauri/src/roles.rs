@@ -66,10 +66,8 @@ fn own(file: &Path) -> Result<Vec<Role>, String> {
 }
 
 fn keep(file: &Path, roles: &[Role]) -> Result<(), String> {
-    let new = file.with_extension("new");
     std::fs::create_dir_all(file.parent().unwrap_or(file)).map_err(|e| e.to_string())?;
-    std::fs::write(&new, serde_json::to_vec_pretty(roles).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&new, file).map_err(|e| e.to_string())
+    crate::store::replace(file, serde_json::to_vec_pretty(roles).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 fn save(file: &Path, mut role: Role) -> Result<Role, String> {

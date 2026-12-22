@@ -265,7 +265,7 @@ fn save(app: &AppHandle) {
     let mut all = news.unread.lock().unwrap();
     all.retain(|session, _| sessions.contains(session));
     if let Some((file, json)) = file().zip(serde_json::to_vec(&*all).ok()) {
-        let _ = std::fs::write(file, json);
+        let _ = crate::store::replace(&file, json);
     }
 }
 

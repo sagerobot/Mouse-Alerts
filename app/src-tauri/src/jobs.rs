@@ -509,7 +509,7 @@ fn tick(app: &AppHandle) {
         board.observe(&look.running, &agents, since_start(), look.secs);
         if board.jobs.len() != known {
             if let (Some(file), Ok(text)) = (file("jobs.json"), serde_json::to_string(&board.history)) {
-                let _ = std::fs::write(file, text);
+                let _ = crate::store::replace(&file, text);
             }
         }
         board.odd(&look.machine, |session| is_idle(app, session), since_start()).into_iter()

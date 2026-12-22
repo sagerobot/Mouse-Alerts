@@ -738,7 +738,7 @@ fn file() -> Option<PathBuf> {
 
 fn save(app: &AppHandle) {
     if let Some((file, json)) = file().zip(serde_json::to_vec(&app.state::<Dock>().roster.lock().unwrap().agents).ok()) {
-        let _ = std::fs::write(file, json);
+        let _ = crate::store::replace(&file, json);
     }
 }
 

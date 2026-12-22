@@ -311,7 +311,7 @@ impl Rooms {
         if room.last > 0 || room.lead.is_some() || !room.names.is_empty() {
             if let Some((file, json)) = file(project).zip(serde_json::to_vec(room).ok()) {
                 let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-                let _ = std::fs::write(file, json);
+                let _ = crate::store::replace(&file, json);
             }
         }
         done
