@@ -524,20 +524,19 @@ const goTo = (message: Element) => {
   followed = isAtEnd();
 };
 
-/** The way to what is new, when it is out of sight. */
+/** How much is unread, and the way to it when it is out of sight. The number is all of it: scrolling doesn't change it, reading does. */
 function guide(): void {
   const view = talk.getBoundingClientRect();
-  const above = said().filter((m) => m.classList.contains("unread") && m.getBoundingClientRect().top < view.top - 4).length;
-  const below = said().filter((m) => m.classList.contains("unread") && m.getBoundingClientRect().top >= view.bottom).length;
-  $("up").hidden = !above;
-  $("up").textContent = `↑ ${above} unread`;
+  const tops = said().filter((m) => m.classList.contains("unread")).map((m) => m.getBoundingClientRect().top);
+  $("up").hidden = !tops.some((top) => top < view.top - 4);
   $("seen").hidden = !news.size;
+  $("seen").textContent = `${news.size} unread · Mark all read`;
   if (!news.size || (missed && !items.includes(missed))) missed = undefined;
   if (news.size > MANY_UNREAD) missed ??= items.find((item) => news.has(item));
   // A message would take the place of an answer to what it asks.
   $("catch-up").hidden = !missed || !writable || !!asking || agents.find((a) => a.session === session)?.doing === "asking";
   $("down").hidden = isAtEnd();
-  $("down").textContent = below ? `↓ ${below} new` : "↓ Latest";
+  $("down").textContent = tops.some((top) => top >= view.bottom) ? "↓ Unread" : "↓ Latest";
 }
 
 function markSeen(which: Item[]): void {
@@ -564,7 +563,21 @@ window.setInterval(() => {
   markSeen(said().filter((m) => news.has(m.group![0]) && isRead(m, view, SEE_MS, looks)).map((m) => m.group![0]));
 }, SEE_MS);
 
+/** What the mouse rests on is read, as in the dock; not what only passes under it while scrolling. */
+const DWELL_MS = 250;
+const DWELL_SCROLLED_MS = 900;
+let dwelling: number | undefined;
+function dwell(ms: number): void {
+  window.clearTimeout(dwelling);
+  if (!news.size) return;
+  dwelling = window.setTimeout(() => {
+    const message = list.querySelector<Shown>(":scope > .unread:hover");
+    if (message && !isAway) markSeen([message.group![0]]);
+  }, ms);
+}
+
 const list = document.createElement("div");
+list.addEventListener("mousemove", (e) => { if (e.movementX || e.movementY) dwell(DWELL_MS); }); // the browser sends one without a move after scrolling
 const waiting = document.createElement("div");
 const empty = Object.assign(document.createElement("div"), { className: "empty", hidden: true });
 const earlier = Object.assign(document.createElement("button"), { className: "earlier", textContent: "Show earlier messages", hidden: true });
@@ -579,6 +592,7 @@ let followed = true;
 talk.addEventListener("scroll", () => {
   followed = isAtEnd();
   guide();
+  dwell(DWELL_SCROLLED_MS);
 });
 const following = new ResizeObserver(() => { if (followed) talk.scrollTop = talk.scrollHeight; });
 following.observe(list);

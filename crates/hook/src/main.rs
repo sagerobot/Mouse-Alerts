@@ -249,10 +249,10 @@ fn listen(session_id: String) {
     println!("{}", json!(answer.unwrap_or(ReplyAnswer { again: true, ..Default::default() })));
 }
 
-/// Whether a reply typed in the box can reach this session: our mod announces itself through the
-/// first variable (`2` if it takes pictures too), and a one-shot `claude -p` run ends without ever taking another prompt.
-fn can_reply(mod_flag: Option<&str>, entrypoint: Option<&str>) -> bool {
-    matches!(mod_flag, Some("1" | "2")) && entrypoint != Some("sdk-cli")
+/// Whether a reply typed in the box can reach this session: our mod announces itself with this
+/// variable (`2` if it takes pictures too).
+fn can_reply(mod_flag: Option<&str>) -> bool {
+    matches!(mod_flag, Some("1" | "2"))
 }
 
 /// Append a one-line diagnostic to `%TEMP%\mouse-alerts-hook.log` (best-effort, never fails
@@ -322,12 +322,19 @@ fn has_background_tasks(v: &Value) -> bool {
     v["background_tasks"].as_array().map_or(false, |a| !a.is_empty())
 }
 
+/// A script runs it (`codex exec`, `claude -p`): it ends with its first turn, so nothing waits for the user.
+fn is_one_shot(transcript: Option<&str>, entrypoint: Option<&str>) -> bool {
+    let is_exec = || {
+        let first: Value = transcript?.lines().next().and_then(|line| serde_json::from_str(line).ok())?;
+        Some(first["type"] == "session_meta" && first["payload"]["source"] == "exec")
+    };
+    entrypoint == Some("sdk-cli") || is_exec().unwrap_or(false)
+}
+
 /// Build the provider-specific fire-and-forget waiting alert from a Stop payload.
-fn stop_notification(v: &Value, provider: Provider) -> Request {
+fn stop_notification(v: &Value, provider: Provider, transcript: Option<&str>) -> Request {
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
     let (project, project_dir) = resolve_project(&cwd);
-    // Read the transcript file AT MOST ONCE; both helpers share the contents.
-    let transcript = v["transcript_path"].as_str().and_then(|p| std::fs::read_to_string(p).ok());
     Request {
         kind: RequestKind::Notification,
         project,
@@ -338,7 +345,7 @@ fn stop_notification(v: &Value, provider: Provider) -> Request {
             Provider::Codex => "Codex is waiting for you",
         }.to_string(),
         detail: String::new(),
-        last_message: read_last_message(v, transcript.as_deref()),
+        last_message: read_last_message(v, transcript),
         has_background_tasks: has_background_tasks(v),
         session_id: v["session_id"].as_str().unwrap_or("").to_string(),
         agent_id: v["agent_id"].as_str().unwrap_or("").to_string(),
@@ -382,10 +389,14 @@ fn main() {
     // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
     // a Stop hook that writes decision JSON could prevent Claude from stopping.
     if v["hook_event_name"].as_str() == Some("Stop") {
-        let mut req = stop_notification(&v, provider);
+        let transcript = v["transcript_path"].as_str().and_then(|p| std::fs::read_to_string(p).ok());
+        let mut req = stop_notification(&v, provider, transcript.as_deref());
+        if is_one_shot(transcript.as_deref(), std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()) {
+            log_invocation(&format!("event=Stop project={} -> a script's, left alone", req.project));
+            return;
+        }
         let mod_flag = std::env::var("MOUSE_ALERTS_REPLY").ok();
-        req.can_reply = !req.session_id.is_empty()
-            && can_reply(mod_flag.as_deref(), std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref());
+        req.can_reply = !req.session_id.is_empty() && can_reply(mod_flag.as_deref());
         req.can_attach = req.can_reply && mod_flag.as_deref() == Some("2");
         log_invocation(&format!("event=Stop project={} -> notify", req.project));
         notify_daemon(&req);
@@ -469,7 +480,7 @@ mod tests {
             "cwd": r"C:\Users\me\Git Repos\Mouse Alerts",
             "last_assistant_message": "All done — over to you."
         });
-        let req = stop_notification(&v, Provider::Claude);
+        let req = stop_notification(&v, Provider::Claude, None);
         assert_eq!(req.kind, RequestKind::Notification);
         assert_eq!(req.project, "Mouse Alerts");
         assert_eq!(req.summary, "Claude is waiting for you");
@@ -485,17 +496,18 @@ mod tests {
         assert_eq!((from_sub.session_id.as_str(), from_sub.agent_id.as_str()), ("s1", "ab41"));
         let main = parse_hook_input(&json!({ "session_id": "s1", "tool_name": "Bash", "cwd": "/p", "tool_input": {} }));
         assert!(main.agent_id.is_empty());
-        let stop = stop_notification(&json!({ "session_id": "s2", "cwd": "/p" }), Provider::Claude);
+        let stop = stop_notification(&json!({ "session_id": "s2", "cwd": "/p" }), Provider::Claude, None);
         assert_eq!(stop.session_id, "s2");
     }
 
     #[test]
-    fn replies_need_the_mod_and_a_session_that_stays_open() {
-        assert!(can_reply(Some("1"), Some("cli")));
-        assert!(can_reply(Some("1"), Some("claude-vscode")));
-        assert!(!can_reply(Some("1"), Some("sdk-cli"))); // claude -p
-        assert!(!can_reply(None, Some("cli")));
-        assert!(can_reply(Some("2"), Some("cli")));
+    fn what_a_script_runs_is_no_news() {
+        let meta = |source: Value| json!({ "type": "session_meta", "payload": { "source": source } }).to_string() + "\n{}";
+        assert!(is_one_shot(Some(&meta(json!("exec"))), None));
+        assert!(!is_one_shot(Some(&meta(json!("cli"))), None));
+        assert!(!is_one_shot(Some(&meta(json!({ "subagent": "review" }))), None));
+        assert!(is_one_shot(None, Some("sdk-cli"))); // claude -p
+        assert!(!is_one_shot(None, Some("cli")) && !is_one_shot(Some("not json"), None));
     }
 
     #[test]
@@ -504,7 +516,7 @@ mod tests {
             ["mouse-alerts-hook.exe", "--provider", "codex"].into_iter().map(String::from),
         );
         assert!(provider == Provider::Codex);
-        let req = stop_notification(&json!({ "cwd": r"C:\proj" }), provider);
+        let req = stop_notification(&json!({ "cwd": r"C:\proj" }), provider, None);
         assert_eq!(req.summary, "Codex is waiting for you");
     }
 
@@ -575,7 +587,7 @@ mod tests {
             "cwd": r"C:\proj\Mouse Alerts",
             "last_assistant_message": "Choose: 1. Subagent-Driven development"
         });
-        let req = stop_notification(&v, Provider::Claude);
+        let req = stop_notification(&v, Provider::Claude, None);
         assert_eq!(req.last_message, "Choose: 1. Subagent-Driven development");
     }
 
@@ -608,9 +620,9 @@ mod tests {
     #[test]
     fn stop_notification_carries_background_tasks_flag() {
         let v = json!({"hook_event_name": "Stop", "cwd": "/p", "background_tasks": [{"id": 1}]});
-        assert!(stop_notification(&v, Provider::Claude).has_background_tasks);
+        assert!(stop_notification(&v, Provider::Claude, None).has_background_tasks);
         let v2 = json!({"hook_event_name": "Stop", "cwd": "/p"});
-        assert!(!stop_notification(&v2, Provider::Claude).has_background_tasks);
+        assert!(!stop_notification(&v2, Provider::Claude, None).has_background_tasks);
     }
 
     #[test]

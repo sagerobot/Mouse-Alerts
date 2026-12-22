@@ -148,7 +148,7 @@ in `background_tasks`, so the suppression above covers it.
 The `Stop` hook still raises the alert and still never waits. The mod only carries the answer:
 
 1. `session.start` sets `MOUSE_ALERTS_REPLY=2` (`1`: an older mod, no pictures); the hook exe inherits it and sends `can_reply`
-   (not for `claude -p`, which never takes another prompt).
+   (not for `claude -p`, which never takes another prompt, and is left alone like `codex exec`: `is_one_shot`).
 2. `turn.complete` (main agent, not aborted) runs `mouse-alerts-hook.exe --await-reply <session>`,
    which holds a pipe connection until that session's alert ends. `server::reply::ReplyDesk` matches
    the two by session id. The daemon answers `again` after 540 s because `$.process.run` stops at 600.

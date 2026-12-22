@@ -272,9 +272,9 @@ export function show(target: HTMLElement, list: Item[][], on: ChatHandlers): voi
   }
 }
 
-const READ_MS = 1000;
-const READ_CHAR_MS = 12;
-const READ_MOST_MS = 5000;
+const READ_MS = 700;
+const READ_CHAR_MS = 6;
+const READ_MOST_MS = 2500;
 
 /**
  * Whether the user had the time to see `message`: both its first and its last line were in `view` for
