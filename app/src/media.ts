@@ -33,19 +33,19 @@ export function mediaButton(button: HTMLButtonElement): () => Promise<void> {
     button.setAttribute("aria-label", button.title);
   }
 
-  /** A site's own logo, or else the picture of the video or song. */
-  async function drawLogo({ app, title, site }: Media): Promise<void> {
-    const key = site ?? `${app}\n${title}`;
+  /** The logo of the site, or else the icon of the program. */
+  async function drawLogo({ app, site }: Media): Promise<void> {
+    const key = site ?? app;
     if (key === logoOf) return;
     logoOf = key;
     logo.innerHTML = (site && LOGOS[site]) || NOTE;
     if (site) return;
-    const art = await invoke<ArrayBuffer>("media_art", { app }).catch(() => undefined);
-    if (!art || key !== logoOf) return;
-    const img = new Image();
-    img.src = URL.createObjectURL(new Blob([art]));
-    await img.decode().then(() => { if (key === logoOf) logo.replaceChildren(img); }, () => {});
-    URL.revokeObjectURL(img.src);
+    const pixels = await invoke<ArrayBuffer>("media_icon", { app }).catch(() => undefined);
+    if (!pixels || key !== logoOf) return;
+    const size = Math.sqrt(pixels.byteLength / 4);
+    const icon = Object.assign(document.createElement("canvas"), { width: size, height: size });
+    icon.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(pixels), size), 0, 0);
+    logo.replaceChildren(icon);
   }
 
   button.addEventListener("mousedown", (e) => e.preventDefault()); // the message field keeps the keyboard

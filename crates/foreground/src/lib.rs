@@ -509,17 +509,19 @@ pub struct Media {
 }
 
 /// The site whose page shows `title`, by the titles of the open windows. A browser doesn't say which of
-/// its pages is playing, and only names the page in front.
-fn site_showing(title: &str, windows: &[String]) -> Option<&'static str> {
+/// its pages is playing, and only names the page in front. `Some(None)`: it is there, but on no site we know.
+fn site_showing(title: &str, windows: &[String]) -> Option<Option<&'static str>> {
     const SITES: [&str; 3] = ["youtube", "twitch", "netflix"];
     let title = title.trim();
     if title.is_empty() {
         return None;
     }
-    windows.iter().filter_map(|w| w.split_once(title)).find_map(|(before, after)| {
+    let mut showing = windows.iter().filter_map(|w| w.split_once(title)).map(|(before, after)| {
         let rest = format!("{before} {after}").to_lowercase();
         SITES.into_iter().find(|site| rest.contains(site))
-    })
+    }).peekable();
+    showing.peek()?;
+    Some(showing.flatten().next())
 }
 
 #[cfg(windows)]
@@ -545,7 +547,7 @@ pub fn now_playing() -> Option<Media> {
         GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as SessionManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
     };
-    /// The title last seen on a site's page, for when another page is in front of it.
+    /// The app and the site it was last seen playing from: the next video mostly starts there too, with another page in front.
     static SEEN: Mutex<Option<(String, &'static str)>> = Mutex::new(None);
 
     let is_playing = |s: &Session| s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == PlaybackStatus::Playing);
@@ -561,9 +563,9 @@ pub fn now_playing() -> Option<Media> {
         let site = if is_spotify_app_id(&app) { Some("spotify") } else {
             let mut seen = SEEN.lock().unwrap();
             if let Some(site) = site_showing(&title, &window_titles()) {
-                *seen = Some((title.clone(), site));
+                *seen = site.map(|site| (app.clone(), site));
             }
-            seen.as_ref().filter(|(of, _)| *of == title).map(|(_, site)| *site)
+            seen.as_ref().filter(|(of, _)| *of == app).map(|(_, site)| *site)
         };
         Ok(Media { app, title, artist: properties.Artist()?.to_string(), playing: is_playing(&session), site })
     })().ok()
@@ -579,21 +581,47 @@ fn media_of(app: &str) -> windows::core::Result<windows::Media::Control::GlobalS
         .ok_or_else(windows::core::Error::empty)
 }
 
-/// The picture that goes with what `app` has on.
+/// How large `app_icon` is, in pixels each way.
+pub const ICON_PX: i32 = 64;
+
+/// The icon of `app` as the Start menu shows it, for the name Windows calls it by: its pixels as RGBA, row by row.
 #[cfg(windows)]
-pub fn media_art(app: &str) -> Option<Vec<u8>> {
-    use windows::Storage::Streams::DataReader;
-    (|| -> windows::core::Result<Vec<u8>> {
-        let stream = media_of(app)?.TryGetMediaPropertiesAsync()?.get()?.Thumbnail()?.OpenReadAsync()?.get()?;
-        let reader = DataReader::CreateDataReader(&stream)?;
-        let mut bytes = vec![0; reader.LoadAsync(stream.Size()? as u32)?.get()? as usize];
-        reader.ReadBytes(&mut bytes)?;
-        Ok(bytes)
-    })().ok().filter(|bytes| !bytes.is_empty())
+pub fn app_icon(app: &str) -> Option<Vec<u8>> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{DeleteObject, GetDC, GetDIBits, ReleaseDC, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS};
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY};
+    let mut pixels = vec![0u8; (ICON_PX * ICON_PX * 4) as usize];
+    let rows = unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED); // fails if this thread has it already
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{app}")), None).ok()?;
+        let picture = item.GetImage(SIZE { cx: ICON_PX, cy: ICON_PX }, SIIGBF_ICONONLY).ok()?;
+        let mut format = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: ICON_PX, biHeight: -ICON_PX, biPlanes: 1, biBitCount: 32, ..Default::default()
+            },
+            ..Default::default()
+        };
+        let screen = GetDC(None);
+        let rows = GetDIBits(screen, picture, 0, ICON_PX as u32, Some(pixels.as_mut_ptr().cast()), &mut format, DIB_RGB_COLORS);
+        ReleaseDC(None, screen);
+        let _ = DeleteObject(picture);
+        rows
+    };
+    // It comes as BGRA, with the colors multiplied by how solid they are.
+    for p in pixels.chunks_exact_mut(4) {
+        p.swap(0, 2);
+        let solid = p[3] as u32;
+        if solid > 0 {
+            p[..3].iter_mut().for_each(|c| *c = (*c as u32 * 255 / solid).min(255) as u8);
+        }
+    }
+    (rows == ICON_PX && pixels.iter().any(|b| *b != 0)).then_some(pixels)
 }
 
 #[cfg(not(windows))]
-pub fn media_art(_app: &str) -> Option<Vec<u8>> { None }
+pub fn app_icon(_app: &str) -> Option<Vec<u8>> { None }
 
 /// Pause what `app` has on, or go on with it.
 #[cfg(windows)]
@@ -803,9 +831,10 @@ mod tests {
     #[test]
     fn a_site_counts_only_when_its_window_shows_what_plays() {
         let windows = ["(3) Cheese Heist 👀 - YouTube — Mozilla Firefox".to_string(), "The youtube of cheese - Notes".into()];
-        assert_eq!(site_showing("Cheese Heist 👀", &windows), Some("youtube"));
+        assert_eq!(site_showing("Cheese Heist 👀", &windows), Some(Some("youtube")));
         assert_eq!(site_showing("Another song", &windows), None);
-        assert_eq!(site_showing("The youtube of cheese", &windows), None); // only in the title of the video itself
+        assert_eq!(site_showing("The youtube of cheese", &windows), Some(None)); // only in the title of the video itself
+        assert_eq!(site_showing("Not in front", &windows), None);
         assert_eq!(site_showing("", &windows), None);
     }
 

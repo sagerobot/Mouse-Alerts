@@ -8,7 +8,7 @@
 .flat.bottom #media { top: auto; bottom: 0; }
 #media .logo { width: calc(32px * var(--t)); height: calc(32px * var(--t)); border-radius: 9px; overflow: hidden; filter: grayscale(.7); opacity: .7; transition: filter 200ms, opacity 200ms; }
 #media.playing .logo { filter: none; opacity: 1; }
-#media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#media canvas { display: block; width: 100%; height: 100%; }
 #media .play {
   display: grid; place-items: center; width: calc(34px * var(--t)); height: calc(34px * var(--t)); border-radius: 50%;
   background: color-mix(in srgb, var(--ma-fg) 12%, transparent); transition: background 120ms, scale 120ms;

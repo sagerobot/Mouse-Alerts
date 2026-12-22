@@ -416,7 +416,7 @@ pub fn run() {
             chat::chat_picture,
             chat::chat_view_picture,
             media::now_playing,
-            media::media_art,
+            media::media_icon,
             media::play_or_pause,
             chat::chat_write,
             viewer::view_picture,

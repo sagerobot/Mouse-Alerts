@@ -11,10 +11,10 @@ pub async fn now_playing() -> Option<Media> {
     bounded(foreground::now_playing).await.flatten()
 }
 
-/// The picture of what `app` plays.
+/// The icon of `app`: a square of RGBA pixels.
 #[tauri::command]
-pub async fn media_art(app: String) -> Result<tauri::ipc::Response, String> {
-    bounded(move || foreground::media_art(&app)).await.flatten().map(tauri::ipc::Response::new).ok_or_else(|| "no picture".into())
+pub async fn media_icon(app: String) -> Result<tauri::ipc::Response, String> {
+    bounded(move || foreground::app_icon(&app)).await.flatten().map(tauri::ipc::Response::new).ok_or_else(|| "no icon".into())
 }
 
 /// Pause what `player` plays, or go on with it.
