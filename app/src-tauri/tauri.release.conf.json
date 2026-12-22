@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "createUpdaterArtifacts": false,
+    "resources": {
+      "../../target/dist-hook/release/mouse-alerts-hook.exe": "mouse-alerts-hook.exe"
+    }
+  }
+}

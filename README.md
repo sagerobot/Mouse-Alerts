@@ -57,15 +57,19 @@ Your click **is** the decision — the terminal prompt does not also appear. The
 
 ## Install
 
-See **[docs/INSTALL.md](docs/INSTALL.md)** for full steps. In short:
+1. Download the installer from the **[latest release](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** and run it. It isn't signed, so Windows may show a warning: choose **More info → Run anyway**.
+2. Start **Mouse Alerts** from the Start menu. It sits in the system tray and starts at login from then on.
+3. Left-click the tray icon → **General**, then set up Claude Code and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each.
+4. Right-click the tray icon → **Test box** to see one.
 
-1. Build the binaries:
-   ```sh
-   cargo build --release -p hook         # the hook Claude runs
-   cd app && npm install && npm run tauri build   # the daemon + installers
-   ```
-2. Left-click the tray icon → **General**, then set up Claude Code and/or Codex integration. The app safely merges into `~/.claude/settings.json` and `~/.codex/hooks.json`.
-3. The daemon autostarts at login; or run it now from `target\release\app.exe`, or install via `target\release\bundle\`.
+### Building it yourself
+
+```sh
+cargo build --release -p hook                             # the hook the agent runs
+cd app && npm install && npx tauri build --no-bundle      # the daemon
+```
+
+Then run `target\release\app.exe`. See **[docs/INSTALL.md](docs/INSTALL.md)** for the details and for setting up the hooks by hand.
 
 > **Rebuilding the daemon later:** always use the Tauri CLI — `cd app && npx tauri build --no-bundle` — and **stop the running daemon first** (it locks `target\release\app.exe`). Plain `cargo build --release` produces a broken *dev-mode* binary whose UI can't load (a blank "can't reach localhost" page). See [CLAUDE.md](CLAUDE.md) for the full build/deploy notes.
 
@@ -81,9 +85,8 @@ This is a polling integration because the [official Codex Cloud documentation](h
 
 ## Updating
 
-There are no packaged releases yet: pull the latest code and rebuild as above. The in-app updater
-is written but switched off until releases are published
-([docs/RELEASING.md](docs/RELEASING.md)).
+Quit Mouse Alerts from the tray, then download and run the newer installer. The in-app updater is
+written but still switched off ([docs/RELEASING.md](docs/RELEASING.md)).
 
 ---
 
@@ -168,7 +171,8 @@ The headless crates are fully unit-tested; the box UI is tested with Vitest.
 ## Disable / uninstall
 
 - **Pause it:** remove the integration in **General**, disable **Watch Codex Cloud**, and/or right-click the tray icon → **Quit**.
-- **Stop autostart:** delete the `Mouse Alerts` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (or use the bundled uninstaller if you installed via MSI/NSIS).
+- **Stop autostart:** turn off **General → Launch at login**.
+- **Uninstall:** first remove the Claude Code and Codex integrations in **General**, or the agents will keep calling a program that is gone. Then uninstall it from Windows Settings.
 
 If the daemon isn't running, approvals safely fall back to the normal terminal prompt.
 

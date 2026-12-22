@@ -5,7 +5,7 @@ const base: UpdateStatus = { enabled: true, currentVersion: "0.1.0", state: "idl
 
 describe("updateStatusText", () => {
   it("summarizes each state", () => {
-    expect(updateStatusText({ ...base, state: "disabled" })).toMatch(/dev build/i);
+    expect(updateStatusText({ ...base, state: "disabled" })).toMatch(/GitHub/);
     expect(updateStatusText({ ...base, state: "uptodate" })).toMatch(/up to date/i);
     expect(updateStatusText({ ...base, state: "available", version: "0.2.0" })).toMatch(/0\.2\.0/);
     expect(updateStatusText({ ...base, state: "downloading", progress: 42 })).toMatch(/42/);
@@ -15,10 +15,10 @@ describe("updateStatusText", () => {
 });
 
 describe("buildUpdatesSection", () => {
-  it("shows a muted note and no buttons on a dev build", () => {
+  it("shows a muted note and no buttons without the updater", () => {
     const el = buildUpdatesSection({ ...base, enabled: false, state: "disabled" });
     expect(el.querySelector("[data-action='update_check']")).toBeNull();
-    expect(el.textContent).toMatch(/dev build/i);
+    expect(el.textContent).toMatch(/GitHub/);
   });
 
   it("shows Check now when enabled and up to date", () => {

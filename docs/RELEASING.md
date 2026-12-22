@@ -1,5 +1,19 @@
 # Releasing Mouse Alerts
 
+## The short version (what releases use now)
+
+    powershell -File scripts/build-release.ps1
+
+This builds `target/dist/release/bundle/nsis/Mouse Alerts_X.Y.Z_x64-setup.exe`, with the hook
+inside. It doesn't touch `target/release`, so the daily daemon can keep running. Bump `version` in
+`app/src-tauri/tauri.conf.json`, `app/package.json` and `Cargo.toml` first, then upload the file
+with `gh release create vX.Y.Z`.
+
+These releases can't update themselves. The rest of this page is for switching that on; it needs a
+signing key, and `createUpdaterArtifacts` removed from `app/src-tauri/tauri.release.conf.json`.
+
+## Self-updating releases
+
 The daemon can update itself from GitHub Releases (Tauri updater plugin). This is the
 by-hand process for cutting a release. Automate later if desired.
 
@@ -35,7 +49,9 @@ by-hand process for cutting a release. Automate later if desired.
        cd app
        npx tauri build --features updater
 
-   Artifacts land under `app/src-tauri/target/release/bundle/nsis/`:
+   Pass `--config src-tauri/tauri.release.conf.json` as well, or the installer has no hook in it.
+
+   Artifacts land under `target/release/bundle/nsis/`:
    - `Mouse Alerts_X.Y.Z_x64-setup.exe`
    - `Mouse Alerts_X.Y.Z_x64-setup.exe.sig`
    - `latest.json`

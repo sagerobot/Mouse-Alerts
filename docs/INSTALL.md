@@ -9,6 +9,10 @@ Mouse Alerts is a two-part tool:
 
 ---
 
+> **Most people don't need this page.** The [installer](https://github.com/sagerobot/Mouse-Alerts/releases/latest)
+> contains both parts; the steps are in the [README](../README.md#install). This is for building
+> it yourself, or for setting up the hooks by hand.
+
 ## 1. Build
 
 ### Hook client

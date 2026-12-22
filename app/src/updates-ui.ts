@@ -18,7 +18,7 @@ export type UpdateStatus = {
 
 export function updateStatusText(s: UpdateStatus): string {
   switch (s.state) {
-    case "disabled": return "Updates are managed by your dev build.";
+    case "disabled": return "This version doesn't update itself. New ones are on GitHub, under Releases.";
     case "checking": return "Checking for updates…";
     case "downloading": return `Downloading… ${Math.round(s.progress ?? 0)}%`;
     case "ready": return "Update ready — restart to finish.";
@@ -42,7 +42,7 @@ export function buildUpdatesSection(s: UpdateStatus): HTMLElement {
 
   let controls = "";
   if (!s.enabled) {
-    // dev build: status line only, no buttons
+    // built without the updater: status line only, no buttons
     controls = "";
   } else if (s.state === "available") {
     const notes = s.notes ? `<pre class="sp-updates-notes">${escapeHtml(s.notes)}</pre>` : "";
