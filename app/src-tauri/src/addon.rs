@@ -100,7 +100,7 @@ impl Addon {
 mod tests {
     use super::*;
 
-    const EXE: &str = r"C:\Users\sager\Git Repos\Mouse Alerts\mouse-alerts-hook.exe";
+    const EXE: &str = r"C:\Users\me\Git Repos\Mouse Alerts\mouse-alerts-hook.exe";
 
     fn home(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("ma-addon-{name}-{}", std::process::id()))
@@ -118,7 +118,7 @@ mod tests {
         addon.refresh();
         assert!(addon.is_current());
         let js = std::fs::read_to_string(addon.dir.join("hooks/register.js")).unwrap();
-        assert!(js.contains(r#"const HOOK = "C:\\Users\\sager\\Git Repos\\Mouse Alerts\\mouse-alerts-hook.exe";"#));
+        assert!(js.contains(r#"const HOOK = "C:\\Users\\me\\Git Repos\\Mouse Alerts\\mouse-alerts-hook.exe";"#));
 
         std::fs::write(addon.dir.join("notes.txt"), "mine").unwrap();
         addon.remove().unwrap();

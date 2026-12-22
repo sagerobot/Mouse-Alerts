@@ -25,6 +25,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
   takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
 - **Dock** (2026-12): every running Claude Code and OMP session at the screen edge, and what it is doing.
   Point at one for its current step, to-do list and sub-agents; click it for its whole chat, and write to it.
+  The chat can be resized, and a right-click sends a quick message. Works over fullscreen video, not in games.
 - **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
@@ -55,11 +56,6 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - With two or more project windows open, a stronger "go to project X" cue when an alert comes from a
   different window than the one you're in. (The box already shows the project name; this makes the
   hand-off more directed.)
-
-### 6. Smarter "waiting" alert
-- The `Stop` payload carries `last_assistant_message`. Use it to **show the actual question** in the
-  box, and/or fire **only on real questions** (detect a question in the message) instead of on every
-  turn-end.
 
 ---
 

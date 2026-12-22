@@ -203,7 +203,7 @@ mod tests {
         let req = Request {
             kind: RequestKind::Approval,
             project: "Mouse Alerts".into(),
-            project_dir: r"C:\Users\sager\Git Repos\Mouse Alerts".into(),
+            project_dir: r"C:\Users\me\Git Repos\Mouse Alerts".into(),
             tool: "Bash".into(),
             summary: "Run the test suite".into(),
             detail: "npm test".into(),

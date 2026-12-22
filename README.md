@@ -1,40 +1,67 @@
 # Mouse Alerts
 
-**An approval box that appears at your mouse cursor — even over fullscreen video — so you never miss a Claude Code, Codex or OMP prompt again.**
+**When your coding agent needs you, the question pops up at your mouse, even over fullscreen video. For Claude Code, [OMP](https://github.com/can1357/oh-my-pi) and Codex on Windows 11.**
 
-When you vibe-code with an agent on a second monitor and watch something on your main screen, it's easy to miss that it is waiting for you to approve a tool. Mouse Alerts replaces the agent's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
+I let an agent work on one monitor and watch something on the other. Then I'd look over and find it had been waiting ten minutes for a yes. So now the question comes to me: approve it, answer it or write back, and never leave the video.
 
-![A normal approval and a dangerous one, over a video](docs/images/approvals.webp)
+**[Download](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** · **[Try it on the page](https://sagerobot.onrender.com/practical/mouse-alerts/)** (the real boxes, in your browser)
 
-> Windows 11 only. Built with Tauri v2 (Rust + WebView2 + TypeScript).
+![The bubbles at the edge of the screen, one agent's to-do list, and an approval box, all over a movie](docs/images/overview.webp)
 
 ---
 
 ## What it does
 
-- **Box at your cursor, over fullscreen video.** A frameless, always-on-top window appears at the mouse the instant Claude needs approval.
-- **Adaptive detail.** Normal actions get a calm one-liner with **Approve** / **Deny**. Dangerous actions turn **red**, auto-expand to show the full command, and briefly disable Approve so you can't reflex-click something destructive.
-- **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
-- **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
-- **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're looking at that project's own VS Code window or OMP terminal tab.)
-- **Reply from the box.** When the agent finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. You can attach pictures too. (Claude Code and OMP.)
-- **Shows all your agents at once.** Push the mouse to the left edge of the screen and a bubble slides out for each Claude Code and OMP session: working, needs you, finished or stopped. Point at one to see what it is doing right now, its to-do list and its sub-agents. The rest of the time nothing shows, except a small curve at the edge while someone is waiting for you: orange for a question or approval, green for something finished you haven't seen. Drag the bubbles to another edge if you like; they stay away from full-screen games and video. Turn it off under **Focus** in the settings.
-- **Chat without the terminal.** Click a bubble to open that agent's whole conversation, with the pictures you sent and the ones it looked at, and write to it, even while it is working. It pops out of the dock; press Enter to send and it tucks itself away again, or pin it to keep it open. Drag its edges to make it the size you like. For a quick follow-up, right-click the bubble and type. It all works over fullscreen video, and stays out of the way in fullscreen games. An agent that is asking you something brings its box back instead, even after you closed it. All of it is read from the files Claude Code and OMP already keep on your PC.
-- **Leaves you alone about sub-agents.** Only the agent you're talking to pops a box. When it is just waiting for its helpers, nothing pops until they're all done.
-- **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. An agent that finishes ten turns while you're away leaves one notice, not ten.
-- **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears under your cursor, and the second half of a double-click can't approve the next request.
-- **Pauses your video when you come back.** When Claude finishes a turn or asks a question and you click **OK** on the box, it can pause whatever's playing and drop it out of fullscreen — so you land back at the terminal without fumbling. The exit-fullscreen part is off by default, and a one-switch **Game Mode** disables both while you game. Ignoring an alert leaves your video untouched, and tool approvals never pause it.
-- **Never auto-approves.** The tool itself makes no decisions. If anything goes wrong (daemon down, etc.) it safely falls back to the normal terminal prompt — you're never stuck and never silently approved.
-- **Repairs itself.** If the box fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
-- **Autostarts at login.** Runs quietly in your system tray.
-- **Codex Cloud watcher (optional).** Polls the signed-in Codex CLI every 30 seconds and alerts once when a cloud task completes, fails, or needs input. It is off by default because `codex cloud` is experimental.
+| | Claude Code | OMP | Codex |
+|---|---|---|---|
+| Approve or deny at your mouse | Yes | Yes | Yes |
+| Tells you when it's done | Yes | Yes | Yes |
+| Answer its questions in the box | Yes | Yes | In the terminal |
+| Reply from the box | Yes | Yes | In the terminal |
+| Bubbles and chat at the edge | Yes | Yes | Not yet |
+
+### Approve at your mouse
+
+![A normal approval and a dangerous one](docs/images/approvals.webp)
+
+- **Normal actions** get one line with **Approve** and **Deny**.
+- **Dangerous ones turn red**, show the whole command, and hold Approve for a moment so you read it first. That covers deleting files, rewriting git history, installing things or changing the system, and touching secrets or files outside the project. You can edit all four lists.
+- **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
+- **It never approves anything by itself.** If the app isn't running or something breaks, the normal terminal prompt takes over.
+- **One box at a time**, approvals first. Sub-agents don't pop boxes, and an agent that finishes ten turns while you're away leaves one notice, not ten.
+
+### Answer from the box
+
+![Replying from the box](docs/images/reply.webp)
+
+- **Reply** when an agent is done: the box shows what it said, with a field to answer in and one-click replies. You can attach pictures.
+- **Questions with options** show their options. Pick one, or type your own answer.
+- **Going back to the terminal?** Click **OK** and it can pause your video on the way, and drop it out of fullscreen if you turn that on. **Game mode** switches both off.
+
+### All your agents at the edge
+
+![One agent's whole chat, popped out of the dock](docs/images/chat.webp)
+
+- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve while someone is waiting for you: orange for a question or approval, green for something finished you haven't seen.
+- **Point at a bubble** to see what it is doing right now, its to-do list and its helpers.
+- **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send and it tucks itself away, or pin it to keep it open. Drag its edges to resize it.
+- **Right-click it** for a quick message, without opening the chat.
+- It works over fullscreen video and stays out of fullscreen games. Drag the bubbles to another edge if you like, or turn them off under **Focus** in the settings.
+
+![A quick message to one agent](docs/images/quick-message.webp)
+
+### And
+
+- **It stays on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Only two extras go online, AI-written reply suggestions and the Codex Cloud watcher, and both are off until you turn them on.
+- **It repairs itself.** If a box fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
+- **It starts with Windows** and sits in the tray.
 
 ---
 
 ## How it works
 
-Mouse Alerts has two pieces and hooks into Claude Code or Codex's built-in
-`PermissionRequest` hook (plus `Stop` for the waiting nudge):
+Mouse Alerts has two pieces. In Claude Code and Codex it uses the built-in
+`PermissionRequest` hook (plus `Stop` for the waiting box):
 
 ```
 Claude or Codex needs approval for a tool (Bash, Write, Edit, ...)
@@ -102,7 +129,7 @@ written but still switched off ([docs/RELEASING.md](docs/RELEASING.md)).
 
 ## Using it
 
-Once installed, just use Claude Code normally. When it needs approval:
+Once installed, just use your agent normally. When it needs you:
 
 - **Calm box** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
 - **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
@@ -110,11 +137,9 @@ Once installed, just use Claude Code normally. When it needs approval:
 
 - **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. The buttons under the field come from the message itself: the choices it lists, the things it says you can say, or yes and no. The add-ons ask agents to end a question with a few replies to choose from; you can turn that off in Settings > Quick Replies. A dashed one is the agent's own guess at your next message (Claude Code and OMP make it anyway, so it costs nothing extra); press Tab to edit it first. To add pictures, paste them, drop them on the box, or click the picture button. Click any picture to pop it out bigger. Scroll to zoom, drag to move around, and click outside it or press Esc to put it back. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
 
-![Replying to Claude from the box](docs/images/reply.webp)
-
 The box appears wherever your mouse is, clamped to stay fully on one monitor. Drag it by its top bar to move it; a box you've moved doesn't close itself when your mouse leaves. If the agent stops waiting (you cancelled it, or answered in the terminal), the box goes away by itself.
 
-![The question nudge, and the "waiting for you" box with its pause-media button](docs/images/question-and-waiting.webp)
+![A question with its options](docs/images/question.webp)
 
 ---
 
@@ -173,6 +198,8 @@ crates/
   protocol/    wire types + named-pipe framing (shared)
   classify/    risk classifier + TOML config
   foreground/  "is the right VS Code window focused?" suppression
+  transcript/  reads the chats the agents keep, for the dock and the chat
+  suggest/     the optional AI-written reply suggestions
   hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)
 claude-mod/    the Claude Code plugin that carries your replies back

@@ -515,7 +515,7 @@ mod tests {
     use super::*;
 
     fn cfg() -> Config { Config::default() }
-    const PROJ: &str = r"C:\Users\sager\Git Repos\Mouse Alerts";
+    const PROJ: &str = r"C:\Users\me\Git Repos\Mouse Alerts";
 
     #[test]
     fn plain_test_command_is_normal() {
@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn env_file_is_secret() {
-        let c = classify("Write", r"C:\Users\sager\Git Repos\Mouse Alerts\.env", PROJ, &cfg());
+        let c = classify("Write", r"C:\Users\me\Git Repos\Mouse Alerts\.env", PROJ, &cfg());
         assert!(c.dangerous);
         assert!(c.reasons.iter().any(|r| r.contains("Secret")));
     }
@@ -560,13 +560,13 @@ mod tests {
 
     #[test]
     fn write_inside_project_is_normal() {
-        let c = classify("Write", r"C:\Users\sager\Git Repos\Mouse Alerts\src\main.rs", PROJ, &cfg());
+        let c = classify("Write", r"C:\Users\me\Git Repos\Mouse Alerts\src\main.rs", PROJ, &cfg());
         assert!(!c.dangerous, "reasons: {:?}", c.reasons);
     }
 
     #[test]
     fn adjacent_directory_is_outside_project() {
-        let c = classify("Write", r"C:\Users\sager\Git Repos\Mouse Alerts-evil\secret.txt", PROJ, &cfg());
+        let c = classify("Write", r"C:\Users\me\Git Repos\Mouse Alerts-evil\secret.txt", PROJ, &cfg());
         assert!(c.dangerous);
         assert!(c.reasons.iter().any(|r| r.contains("Outside")));
     }
@@ -637,14 +637,14 @@ mod tests {
     #[test]
     fn dot_dot_cannot_escape_the_project() {
         for path in [
-            r"C:\Users\sager\Git Repos\Mouse Alerts\..\Other\a.rs", "../Other/a.rs",
+            r"C:\Users\me\Git Repos\Mouse Alerts\..\Other\a.rs", "../Other/a.rs",
             "/c/Windows/win.ini", "/etc/hosts",
         ] {
             assert!(reasons("Write", path).contains("Outside"), "missed: {path}");
         }
         for path in [
-            "src/main.rs", r"src\..\README.md", "/c/Users/sager/Git Repos/Mouse Alerts/a.rs",
-            r"c:\users\SAGER\git repos\mouse alerts\a.rs",
+            "src/main.rs", r"src\..\README.md", "/c/Users/me/Git Repos/Mouse Alerts/a.rs",
+            r"c:\users\ME\git repos\mouse alerts\a.rs",
         ] {
             assert_eq!(reasons("Edit", path), "", "false alarm: {path}");
         }

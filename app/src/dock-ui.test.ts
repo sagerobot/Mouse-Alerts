@@ -22,7 +22,7 @@ suite("face", () => {
     expect(face(agent({ title: "🗂️ REPOS: Build the dock" }))).toBe("🗂️");
     expect(face(agent({ title: "Build the dock 🗂️" }))).toBe("MA");
     expect(face(agent({ project: "gridworks" }))).toBe("GR");
-    expect(face(agent({ project: "critterra-design" }))).toBe("CD");
+    expect(face(agent({ project: "color-designer" }))).toBe("CD");
     expect(face(agent({ project: "" }))).toBe("?");
   });
 });

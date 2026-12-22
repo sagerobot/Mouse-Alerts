@@ -442,7 +442,7 @@ mod tests {
     fn parses_a_bash_tool_use() {
         let v = json!({
             "tool_name": "Bash",
-            "cwd": r"C:\Users\sager\Git Repos\Mouse Alerts",
+            "cwd": r"C:\Users\me\Git Repos\Mouse Alerts",
             "tool_input": { "command": "npm test", "description": "Run the test suite" }
         });
         let req = parse_hook_input(&v);
@@ -469,7 +469,7 @@ mod tests {
     fn stop_event_builds_a_waiting_notification() {
         let v = json!({
             "hook_event_name": "Stop",
-            "cwd": r"C:\Users\sager\Git Repos\Mouse Alerts",
+            "cwd": r"C:\Users\me\Git Repos\Mouse Alerts",
             "last_assistant_message": "All done — over to you."
         });
         let req = stop_notification(&v, Provider::Claude);

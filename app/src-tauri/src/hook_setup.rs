@@ -143,7 +143,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const EXE: &str = r"C:\Users\sager\Git Repos\Mouse Alerts\target\release\mouse-alerts-hook.exe";
+    const EXE: &str = r"C:\Users\me\Git Repos\Mouse Alerts\target\release\mouse-alerts-hook.exe";
 
     #[test]
     fn register_from_empty_builds_both_events() {
@@ -261,9 +261,9 @@ mod tests {
         // spaces — same location as the exec-form path, so it must read Connected, not StalePath.
         let s = json!({ "hooks": { "PermissionRequest": [
             { "matcher": PERMISSION_MATCHER, "hooks": [{ "type": "command",
-              "command": "\"C:\\Users\\sager\\Git Repos\\Mouse Alerts\\target\\release\\mouse-alerts-hook.exe\"" }] }
+              "command": "\"C:\\Users\\me\\Git Repos\\Mouse Alerts\\target\\release\\mouse-alerts-hook.exe\"" }] }
         ]}});
-        assert_eq!(status(&s, r"C:\Users\sager\Git Repos\Mouse Alerts\target\release\mouse-alerts-hook.exe"), HookStatus::Connected);
+        assert_eq!(status(&s, r"C:\Users\me\Git Repos\Mouse Alerts\target\release\mouse-alerts-hook.exe"), HookStatus::Connected);
     }
 
     #[test]
