@@ -66,6 +66,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-updater",
  "tokio",
+ "turns",
  "uuid",
  "windows 0.58.0",
 ]
@@ -4108,6 +4109,14 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "turns"
+version = "0.2.0"
+dependencies = [
+ "classify",
+ "serde",
+]
 
 [[package]]
 name = "typeid"

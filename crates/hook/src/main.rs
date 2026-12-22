@@ -1,6 +1,6 @@
 use protocol::{
-    read_frame, write_frame, AgentStatus, Decision, ModMessage, ReplyAnswer, QuestionOption, QuestionSpec, Request, RequestKind,
-    Response, PIPE_NAME,
+    read_frame, write_frame, AgentStatus, Decision, JobAsk, ModMessage, ReplyAnswer, QuestionOption, QuestionSpec, Request, RequestKind,
+    Response, Told, Turn, PIPE_NAME,
 };
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
@@ -142,6 +142,48 @@ fn ask_daemon(req: &Request) -> Response {
             read_frame(&mut pipe)
         })
         .unwrap_or_else(|_| Decision::Ask.into())
+}
+
+fn converse<T: serde::de::DeserializeOwned>(message: &ModMessage) -> std::io::Result<T> {
+    let mut pipe = open_pipe()?;
+    write_frame(&mut pipe, message)?;
+    read_frame(&mut pipe)
+}
+
+/// How long a command may be held right here. Both programs give a hook 10 minutes, and Codex runs the command after that.
+const HOLD_SECS: u64 = 540;
+
+/// Before a command: wait for its turn. Prints nothing when it may just run, also when nobody answers.
+fn before_command(v: &Value) -> Option<Value> {
+    let turn: Turn = converse(&ModMessage::Job(JobAsk {
+        session_id: v["session_id"].as_str().unwrap_or_default().into(),
+        project: resolve_project(v["cwd"].as_str().unwrap_or_default()).0,
+        pid: foreground::agent_process().unwrap_or(0),
+        command: v["tool_input"]["command"].as_str()?.into(),
+        wait_secs: HOLD_SECS,
+    })).ok()?;
+    turn_to_output(&turn)
+}
+
+fn turn_to_output(turn: &Turn) -> Option<Value> {
+    let mut output = json!({ "hookEventName": "PreToolUse" });
+    if !turn.go {
+        output["permissionDecision"] = json!("deny");
+        output["permissionDecisionReason"] = json!(turn.say);
+    } else if !turn.say.is_empty() {
+        output["additionalContext"] = json!(turn.say);
+    } else {
+        return None;
+    }
+    Some(json!({ "hookSpecificOutput": output }))
+}
+
+/// Run by an agent whose command was refused: ends when it is its turn.
+fn await_turn(id: u64) {
+    match converse::<Turn>(&ModMessage::AwaitTurn { id }) {
+        Ok(turn) => println!("{}", turn.say),
+        Err(_) => println!("Mouse Alerts isn't running anymore. Run your command."),
+    }
 }
 
 /// Fire-and-forget: hand a request to the daemon and return WITHOUT waiting for a response.
@@ -301,6 +343,7 @@ fn main() {
             return notify_daemon(&ModMessage::Guessed { session_id, text: args.next().unwrap_or_default() });
         }
         (Some("--status"), Some(session_id)) => return report_status(session_id, args),
+        (Some("--turn"), Some(id)) => return await_turn(id.parse().unwrap_or(0)),
         (Some("--await-reply"), Some(session)) => return await_reply(session),
         (Some("--listen"), Some(session)) => return listen(session),
         (Some("--prompted"), Some(session_id)) => {
@@ -338,6 +381,23 @@ fn main() {
         return;
     }
 
+    match v["hook_event_name"].as_str() {
+        Some("PreToolUse") => {
+            if let Some(out) = before_command(&v) {
+                println!("{out}");
+            }
+            return;
+        }
+        Some(event @ ("SessionStart" | "SubagentStart")) => {
+            let told: Told = converse(&ModMessage::Rules).unwrap_or_default();
+            if !told.text.is_empty() {
+                println!("{}", json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": told.text } }));
+            }
+            return;
+        }
+        _ => {}
+    }
+
     // Default (PermissionRequest): show the box, pipe the decision back.
     let req = parse_hook_input(&v);
     let resp = ask_daemon(&req);
@@ -354,6 +414,15 @@ mod tests {
     use super::*;
     use protocol::{Decision, RequestKind};
     use serde_json::json;
+
+    #[test]
+    fn a_turn_stops_a_command_only_when_it_says_so() {
+        let turn = |go, say: &str| turn_to_output(&Turn { go, id: 1, say: say.into() }).map(|v| v["hookSpecificOutput"].clone());
+        assert_eq!(turn(true, ""), None);
+        assert_eq!(turn(true, "note"), Some(json!({ "hookEventName": "PreToolUse", "additionalContext": "note" })));
+        assert_eq!(turn(false, "busy"),
+            Some(json!({ "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "busy" })));
+    }
 
     #[test]
     fn parses_a_bash_tool_use() {

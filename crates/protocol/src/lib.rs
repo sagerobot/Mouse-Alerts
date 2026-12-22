@@ -77,12 +77,45 @@ pub enum ModMessage {
     Status(AgentStatus),
     /// The agent for the whole PC has something to say to another session, and the user agreed. Gets a [`Told`].
     Tell { session_id: String, text: String },
+    /// The agent for the whole PC opens a chat for the user: `program` in `folder` as `role`, or going on with
+    /// `session`. Gets a [`Told`] with its session, if it is known yet.
+    OpenChat { folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String },
+    /// The agent is about to run a command. Gets a [`Turn`], at most `wait_secs` later.
+    Job(JobAsk),
+    /// That command came back.
+    JobDone { id: u64 },
+    /// Hold the line until it is this job's turn. Gets a [`Turn`].
+    AwaitTurn { id: u64 },
+    /// What agents should know about sharing the PC. Gets a [`Told`] with it in `text`.
+    Rules,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JobAsk {
+    pub session_id: String,
+    pub project: String,
+    /// The agent's process.
+    pub pid: u32,
+    pub command: String,
+    pub wait_secs: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Turn {
+    /// Run it. When not, `say` is why, and what to do instead.
+    pub go: bool,
+    /// 0 for a command that nobody keeps track of.
+    pub id: u64,
+    /// For the agent to read; may be empty.
+    pub say: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Told {
     /// Why it didn't get there.
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -19,9 +19,33 @@ const KINDS: [(&str, &str); 4] = [("svg", "image/svg+xml"), ("png", "image/png")
 /// Where other people's icons are.
 const SKIP: [&str; 9] = ["node_modules", "target", "dist", "build", "vendor", "venv", "test", "tests", "docs"];
 
-/// What was found for each project.
+/// What was found for each project, and the one an agent put in place for it, with when.
 #[derive(Default)]
-pub struct Icons(Mutex<HashMap<PathBuf, Option<PathBuf>>>);
+pub struct Icons(Mutex<HashMap<PathBuf, Option<PathBuf>>>, Mutex<HashMap<PathBuf, Placed>>);
+
+type Placed = Option<(PathBuf, std::time::SystemTime)>;
+
+/// The icon in `.mouse-alerts` of `project`: the place that `drawer-guide.md` gives agents for it.
+fn placed(project: &Path) -> Placed {
+    KINDS.iter().map(|(kind, _)| project.join(".mouse-alerts").join(format!("icon.{kind}"))).find_map(|file| {
+        let about = file.metadata().ok().filter(|m| m.is_file() && (1..=MOST_BYTES).contains(&m.len()))?;
+        Some((file, about.modified().ok()?))
+    })
+}
+
+/// Show it when an agent puts an icon in place for the project of one of `sessions`, or takes it away.
+pub async fn watch(app: &AppHandle, sessions: &[String]) {
+    let mut is_new = false;
+    for session in sessions {
+        let Some(project) = project_of(app, session).await else { continue };
+        let now = placed(&project);
+        let before = app.state::<Icons>().1.lock().unwrap().insert(project, now.clone());
+        is_new |= before.is_some_and(|b| b != now);
+    }
+    if is_new {
+        let _ = app.emit("ma://icon", ());
+    }
+}
 
 /// The project that `folder` is in: the nearest one upward with a `.git`, else itself.
 pub fn root(folder: &Path) -> PathBuf {
@@ -110,6 +134,9 @@ async fn icon_of(app: AppHandle, project: PathBuf) -> Value {
                 return json!({ "url": url, "chosen": true });
             }
         }
+        if let Some(url) = placed(&project).and_then(|(file, _)| as_url(&file)) {
+            return json!({ "url": url });
+        }
         let icons = app.state::<Icons>();
         let known = icons.0.lock().unwrap().get(&project).cloned();
         let found = known.unwrap_or_else(|| {
@@ -172,6 +199,9 @@ mod tests {
         put("public/favicon.ico");
         put("public/favicon.svg");
         assert_eq!(own(&dir), Some(dir.join("public/favicon.svg")));
+        assert_eq!(placed(&dir), None);
+        put(".mouse-alerts/icon.png");
+        assert_eq!(placed(&dir).unwrap().0, dir.join(".mouse-alerts/icon.png"));
         put(".git/HEAD");
         assert_eq!(root(&dir.join("app/icons")), dir);
         std::fs::remove_dir_all(dir).unwrap();

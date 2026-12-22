@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{AgentStatus, Decision, ReplyAnswer, Request, RequestKind, Response, Told};
+use protocol::{AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Told, Turn};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
@@ -314,7 +314,38 @@ impl Presenter for TauriPresenter {
 
     fn tell(&self, session: String, text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
-        Box::pin(async move { Told { error: crate::chat::chat_write(app, session, text, Vec::new()).await.err() } })
+        Box::pin(async move { Told { error: crate::chat::chat_write(app, session, text, Vec::new()).await.err(), ..Default::default() } })
+    }
+
+    fn open_chat(&self, folder: String, program: String, role: String, session: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            let opened = if session.is_empty() {
+                crate::roles::start_agent(app, folder, program, role).await
+            } else {
+                crate::omp::omp_start(app, folder, Some(session)).await.map(Some)
+            };
+            match opened {
+                Ok(session) => Told { text: session.unwrap_or_default(), error: None },
+                Err(e) => Told { error: Some(e), ..Default::default() },
+            }
+        })
+    }
+
+    fn job(&self, ask: JobAsk) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
+        Box::pin(crate::jobs::ask(self.app.clone(), ask))
+    }
+
+    fn job_done(&self, id: u64) {
+        crate::jobs::done(&self.app, id);
+    }
+
+    fn await_turn(&self, id: u64) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
+        Box::pin(crate::jobs::await_turn(self.app.clone(), id))
+    }
+
+    fn rules(&self) -> String {
+        crate::jobs::rule(&self.app.state::<crate::settings_window::AppState>().config.lock().unwrap()).unwrap_or_default().into()
     }
 
     fn guessed(&self, session: &str, text: String) {

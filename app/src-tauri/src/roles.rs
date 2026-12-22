@@ -15,6 +15,14 @@ const OPENER: &str = "The user just started you with the instructions you were g
     End with asking what they want, and offer two or three short things to begin with that fit this project. \
     Do not start on any of them and change nothing until they answer.";
 
+/// The same for one without a brief: an agent gets its bubble with its first turn, so an empty chat would be nowhere to be found.
+fn greeter(folder: &str) -> String {
+    let name = Path::new(folder).file_name().unwrap_or_default().to_string_lossy();
+    format!("The user just opened this chat in the project {name} and has not said anything yet. \
+        Say hello in one short sentence that names the project, and ask what they want to do. \
+        Use no tools, read nothing, and start on nothing until they answer.")
+}
+
 /// `Role` in `start.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Role {
@@ -145,15 +153,14 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
     };
     let session = uuid::Uuid::new_v4().to_string();
     let file = brief.map(|b| write_brief(&session, &b)).transpose()?;
-    let opener = file.is_some().then_some(OPENER);
+    let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
     let path = file.map(|f| f.to_string_lossy().into_owned());
     let run: Vec<String> = match program.as_str() {
-        "omp" => return crate::omp::start_new(&app, &folder, session, opener).await.map(Some),
+        "omp" => return crate::omp::start_new(&app, &folder, session, Some(&opener)).await.map(Some),
         "claude" => ["claude", "--session-id", &session].map(String::from).into_iter()
-            .chain(path.into_iter().flat_map(|p| ["--append-system-prompt-file".into(), p, OPENER.into()])).collect(),
+            .chain(path.into_iter().flat_map(|p| ["--append-system-prompt-file".into(), p])).chain([opener]).collect(),
         // It has no way to add to its instructions from a file, so it reads them first.
-        "codex" => std::iter::once("codex".to_string())
-            .chain(path.map(|p| format!("Read {p} first. It says how to work in this whole chat. {OPENER}"))).collect(),
+        "codex" => vec!["codex".into(), path.map_or(opener.clone(), |p| format!("Read {p} first. It says how to work in this whole chat. {opener}"))],
         _ => return Err("Not a program this can start.".into()),
     };
     if !Path::new(&folder).is_dir() {

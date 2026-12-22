@@ -400,7 +400,7 @@ pub fn drawer_guide() -> Option<PathBuf> {
 pub fn rule() -> Option<String> {
     let guide = guide_file()?;
     Some(format!("The user has a drawer beside this chat, with buttons and controls for the project. When you make something \
-        they will want to launch, look at or adjust again, offer to put it there: {} says how.", guide.display()))
+        they will want to launch, look at or adjust again, offer to put it there: {} says how. It also says where the project's icon goes, which the user sees on the bubble of this chat.", guide.display()))
 }
 
 #[cfg(test)]

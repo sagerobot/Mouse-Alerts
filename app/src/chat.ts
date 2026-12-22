@@ -18,7 +18,7 @@ import { readPicture, type Picture } from "./picture";
 import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
-import { height, renderBrood } from "./brood";
+import { fanOut, groups as spots, renderStacks, stayInside } from "./stack";
 import { projectDrawer } from "./drawer";
 import { rightClickPastes } from "./paste";
 
@@ -84,23 +84,14 @@ async function refresh(): Promise<void> {
   }
   const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
   tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
-  $("agents").replaceChildren(...bubbles.flatMap((b, i) => [b, ...renderBrood(agents[i], i, openHelper)]), tools);
-  document.body.style.setProperty("--count", String(height(agents)));
+  const nav = $("agents");
+  const fanned = nav.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;
+  nav.replaceChildren(...renderStacks(agents, bubbles, fanned, session), tools);
+  nav.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
+  document.body.style.setProperty("--count", String(spots(agents).length));
 }
-
-/** The helper to show once its card is there. */
-let wanted = "";
-/** Show what `helper` of `which` does, or all of them. */
-async function openHelper(which: string, helper: string): Promise<void> {
-  await pick(which);
-  if (which !== session) return;
-  const opened = openedIn(session, drawWork);
-  if (helper && !opened.has(helper)) opened.toggle(helper);
-  wanted = helper;
-  drawnWork = "";
-  work.open = true;
-  drawWork();
-}
+$("agents").addEventListener("mouseover", (e) => fanOut($("agents"), (e.target as Element).closest(".agent")));
+$("agents").addEventListener("mouseleave", () => fanOut($("agents"), null));
 
 /** Show the conversation of `which`; resolves once it is there. */
 async function pick(which: string): Promise<void> {
@@ -197,7 +188,7 @@ const starter = new Starter($("home-list"), {
     const as = role ? ` as ${role.name}` : "";
     if (program === "omp") return void start(folder, () => invoke<string>("start_agent", { folder, program, role: role?.id ?? "" }), `Starting OMP${as} in ${folderName(folder)}…`);
     invoke("start_agent", { folder, program, role: role?.id ?? "" })
-      .then(() => homeNote(program === "claude" ? "Claude Code opened in a terminal. Its bubble comes once it starts to work." : "Codex opened in a terminal."), (error) => homeNote(String(error), true));
+      .then(() => homeNote(program === "claude" ? "Claude Code opened in a terminal. Its bubble comes when it says hello." : "Codex opened in a terminal."), (error) => homeNote(String(error), true));
   },
 });
 
@@ -369,7 +360,7 @@ $("more").addEventListener("click", () => {
 });
 
 async function makeDrawer(): Promise<void> {
-  send(`Make a drawer for this project: buttons and controls beside this chat that I can use. Read ${await invoke<string>("drawer_guide")} for how. `
+  send(`Make a drawer for this project: buttons and controls beside this chat that I can use. Read ${await invoke<string>("drawer_guide")} for how, and check there that the project's icon is in the right place. `
     + "Look at what there is to launch, open or adjust here, put the few most useful things in, and tell me what they do.");
 }
 
@@ -625,10 +616,6 @@ function drawWork(): void {
   const at = body.scrollTop;
   body.replaceChildren(...(g && work.open ? renderWorkPanel(g, Date.now(), openedIn(session, drawWork)) : []));
   body.scrollTop = at;
-  const card = wanted && [...body.querySelectorAll<HTMLElement>(".helper-card")].find((c) => c.dataset.name === wanted);
-  if (!card) return;
-  wanted = "";
-  card.scrollIntoView({ block: "nearest" });
 }
 work.addEventListener("toggle", drawWork);
 
@@ -844,9 +831,6 @@ async function pop(): Promise<void> {
   document.body.classList.add("out", "instant");
   const { session: which, view: home } = await invoke<Place>("chat_session");
   await Promise.race([home ? goHome(home) : pick(which), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
-  const helper = localStorage.getItem("helper");
-  localStorage.removeItem("helper");
-  if (helper !== null && which) openHelper(which, helper);
   level(await invoke<number>("chat_pop"));
   (view === "past" ? search : field).focus();
   // A hidden window has drawn nothing yet: start from a frame that is on the screen.

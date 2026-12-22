@@ -22,6 +22,7 @@ mod presenter;
 mod roles;
 mod settings_window;
 mod updater;
+mod jobs;
 mod load;
 mod usage;
 mod viewer;
@@ -325,6 +326,7 @@ pub fn run() {
         .manage(icons::Icons::default())
         .manage(usage::Usage::default())
         .manage(load::Meter::default())
+        .manage(jobs::Jobs::default())
         .manage(voice::Voice::default())
         .manage(drawer::Drawers::default())
         .manage(pc::Pc::default())
@@ -378,6 +380,8 @@ pub fn run() {
             icons::save_icon,
             usage::usage,
             load::pc_load,
+            jobs::job_do,
+            jobs::set_push,
             voice::dictate,
             pc::pc_start,
             pc::pc_notes,
@@ -511,6 +515,7 @@ pub fn run() {
             tauri::async_runtime::spawn(news::run(app.handle().clone()));
             tauri::async_runtime::spawn(omp::run(app.handle().clone()));
             tauri::async_runtime::spawn(pc::run(app.handle().clone()));
+            tauri::async_runtime::spawn(jobs::run(app.handle().clone()));
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();

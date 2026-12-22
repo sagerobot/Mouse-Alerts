@@ -1,0 +1,711 @@
+//! Who may do heavy work on this PC, and when. Only decisions: measuring, telling and ending is the app's.
+//!
+//! There is no fixed number of places. A job starts when what it needs fits in the share of the PC that the
+//! user gives to agents, so the same rules hold on a small laptop and a big workstation.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::Duration;
+
+pub use classify::Push;
+use serde::{Deserialize, Serialize};
+
+pub mod command;
+pub mod safety;
+
+use command::{Hint, Kind, Size};
+
+const GB: u64 = 1 << 30;
+const MB: u64 = 1 << 20;
+
+/// The PC.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Machine {
+    pub cores: f64,
+    pub ram: u64,
+    /// 0 when the graphics have no memory of their own, and use the PC's.
+    pub vram: u64,
+}
+
+/// What a job takes, or is expected to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Need {
+    pub cores: f64,
+    pub ram: u64,
+    pub vram: u64,
+    pub secs: u64,
+}
+
+/// How far the user lets agents push it.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    pub push: Push,
+    /// At most this many heavy jobs, and of those this many games; 0 for no such limit.
+    pub most_jobs: usize,
+    pub most_games: usize,
+}
+
+/// The PC right now.
+#[derive(Debug, Clone, Copy)]
+pub struct Now {
+    pub ram_free: u64,
+    pub vram_free: u64,
+    /// Processors in use by anything that isn't a job: the user's own programs.
+    pub others: f64,
+}
+
+/// Part of the processors for jobs, and of the memory that stays free.
+pub fn share(push: Push) -> (f64, f64) {
+    match push {
+        Push::Light => (0.4, 0.3),
+        Push::Normal => (0.7, 0.15),
+        Push::AllOut => (1.0, 0.07),
+    }
+}
+
+/// For projects that count their own runs (`limits.json`): how many without a window, and with one.
+pub fn places(m: &Machine, l: &Limits) -> (usize, usize) {
+    let (runs, windows) = match l.push {
+        Push::Light => (0.2, 0.06),
+        Push::Normal => (0.4, 0.125),
+        Push::AllOut => (0.65, 0.25),
+    };
+    let by_memory = m.ram as f64 * (1.0 - share(l.push).1) / (3 * GB) as f64;
+    let most = |n: f64, limit: usize| (n.round() as usize).clamp(1, if limit == 0 { usize::MAX } else { limit });
+    let graphics = if m.vram == 0 { m.ram / 4 } else { m.vram } as f64 / GB as f64;
+    (most((m.cores * runs).min(by_memory), l.most_jobs), most(graphics * windows, l.most_games))
+}
+
+/// What it will probably take, before it has ever run here: a guess that leaves room.
+pub fn guess(kind: Option<Kind>, hint: &Hint, m: &Machine) -> Need {
+    let (cores, ram, vram, secs) = match kind {
+        Some(Kind::Build) => (0.35, 4 * GB, 0, 180),
+        Some(Kind::Test) => (0.25, 2 * GB, 0, 180),
+        Some(Kind::Render) => (0.35, 4 * GB, GB, 600),
+        Some(Kind::Game) => (0.2, 3 * GB, 2 * GB, 600),
+        Some(Kind::Install) => (0.1, GB / 2, 0, 60),
+        None => (0.25, 2 * GB, 0, 300),
+    };
+    let times = match hint.size {
+        Some(Size::Small) => 0.4,
+        Some(Size::Large) => 2.0,
+        _ => 1.0,
+    };
+    let part = |bytes: u64, of: u64| ((bytes as f64 * times) as u64).min(of * 2 / 5);
+    Need {
+        cores: (m.cores * cores * times).min(m.cores),
+        ram: part(ram, m.ram) + if m.vram == 0 { part(vram, m.ram) } else { 0 },
+        vram: part(vram, m.vram),
+        secs: hint.secs.unwrap_or(secs),
+    }
+}
+
+/// What a kind of job took before. The hint only counts until we know.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Known {
+    pub runs: u32,
+    #[serde(flatten)]
+    pub took: Need,
+    /// Number of the run it was last seen in, to forget the oldest.
+    pub last: u64,
+}
+
+const MOST_KNOWN: usize = 300;
+/// From here on its history says how long it normally takes.
+const SURE_RUNS: u32 = 3;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct History {
+    jobs: BTreeMap<String, Known>,
+    count: u64,
+}
+
+impl History {
+    pub fn get(&self, key: &str) -> Option<&Known> {
+        self.jobs.get(key)
+    }
+
+    fn learn(&mut self, key: &str, took: Need) {
+        self.count += 1;
+        let known = self.jobs.entry(key.into()).or_default();
+        let (old, is_new) = (known.took, known.runs == 0);
+        // It has to fit on a bad day too, so its peak only fades slowly.
+        let peak = |old: u64, new: u64| new.max((old as f64 * 0.9) as u64);
+        let mean = |old: f64, new: f64| if is_new { new } else { old * 0.6 + new * 0.4 };
+        known.took = Need {
+            cores: mean(old.cores, took.cores),
+            ram: peak(old.ram, took.ram),
+            vram: peak(old.vram, took.vram),
+            secs: mean(old.secs as f64, took.secs as f64).round() as u64,
+        };
+        known.runs += 1;
+        known.last = self.count;
+        if self.jobs.len() > MOST_KNOWN {
+            let oldest = self.jobs.iter().min_by_key(|(_, k)| k.last).map(|(key, _)| key.clone());
+            self.jobs.remove(&oldest.unwrap_or_default());
+        }
+    }
+}
+
+fn is_much(n: &Need, m: &Machine) -> bool {
+    n.ram > m.ram / 12 || n.vram > m.vram.max(m.ram / 4) / 8 || (n.cores > m.cores * 0.2 && n.secs >= 20)
+}
+
+/// A process some agent started, as measured.
+#[derive(Debug, Clone, Default)]
+pub struct Process {
+    pub pid: u32,
+    pub parent: u32,
+    pub name: String,
+    /// In 100 ns since 1601.
+    pub started: u64,
+    pub cores: f64,
+    pub ram: u64,
+    pub vram: u64,
+    /// The agent it runs under; 0 for one that only works on files of the project.
+    pub agent: u32,
+    pub project: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Waiting,
+    Running,
+}
+
+/// A job acting unlike itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Odd {
+    Memory,
+    Long,
+    /// Still hard at work after its agent is done.
+    Leftover,
+}
+
+#[derive(Debug, Clone)]
+pub struct Job {
+    pub id: u64,
+    pub session: String,
+    pub project: String,
+    /// The agent's process.
+    pub agent: u32,
+    pub key: String,
+    pub hint: Hint,
+    pub kind: Option<Kind>,
+    /// Takes turns. Others are only watched, to learn which are heavy too.
+    pub is_heavy: bool,
+    pub state: State,
+    /// Since when it waits or runs.
+    pub since: Duration,
+    /// The user said it goes first.
+    first: bool,
+    /// While it waits: when its agent last held on for it. Its place is kept for a while.
+    held: Duration,
+    /// Its agent waits with a command of ours, and runs its own again once that is over.
+    comes_back: bool,
+    /// When its processes can start, on their clock.
+    from: u64,
+    pub expects: Need,
+    /// Its processes: id and start.
+    processes: HashMap<u32, u64>,
+    /// Now, with the highest so far of memory, and the average of processors.
+    pub uses: Need,
+    pub peak: Need,
+    core_secs: f64,
+    seen: Option<Duration>,
+    /// Its agent says the command is over.
+    is_done: bool,
+    /// Since when it acts oddly, and whether anyone was told.
+    odd: HashMap<Odd, Duration>,
+    told: HashSet<Odd>,
+}
+
+/// A granted job that shows no process keeps its room this long: it may wait for an approval, or be over already.
+const UNSEEN: Duration = Duration::from_secs(15);
+const UNSEEN_GONE: Duration = Duration::from_secs(600);
+/// Between two commands of one job there can be no process for a moment.
+const GONE: Duration = Duration::from_secs(5);
+/// What we expected still counts this long, until we see what it really takes.
+const WARM_UP: Duration = Duration::from_secs(20);
+/// Its agent stopped waiting and has this long to come back without losing its place.
+const KEEP_PLACE: Duration = Duration::from_secs(600);
+/// Its turn came while its agent was away.
+const KEEP_TURN: Duration = Duration::from_secs(180);
+/// Smaller jobs may pass one that doesn't fit yet, but not forever.
+const NO_PASSING: Duration = Duration::from_secs(300);
+
+/// Never a job's own, even when they start during one.
+const SERVERS: [&str; 4] = ["conhost.exe", "rust-analyzer.exe", "gopls.exe", "clangd.exe"];
+
+impl Job {
+    /// What to count on for it.
+    fn holds(&self, now: Duration) -> Need {
+        if self.seen.is_none() {
+            let room = if self.comes_back { KEEP_TURN } else { UNSEEN };
+            return if now.saturating_sub(self.since) < room { self.expects } else { Need::default() };
+        }
+        let warming = now.saturating_sub(self.since) < WARM_UP;
+        Need {
+            cores: if warming { self.expects.cores } else { self.uses.cores.max(self.average()) },
+            ram: if self.is_done { self.uses.ram } else { self.expects.ram.max(self.uses.ram) },
+            vram: if self.is_done { self.uses.vram } else { self.expects.vram.max(self.uses.vram) },
+            secs: 0,
+        }
+    }
+
+    fn average(&self) -> f64 {
+        self.peak.cores
+    }
+
+    pub fn pids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.processes.keys().copied()
+    }
+
+    /// Its agent went away without it, so it isn't in line right now.
+    pub fn is_away(&self, now: Duration) -> bool {
+        self.state == State::Waiting && now.saturating_sub(self.held) > Duration::from_secs(5)
+    }
+}
+
+/// Everything agents run or want to run.
+#[derive(Default)]
+pub struct Board {
+    pub jobs: Vec<Job>,
+    pub history: History,
+    last_id: u64,
+}
+
+/// A command an agent is about to run.
+pub struct Ask<'a> {
+    pub session: &'a str,
+    pub project: &'a str,
+    pub agent: u32,
+    pub command: &'a str,
+}
+
+impl Board {
+    /// An agent wants to run something. It may at once unless the job it returns is waiting.
+    /// `clock` is now on the clock of processes. `None`: nothing worth a look.
+    pub fn ask(&mut self, ask: &Ask, m: &Machine, now: Duration, clock: u64) -> Option<u64> {
+        let read = command::read(ask.command);
+        if read.key.is_empty() {
+            return None;
+        }
+        let key = format!("{}: {}", ask.project, read.key);
+        // Back for the turn it was waiting for.
+        if let Some(job) = self.jobs.iter_mut().find(|j| j.session == ask.session && j.key == key && match j.state {
+            State::Waiting => j.is_away(now),
+            State::Running => j.comes_back && now.saturating_sub(j.since) < KEEP_TURN,
+        }) {
+            (job.held, job.comes_back) = (now, false);
+            if job.state == State::Running {
+                (job.since, job.from) = (now, clock);
+            }
+            return Some(job.id);
+        }
+        let known = self.history.get(&key).copied();
+        let is_heavy = match known {
+            Some(k) if k.runs >= 2 => is_much(&k.took, m),
+            Some(k) => read.kind.is_some() || is_much(&k.took, m),
+            None => read.kind.is_some() || read.hint.size.is_some_and(|s| s != Size::Small),
+        };
+        let guess = guess(read.kind, &read.hint, m);
+        self.last_id += 1;
+        self.jobs.push(Job {
+            id: self.last_id, session: ask.session.into(), project: ask.project.into(), agent: ask.agent, key,
+            kind: read.kind, is_heavy, state: if is_heavy { State::Waiting } else { State::Running }, since: now, first: false, held: now, comes_back: false,
+            from: clock, expects: known.map_or(guess, |k| k.took), hint: read.hint, processes: HashMap::new(), uses: Need::default(),
+            peak: Need::default(), core_secs: 0.0, seen: None, is_done: false, odd: HashMap::new(), told: HashSet::new(),
+        });
+        Some(self.last_id)
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Job> {
+        self.jobs.iter().find(|j| j.id == id)
+    }
+
+    fn get_mut(&mut self, id: u64) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|j| j.id == id)
+    }
+
+    /// Its agent is still holding on for its turn; with `comes_back`, through a command of ours.
+    pub fn hold_on(&mut self, id: u64, comes_back: bool, now: Duration) {
+        if let Some(job) = self.get_mut(id).filter(|j| j.state == State::Waiting) {
+            (job.held, job.comes_back) = (now, comes_back);
+        }
+    }
+
+    /// Its agent doesn't want it anymore.
+    pub fn forget(&mut self, id: u64) {
+        self.jobs.retain(|j| j.id != id || j.state == State::Running);
+    }
+
+    /// The command came back. What it left running stays its own.
+    pub fn done(&mut self, id: u64) {
+        if let Some(job) = self.get_mut(id).filter(|j| j.state == State::Running) {
+            job.is_done = true;
+            if job.seen.is_none() {
+                self.jobs.retain(|j| j.id != id); // over before we ever looked
+            }
+        }
+    }
+
+    pub fn go_first(&mut self, id: u64) {
+        if let Some(job) = self.get_mut(id) {
+            job.first = true;
+        }
+    }
+
+    /// How many are in front of it.
+    pub fn in_front(&self, id: u64, now: Duration) -> usize {
+        self.line(now).iter().take_while(|j| **j != id).count()
+    }
+
+    fn line(&self, now: Duration) -> Vec<u64> {
+        let mut waiting: Vec<&Job> = self.jobs.iter().filter(|j| j.state == State::Waiting && !j.is_away(now)).collect();
+        waiting.sort_by_key(|j| (!j.first, j.since));
+        waiting.iter().map(|j| j.id).collect()
+    }
+
+    /// Match what runs to the jobs, and end those that are over. `secs` since the last time.
+    pub fn observe(&mut self, all: &[Process], agents_open: &HashSet<u32>, now: Duration, secs: f64) {
+        for job in &mut self.jobs {
+            job.processes.retain(|pid, started| all.iter().any(|p| p.pid == *pid && p.started == *started));
+        }
+        let mut owner: HashMap<u32, usize> = self.jobs.iter().enumerate()
+            .flat_map(|(i, j)| j.processes.keys().map(move |pid| (*pid, i))).collect();
+        let mut sorted: Vec<&Process> = all.iter().collect();
+        sorted.sort_by_key(|p| p.started); // parents before what they start
+        for p in sorted {
+            if owner.contains_key(&p.pid) || agents_open.contains(&p.pid) || SERVERS.contains(&p.name.to_lowercase().as_str()) {
+                continue;
+            }
+            let of = owner.get(&p.parent).copied().or_else(|| {
+                // Of its agent's jobs, the one that began last before it.
+                self.jobs.iter().enumerate()
+                    .filter(|(_, j)| j.state == State::Running && !j.is_done && j.from <= p.started + 5_000_000)
+                    .filter(|(_, j)| if p.agent == 0 { j.project == p.project && p.started < j.from + 300_000_000 } else { j.agent == p.agent })
+                    .max_by_key(|(_, j)| j.from).map(|(i, _)| i)
+            });
+            if let Some(i) = of {
+                self.jobs[i].processes.insert(p.pid, p.started);
+                owner.insert(p.pid, i);
+            }
+        }
+        for (i, job) in self.jobs.iter_mut().enumerate().filter(|(_, j)| j.state == State::Running) {
+            let mine = all.iter().filter(|p| owner.get(&p.pid) == Some(&i));
+            let sum = mine.fold(Need::default(), |n, p| Need { cores: n.cores + p.cores, ram: n.ram + p.ram, vram: n.vram + p.vram, secs: 0 });
+            job.uses = sum;
+            if job.processes.is_empty() {
+                continue;
+            }
+            job.seen = Some(now);
+            job.core_secs += sum.cores * secs;
+            let ran = now.saturating_sub(job.since).as_secs_f64().max(1.0);
+            job.peak = Need {
+                cores: job.core_secs / ran, ram: job.peak.ram.max(sum.ram), vram: job.peak.vram.max(sum.vram), secs: ran as u64,
+            };
+        }
+        let mut over = Vec::new();
+        self.jobs.retain(|j| {
+            let is_open = j.agent == 0 || agents_open.contains(&j.agent);
+            let stays = match (j.state, j.seen) {
+                (State::Waiting, _) => is_open && now.saturating_sub(j.held) < KEEP_PLACE,
+                (State::Running, None) => is_open && now.saturating_sub(j.since) < UNSEEN_GONE,
+                (State::Running, Some(at)) => now.saturating_sub(at) < GONE && !(j.is_done && j.processes.is_empty()),
+            };
+            if !stays && j.seen.is_some() {
+                over.push((j.key.clone(), j.peak));
+            }
+            stays
+        });
+        for (key, took) in over {
+            self.history.learn(&key, took);
+        }
+    }
+
+    /// Whether `need` fits next to what holds room already; if not, what is short.
+    fn lacks(&self, job: &Job, m: &Machine, l: &Limits, n: &Now, now: Duration) -> Option<&'static str> {
+        let running: Vec<&Job> = self.jobs.iter().filter(|j| j.state == State::Running && j.is_heavy && j.holds(now) != Need::default()).collect();
+        // Or a job too big for this PC would wait forever.
+        if running.is_empty() {
+            return None;
+        }
+        if l.most_jobs > 0 && running.len() >= l.most_jobs {
+            return Some("jobs");
+        }
+        if l.most_games > 0 && job.kind == Some(Kind::Game) && running.iter().filter(|j| j.kind == Some(Kind::Game)).count() >= l.most_games {
+            return Some("games");
+        }
+        let (part, keep) = share(l.push);
+        let cores = (m.cores * part).min(m.cores - n.others);
+        let mut taken = Need::default();
+        for j in &running {
+            let holds = j.holds(now);
+            taken.cores += holds.cores;
+            taken.ram += holds.ram.saturating_sub(j.uses.ram); // what it has already isn't free anymore
+            taken.vram += holds.vram.saturating_sub(j.uses.vram);
+        }
+        if taken.cores + job.expects.cores > cores * 1.02 {
+            Some("processor")
+        } else if taken.ram + job.expects.ram + (m.ram as f64 * keep) as u64 > n.ram_free {
+            Some("memory")
+        } else if m.vram > 0 && job.expects.vram > 0 && taken.vram + job.expects.vram + m.vram / 20 > n.vram_free {
+            Some("graphics memory")
+        } else {
+            None
+        }
+    }
+
+    /// Let everyone go whose turn it is. True if anyone was.
+    pub fn admit(&mut self, m: &Machine, l: &Limits, n: &Now, now: Duration, clock: u64) -> bool {
+        let mut any = false;
+        for id in self.line(now) {
+            let job = self.get(id).unwrap();
+            if job.first || self.lacks(job, m, l, n, now).is_none() {
+                let job = self.get_mut(id).unwrap();
+                (job.state, job.since, job.from) = (State::Running, now, clock);
+                any = true;
+            } else if now.saturating_sub(job.since) > NO_PASSING {
+                break;
+            }
+        }
+        any
+    }
+
+    /// What a waiting job waits for, to show.
+    pub fn waits_for(&self, id: u64, m: &Machine, l: &Limits, n: &Now, now: Duration) -> &'static str {
+        self.get(id).and_then(|job| self.lacks(job, m, l, n, now)).unwrap_or("its turn")
+    }
+
+    /// Jobs that have acted unlike themselves for a while and nobody was told about yet.
+    pub fn odd(&mut self, m: &Machine, is_idle: impl Fn(&str) -> bool, now: Duration) -> Vec<(u64, Odd, String)> {
+        const LASTING: Duration = Duration::from_secs(180);
+        let mut found = Vec::new();
+        for job in self.jobs.iter_mut().filter(|j| j.state == State::Running && j.seen.is_some()) {
+            let known = self.history.jobs.get(&job.key).filter(|k| k.runs >= SURE_RUNS);
+            let ran = now.saturating_sub(job.since).as_secs();
+            let normal = known.map_or(job.expects, |k| k.took);
+            let is_big = job.uses.ram > m.ram / 8 && job.uses.ram > normal.ram * 3 || (known.is_none() && job.uses.ram > m.ram * 2 / 5);
+            // Without either, a long job is just a long job.
+            let is_long = (known.is_some() || job.hint.secs.is_some())
+                && !job.is_done && ran > (normal.secs * if known.is_some() { 3 } else { 4 }).max(normal.secs + 300);
+            let is_left = is_idle(&job.session) && job.uses.cores > m.cores * 0.1;
+            for (odd, is_so) in [(Odd::Memory, is_big), (Odd::Long, is_long), (Odd::Leftover, is_left)] {
+                if !is_so {
+                    job.odd.remove(&odd);
+                    continue;
+                }
+                let since = *job.odd.entry(odd).or_insert(now);
+                if now - since < LASTING || !job.told.insert(odd) {
+                    continue;
+                }
+                let what = job.key.split_once(": ").map_or(job.key.as_str(), |(_, k)| k);
+                let usually = known.map(|_| "It normally takes").unwrap_or("I expected");
+                found.push((job.id, odd, match odd {
+                    Odd::Memory => format!("Your job `{what}` is using {} of memory. {usually} {}.", size(job.uses.ram), size(normal.ram)),
+                    Odd::Long => format!("Your job `{what}` has been running for {}. {usually} {}.", time(ran), time(normal.secs)),
+                    Odd::Leftover => format!("`{what}` is still using {}% of the processor and {} of memory.",
+                        (job.uses.cores * 100.0 / m.cores).round(), size(job.uses.ram)),
+                }));
+            }
+        }
+        found
+    }
+
+    /// The job to end when the PC is about to freeze: the one that takes most of what is short.
+    pub fn worst(&self, short: safety::Short) -> Option<u64> {
+        self.jobs.iter().filter(|j| !j.processes.is_empty()).max_by(|a, b| match short {
+            safety::Short::Memory => a.uses.ram.cmp(&b.uses.ram),
+            safety::Short::Processor => a.uses.cores.total_cmp(&b.uses.cores),
+        }).map(|j| j.id)
+    }
+}
+
+pub fn size(bytes: u64) -> String {
+    if bytes < GB { format!("{} MB", bytes / MB) } else { format!("{:.1} GB", bytes as f64 / GB as f64) }
+}
+
+pub fn time(secs: u64) -> String {
+    match secs {
+        0..=89 => format!("{secs} seconds"),
+        90..=5399 => format!("{} minutes", (secs + 30) / 60),
+        _ => format!("{:.1} hours", secs as f64 / 3600.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAPTOP: Machine = Machine { cores: 4.0, ram: 8 * GB, vram: 0 };
+    const BIG: Machine = Machine { cores: 16.0, ram: 64 * GB, vram: 16 * GB };
+
+    fn at(secs: u64) -> Duration { Duration::from_secs(1000 + secs) }
+    fn clock(secs: u64) -> u64 { (1000 + secs) * 10_000_000 }
+    fn limits(push: Push) -> Limits { Limits { push, most_jobs: 0, most_games: 0 } }
+    fn idle(m: &Machine) -> Now { Now { ram_free: m.ram * 6 / 10, vram_free: m.vram * 8 / 10, others: 0.0 } }
+
+    fn ask(b: &mut Board, m: &Machine, session: &str, command: &str, secs: u64) -> u64 {
+        b.ask(&Ask { session, project: "Game", agent: 7, command }, m, at(secs), clock(secs)).unwrap()
+    }
+    fn running(b: &Board) -> usize { b.jobs.iter().filter(|j| j.state == State::Running).count() }
+
+    /// How many builds that take what we expect of them go at once.
+    fn at_once(m: &Machine, push: Push) -> usize {
+        let mut b = Board::default();
+        for i in 0..20 {
+            ask(&mut b, m, &format!("s{i}"), "cargo test # job: small", 0);
+        }
+        b.admit(m, &limits(push), &idle(m), at(0), clock(0));
+        running(&b)
+    }
+
+    #[test]
+    fn every_pc_gets_as_many_as_it_can_take_and_never_none() {
+        for m in [LAPTOP, BIG, Machine { cores: 2.0, ram: 4 * GB, vram: 0 }, Machine { cores: 64.0, ram: 256 * GB, vram: 24 * GB }] {
+            let [light, normal, all] = [Push::Light, Push::Normal, Push::AllOut].map(|p| at_once(&m, p));
+            assert!(light >= 1 && light <= normal && normal <= all, "{m:?}: {light} {normal} {all}");
+        }
+        assert_eq!(places(&BIG, &limits(Push::Light)), (3, 1));
+        assert_eq!(places(&BIG, &limits(Push::Normal)), (6, 2));
+        assert_eq!(places(&BIG, &limits(Push::AllOut)), (10, 4));
+        assert_eq!(places(&LAPTOP, &limits(Push::Light)), (1, 1));
+    }
+
+    #[test]
+    fn one_can_always_go_but_a_second_waits_for_room() {
+        let mut b = Board::default();
+        let full = Now { ram_free: GB / 2, vram_free: 0, others: 3.5 };
+        let big = ask(&mut b, &LAPTOP, "a", "blender -b x.blend # job: large", 0);
+        let next = ask(&mut b, &LAPTOP, "b", "cargo build", 1);
+        b.admit(&LAPTOP, &limits(Push::Light), &full, at(1), clock(1));
+        assert_eq!(b.get(big).unwrap().state, State::Running);
+        assert_eq!(b.get(next).unwrap().state, State::Waiting);
+        assert_eq!(b.waits_for(next, &LAPTOP, &limits(Push::Light), &full, at(1)), "processor");
+        b.go_first(next);
+        b.admit(&LAPTOP, &limits(Push::Light), &full, at(2), clock(2));
+        assert_eq!(b.get(next).unwrap().state, State::Running); // the user said so
+    }
+
+    #[test]
+    fn a_hard_limit_holds_whatever_there_is_room_for() {
+        let mut b = Board::default();
+        for i in 0..4 {
+            ask(&mut b, &BIG, &format!("s{i}"), "godot --path x # job: small", 0);
+        }
+        b.admit(&BIG, &Limits { most_games: 2, ..limits(Push::AllOut) }, &idle(&BIG), at(0), clock(0));
+        assert_eq!(running(&b), 2);
+    }
+
+    #[test]
+    fn a_big_job_isnt_passed_forever() {
+        let mut b = Board::default();
+        let l = Limits { most_jobs: 0, ..limits(Push::Normal) };
+        ask(&mut b, &BIG, "a", "cargo build", 0);
+        b.admit(&BIG, &l, &idle(&BIG), at(0), clock(0));
+        let big = ask(&mut b, &BIG, "b", "blender -b x # job: large", 1);
+        let small = ask(&mut b, &BIG, "c", "cargo test # job: small", 2);
+        b.admit(&BIG, &l, &idle(&BIG), at(2), clock(2));
+        assert_eq!((b.get(big).unwrap().state, b.get(small).unwrap().state), (State::Waiting, State::Running));
+        let late = ask(&mut b, &BIG, "d", "cargo test # job: small", 10);
+        for id in [big, late] {
+            b.hold_on(id, false, at(400));
+        }
+        // Something is still running, as far as anyone can tell.
+        b.jobs[0].seen = Some(at(400));
+        b.jobs[0].peak.cores = 5.0;
+        b.admit(&BIG, &l, &idle(&BIG), at(400), clock(400));
+        assert_eq!(b.get(late).unwrap().state, State::Waiting);
+    }
+
+    fn process(pid: u32, parent: u32, secs: u64, cores: f64, ram: u64) -> Process {
+        Process { pid, parent, name: "x.exe".into(), started: clock(secs), cores, ram, vram: 0, agent: 7, project: "Game".into() }
+    }
+
+    #[test]
+    fn a_job_is_its_processes_and_what_they_start() {
+        let mut b = Board::default();
+        let open = HashSet::from([7]);
+        let one = ask(&mut b, &BIG, "a", "python train.py", 0); // nothing known about it: watched only
+        assert_eq!(b.get(one).unwrap().state, State::Running);
+        let mut all = vec![process(6, 1, 0, 1.0, GB), process(10, 7, 1, 1.0, GB), process(11, 10, 2, 7.0, 9 * GB), Process { agent: 8, ..process(12, 8, 2, 9.0, GB) }];
+        all[0].started = clock(0) - 100_000_000; // there before the job
+        for t in 2..40 {
+            b.observe(&all, &open, at(t), 1.0);
+        }
+        let job = b.get(one).unwrap();
+        assert_eq!((job.uses.cores, job.uses.ram), (8.0, 10 * GB));
+        b.observe(&[], &open, at(41), 1.0);
+        assert_eq!(b.jobs.len(), 1); // maybe between two commands
+        b.observe(&[], &open, at(46), 1.0);
+        assert!(b.jobs.is_empty());
+        // Now it is known to be heavy, and by how much.
+        let again = ask(&mut b, &BIG, "a", "python train.py --more", 50);
+        let job = b.get(again).unwrap();
+        assert!(job.is_heavy && job.state == State::Waiting && job.expects.ram == 10 * GB, "{job:?}");
+    }
+
+    #[test]
+    fn what_we_measured_beats_what_the_agent_says() {
+        let mut b = Board::default();
+        b.history.learn("Game: cargo test", Need { cores: 6.0, ram: 9 * GB, vram: 0, secs: 50 });
+        let id = ask(&mut b, &BIG, "a", "cargo test # job: small, 1 min", 0);
+        assert_eq!(b.get(id).unwrap().expects.ram, 9 * GB);
+        for _ in 0..3 {
+            b.history.learn("Game: cargo check", Need { cores: 1.0, ram: GB / 4, vram: 0, secs: 2 });
+        }
+        let id = ask(&mut b, &BIG, "a", "cargo check", 0);
+        assert!(!b.get(id).unwrap().is_heavy); // light after all
+    }
+
+    #[test]
+    fn coming_back_keeps_the_place_and_the_turn() {
+        let mut b = Board::default();
+        ask(&mut b, &LAPTOP, "a", "cargo build", 0);
+        b.admit(&LAPTOP, &limits(Push::Light), &idle(&LAPTOP), at(0), clock(0));
+        let id = ask(&mut b, &LAPTOP, "b", "cargo build", 1);
+        b.observe(&[], &HashSet::from([7]), at(200), 1.0);
+        assert!(b.get(id).unwrap().is_away(at(200)));
+        assert_eq!(ask(&mut b, &LAPTOP, "b", "cargo build --release", 201), id);
+        b.hold_on(id, true, at(203));
+        b.admit(&LAPTOP, &limits(Push::Light), &idle(&LAPTOP), at(203), clock(203));
+        assert_eq!(ask(&mut b, &LAPTOP, "b", "cargo build", 230), id); // its turn came while it was away
+        assert_eq!(b.get(id).unwrap().state, State::Running);
+        assert_ne!(ask(&mut b, &LAPTOP, "b", "cargo build", 235), id); // that turn is taken: this is another one
+    }
+
+    #[test]
+    fn says_once_when_a_job_acts_unlike_itself() {
+        let mut b = Board::default();
+        let open = HashSet::from([7]);
+        let id = ask(&mut b, &BIG, "a", "blender -b x # job: small, 2 min", 0);
+        b.admit(&BIG, &limits(Push::Normal), &idle(&BIG), at(0), clock(0));
+        let mut said = Vec::new();
+        for t in (2..1200).step_by(2) {
+            b.observe(&[process(10, 7, 1, 2.0, if t > 100 { 14 * GB } else { GB })], &open, at(t), 2.0);
+            said.extend(b.odd(&BIG, |_| false, at(t)).into_iter().map(|(job, odd, text)| { assert_eq!(job, id); (t, odd, text) }));
+        }
+        assert_eq!(said.iter().map(|(t, odd, _)| (*t, *odd)).collect::<Vec<_>>(), [(282, Odd::Memory), (662, Odd::Long)]);
+        assert_eq!(said[0].2, "Your job `blender x` is using 14.0 GB of memory. I expected 1.6 GB.");
+        assert_eq!(b.worst(safety::Short::Memory), Some(id));
+    }
+
+    #[test]
+    fn a_plain_job_that_takes_long_is_no_news() {
+        let mut b = Board::default();
+        ask(&mut b, &BIG, "a", "cargo build", 0);
+        b.admit(&BIG, &limits(Push::Normal), &idle(&BIG), at(0), clock(0));
+        for t in (2..4000).step_by(2) {
+            b.observe(&[process(10, 7, 1, 0.5, GB)], &HashSet::from([7]), at(t), 2.0);
+            assert_eq!(b.odd(&BIG, |_| false, at(t)), []);
+        }
+    }
+
+    #[test]
+    fn a_job_of_an_agent_that_is_gone_is_gone_too() {
+        let mut b = Board::default();
+        ask(&mut b, &BIG, "a", "cargo build", 0);
+        b.observe(&[], &HashSet::new(), at(2), 1.0);
+        assert!(b.jobs.is_empty());
+    }
+}

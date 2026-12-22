@@ -1,6 +1,6 @@
 use classify::{classify, Classification, Config};
 use foreground::{is_watching, ForegroundInfo};
-use protocol::{write_frame, AgentStatus, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response, Told};
+use protocol::{write_frame, AgentStatus, Decision, Incoming, ModMessage, ReplyAnswer, JobAsk, Request, RequestKind, Response, Told, Turn};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -30,10 +30,25 @@ pub trait Presenter: Send + Sync + 'static {
     fn guessed(&self, _session: &str, _text: String) {}
     /// Send `text` to `session`, as if the user wrote it.
     fn tell(&self, _session: String, _text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
-        Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()) } })
+        Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
+    }
+    fn open_chat(&self, _folder: String, _program: String, _role: String, _session: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
     /// A session says what it is doing.
     fn status(&self, _status: AgentStatus) {}
+    /// An agent is about to run a command: whether it may. Dropped when the agent hangs up.
+    fn job(&self, _ask: JobAsk) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
+        Box::pin(async { Turn { go: true, ..Default::default() } })
+    }
+    fn job_done(&self, _id: u64) {}
+    fn await_turn(&self, _id: u64) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
+        Box::pin(async { Turn { go: true, ..Default::default() } })
+    }
+    /// What agents should know about sharing the PC.
+    fn rules(&self) -> String {
+        String::new()
+    }
 }
 
 /// Whether to stay out of a sub-agent's business: its request is left to the terminal.
@@ -136,6 +151,33 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::Tell { session_id, text })) => {
                     respond(&mut server, &presenter.tell(session_id, text).await).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::OpenChat { folder, program, role, session })) => {
+                    respond(&mut server, &presenter.open_chat(folder, program, role, session).await).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Rules)) => {
+                    respond(&mut server, &Told { text: presenter.rules(), error: None }).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::JobDone { id })) => {
+                    presenter.job_done(id);
+                    return;
+                }
+                Ok(Incoming::Mod(message @ (ModMessage::Job(_) | ModMessage::AwaitTurn { .. }))) => {
+                    let turn = match message {
+                        ModMessage::Job(ask) => presenter.job(ask),
+                        ModMessage::AwaitTurn { id } => presenter.await_turn(id),
+                        _ => return,
+                    };
+                    let mut probe = [0u8; 1];
+                    let turn = tokio::select! {
+                        biased;
+                        t = turn => t,
+                        _ = server.read(&mut probe) => return, // the command was called off
+                    };
+                    respond(&mut server, &turn).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Status(status))) => {

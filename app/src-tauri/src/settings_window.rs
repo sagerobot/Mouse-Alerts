@@ -79,6 +79,12 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
         "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
+        "turns"            => { if let Some(b) = value.as_bool() { cfg.turns.on = b; } }
+        "light_on_battery" => { if let Some(b) = value.as_bool() { cfg.turns.light_on_battery = b; } }
+        "most_jobs"        => { if let Some(n) = value.as_str().and_then(|s| s.parse().ok()) { cfg.turns.most_jobs = n; } }
+        "most_games"       => { if let Some(n) = value.as_str().and_then(|s| s.parse().ok()) { cfg.turns.most_games = n; } }
+        "tell_odd"         => { if let Some(b) = value.as_bool() { cfg.turns.tell_odd = b; } }
+        "safety"           => { if let Some(b) = value.as_bool() { cfg.turns.safety = b; } }
         "agent_choices"           => { if let Some(b) = value.as_bool() { cfg.agent_choices = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         "subagent_alerts" => { if let Some(b) = value.as_bool() { cfg.subagent_alerts = b; } }
@@ -131,6 +137,12 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "pcAgent": cfg.pc_agent,
         "dockHalves": cfg.dock_halves,
         "agentChoices": cfg.agent_choices,
+        "turns": cfg.turns.on,
+        "lightOnBattery": cfg.turns.light_on_battery,
+        "mostJobs": cfg.turns.most_jobs.to_string(), // as the lists in the panel have them
+        "mostGames": cfg.turns.most_games.to_string(),
+        "tellOdd": cfg.turns.tell_odd,
+        "safety": cfg.turns.safety,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "subagentAlerts": cfg.subagent_alerts,
         "codexCloudEnabled": cfg.codex_cloud_enabled,
@@ -192,7 +204,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
     if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") {
         crate::dock::settings_changed(&app);
     }
-    if key == "agent_choices" {
+    if key == "agent_choices" || key == "turns" {
         refresh_addons(&state);
     }
     // A panel game-mode flip must be mirrored by the tray menu's checkmark.
@@ -239,7 +251,7 @@ pub fn quit_app(app: tauri::AppHandle) {
 }
 
 /// The Mouse Alerts hook exe, expected next to the running daemon. `None` if not present.
-fn hook_exe_path() -> Option<std::path::PathBuf> {
+pub fn hook_exe_path() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let sib = exe.parent()?.join("mouse-alerts-hook.exe");
     if sib.exists() { Some(sib) } else { None }
@@ -257,7 +269,8 @@ fn agent_rule(cfg: &classify::Config) -> Option<String> {
 }
 
 fn omp_addon(state: &AppState) -> Result<Addon, String> {
-    Ok(Addon::omp(&home_dir()?, agent_rule(&state.config.lock().unwrap()).as_deref()))
+    let cfg = state.config.lock().unwrap();
+    Ok(Addon::omp(&home_dir()?, agent_rule(&cfg).as_deref(), crate::jobs::rule(&cfg)))
 }
 
 pub fn has_omp_addon(app: &tauri::AppHandle) -> bool {
@@ -275,6 +288,20 @@ pub fn refresh_addons(state: &AppState) {
     }
     if let Some(Ok(addon)) = hook_exe_path().map(|exe| claude_addon(state, &exe.to_string_lossy())) {
         addon.refresh();
+    }
+    refresh_hooks();
+}
+
+/// Hooks that an earlier version connected get what this one needs. Codex asks the user to trust those that are new.
+fn refresh_hooks() {
+    let Some(exe) = hook_exe_path().map(|p| p.to_string_lossy().into_owned()) else { return };
+    let mut claude = read_claude_settings();
+    if hook_setup::status(&claude, &exe) == HookStatus::Connected && !hook_setup::register(&mut claude, &exe) {
+        let _ = write_claude_settings_with(|s| { hook_setup::register(s, &exe); });
+    }
+    let mut codex = read_codex_hooks();
+    if hook_setup::status_codex(&codex, &exe) == HookStatus::Connected && !hook_setup::register_codex(&mut codex, &exe) {
+        let _ = write_codex_hooks_with(|s| { hook_setup::register_codex(s, &exe); });
     }
 }
 
@@ -349,7 +376,7 @@ pub fn get_hook_status(state: tauri::State<AppState>) -> String {
 pub fn setup_hook(state: tauri::State<AppState>) -> Result<String, String> {
     let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
     let exe = exe.to_string_lossy().to_string();
-    write_claude_settings_with(|s| hook_setup::register(s, &exe))?;
+    write_claude_settings_with(|s| { hook_setup::register(s, &exe); })?;
     claude_addon(&state, &exe)?.install().map_err(|e| format!("Alerts are on, but replies are not: {e}"))?;
     Ok(get_hook_status(state))
 }
@@ -379,7 +406,7 @@ pub fn setup_omp(state: tauri::State<AppState>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn remove_omp(state: tauri::State<AppState>) -> Result<String, String> {
-    Addon::omp(&home_dir()?, None).remove().map_err(|e| e.to_string())?;
+    Addon::omp(&home_dir()?, None, None).remove().map_err(|e| e.to_string())?;
     Ok(get_omp_status(state))
 }
 
@@ -397,7 +424,7 @@ pub fn get_codex_hook_status() -> String {
 pub fn setup_codex_hook() -> Result<String, String> {
     let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
     let exe = exe.to_string_lossy().to_string();
-    write_codex_hooks_with(|s| hook_setup::register_codex(s, &exe))?;
+    write_codex_hooks_with(|s| { hook_setup::register_codex(s, &exe); })?;
     Ok(get_codex_hook_status())
 }
 

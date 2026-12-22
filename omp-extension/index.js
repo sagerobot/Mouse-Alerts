@@ -304,6 +304,11 @@ export function answerText(questions, answers) {
 /** What the box needs of the agent's messages, or null when you turned that off. */
 const RULE = "__MOUSE_ALERTS_RULE__";
 const RULE_TYPE = "mouse-alerts.rule";
+/** How to share the PC with other agents, or null when you turned that off. For sub-agents too. */
+const JOBS = "__MOUSE_ALERTS_JOBS__";
+/** OMP refuses a command whose check takes 30 s, so the app answers before, and this gives up in time. */
+const HOLD_SECS = 20;
+const HOLD_LIMIT_MS = 25_000;
 
 /** Whether the model can still see the rule: it was sent, and not compacted away since. */
 export function knowsRule(entries) {
@@ -405,6 +410,24 @@ function addPcTools(pi) {
 			const told = await new Promise(done => send({ mod: "tell", session_id: session, text: message }, done));
 			if (!told) return said("Mouse Alerts didn't answer, so it may not have arrived.", true);
 			return told.error ? said(`Not sent: ${told.error}`, true) : said("Sent. The answer comes in that chat.");
+		},
+	});
+	pi.registerTool({
+		name: "open_chat",
+		label: "Open a chat",
+		description: "Open a chat with an agent in a folder: its bubble appears in the dock. It says hello, and then does nothing until someone writes to it. With `session`, go on with an earlier chat of that folder.",
+		parameters: z.object({
+			folder: z.string().describe("Full path of the project's folder"),
+			program: z.enum(["omp", "claude", "codex"]).optional().describe("omp unless the user names another; the others open in a terminal"),
+			role: z.enum(["", "lead", "planner", "fixer", "reviewer"]).optional().describe("Only when the user asks for one"),
+			session: z.string().optional(),
+		}),
+		approval: "read", // it only says hello, and the user sees it appear
+		async execute(_id, { folder, program = "omp", role = "", session = "" }) {
+			const told = await new Promise(done => send({ mod: "open_chat", folder, program, role, session }, done));
+			if (!told) return said("Mouse Alerts didn't answer.", true);
+			if (told.error) return said(`Not opened: ${told.error}`, true);
+			return said(told.text ? `Open. Its session: ${told.text}` : "Open, in a terminal.");
 		},
 	});
 	pi.registerTool({
@@ -547,8 +570,43 @@ export default function mouseAlerts(pi) {
 	// A message rather than a change to the system prompt, which would make every request after it
 	// pay for the whole conversation again.
 	pi.on("before_agent_start", (_event, ctx) => {
-		if (!RULE || ctx.agent.kind !== "main" || !ctx.hasUI || knowsRule(ctx.sessionManager.getBranch())) return;
-		return { message: { customType: RULE_TYPE, content: RULE, display: false, attribution: "agent" } };
+		const content = [ctx.agent.kind === "main" && ctx.hasUI && RULE, JOBS].filter(Boolean).join("\n\n");
+		if (!content || knowsRule(ctx.sessionManager.getBranch())) return;
+		return { message: { customType: RULE_TYPE, content, display: false, attribution: "agent" } };
+	});
+
+	/** The commands the app keeps track of, by tool call. */
+	const jobs = new Map();
+	// Heavy work waits for its turn. Whatever goes wrong here, the command runs.
+	pi.on("tool_call", async (event, ctx) => {
+		const command = event.toolName === "bash" ? event.input?.command : undefined;
+		if (!JOBS || typeof command !== "string") return;
+		let hangUp = () => {};
+		let late;
+		try {
+			const turn = await new Promise(done => {
+				late = setTimeout(done, HOLD_LIMIT_MS);
+				hangUp = send({
+					mod: "job", session_id: ctx.sessionManager.getSessionId(), project: basename(projectOf(ctx.cwd)),
+					pid: process.pid, command, wait_secs: HOLD_SECS,
+				}, done);
+			});
+			if (!turn) return;
+			if (!turn.go) return { block: true, reason: turn.say };
+			if (turn.id) jobs.set(event.toolCallId, turn.id);
+			if (turn.say) return { additionalContext: turn.say };
+		} catch (error) {
+			pi.logger.warn("Mouse Alerts could not ask for a turn", { error: String(error) });
+		} finally {
+			clearTimeout(late);
+			hangUp();
+		}
+	});
+	pi.on("tool_result", event => {
+		const id = jobs.get(event.toolCallId);
+		// One that went on in the background isn't over: the app sees when its programs are gone.
+		if (id && event.details?.async?.state !== "running") send({ mod: "job_done", id });
+		jobs.delete(event.toolCallId);
 	});
 
 	pi.on("agent_start", (_event, ctx) => {

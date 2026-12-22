@@ -24,6 +24,7 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
   (SetForegroundWindow + Esc), SMTC media pause (`pause_active_media` +
   `is_spotify_app_id`), and the "matching VS Code window?" suppression logic. Pure
   predicates are always compiled & unit-tested; the Win32/WinRT glue is `#[cfg(windows)]`.
+- `crates/turns` — who may start a heavy job, and when to step in before the PC freezes (see "Sharing the PC"). Pure logic.
 - `crates/transcript` — reads OMP's and Claude Code's session files: the conversation, current step, to-do
   list and sub-agents.
 - `crates/server` — named-pipe accept loop + `handle_request` (the daemon's brain), the alert queue, and
@@ -98,6 +99,8 @@ this repo), under `hooks`:
   name to cover it. (`PowerShell` was added 2026-06 — this Claude Code harness
   exposes a separate `PowerShell` tool distinct from `Bash`, so PowerShell
   commands need it explicitly or they never reach the daemon.)
+- `PreToolUse` (`Bash|PowerShell`), `SessionStart`, `SubagentStart` → the same exe, see "Sharing the PC". `refresh_hooks`
+  adds them at startup for programs that were connected before.
 - `Stop` → `mouse-alerts-hook.exe` (the "Claude is waiting" nudge — fires at the
   end of every turn).
 
@@ -208,17 +211,17 @@ free. Finished turns still pop a box; the user wants to be told.
   opening its chat brings it back.
 - **Ending** (`session_end`): a background one through its host; an OMP one gets `end` on its listening line;
   what is left after that is killed by pid, if that process still is the same one.
-- **Icons** (`icons.rs`): the user's choice (`icons` in the config, by git root), else the icon file nearest
-  the project's root, else the emoji of the title or initials.
+- **Icons** (`icons.rs`): the user's choice (`icons` in the config, by git root), else `.mouse-alerts/icon.*`, which
+  `drawer-guide.md` tells agents to put there and `watch` notices, else the icon file nearest the project's root, else the emoji of the title or initials.
 - **Cache timer:** `Transcript::cache` reads the time and lifetime from the usage of the last answer. OMP can
   keep a cache alive for longer, so it is the least that is left.
 - **Usage** (`usage.rs`): `omp usage --json` and `agy usage --json`, at most every 5 minutes. One ring for all, and one for each service under
   the mouse, in the color of its company; the number warns.
 - **Sizes:** `--s` is the text, `--b` the bubbles, `--t` the small buttons and `--w` how wide the strip of bubbles is
   (`dock.css`). The chat uses the same ones, or its strip wouldn't fit over the dock.
-- **Helpers** (sub-agents at work) are small bubbles under their agent's: `brood.ts`, names from `news.rs`, which
-  reads every session once a second anyway. Clicking one opens the chat with that helper's card open. In a corner
-  there is only room for how many there are.
+- **Stacks** (`stack.ts`, used by the dock and the chat): agents of one project share a spot, who needs the user on top.
+  Under the mouse they are laid out along the edge, over their neighbors, so nothing else moves. Laid out they keep their
+  order of appearance. Sub-agents have no bubble; they are in the line above the message field.
 - **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with
   `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The
   page asks once a second; only what was added is read and sent. OMP's file is a tree (going back starts a
@@ -242,7 +245,8 @@ free. Finished turns still pop a box; the user wants to be told.
   along as `--append-system-prompt` each time OMP is started for it, or the chat would lose its role. Codex is
   asked to read the file instead.
   One with a role speaks first: `OPENER` asks it for a quick look, a hello and a few suggestions. OMP gets that as a
-  hidden message from our extension (`MOUSE_ALERTS_OPENER`), the others as their first prompt.
+  hidden message from our extension (`MOUSE_ALERTS_OPENER`), the others as their first prompt. One without a role says
+  hello too (`greeter`): a session in a terminal gets its bubble with its first turn.
 - **Right-clicking a field** pastes (`paste.ts`): the app presses Ctrl+V, so pictures work too. With text selected
   the usual menu comes, to copy it.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
@@ -275,15 +279,35 @@ whose bubble is always first in the dock (setting `pc_agent`). While it doesn't 
   started in its folder, so going on with an old chat can't lift them. Leave `task`, `eval` and MCP out of its tools:
   what those start doesn't ask.
 - **Its own tools** are in the OMP extension, only when `MOUSE_ALERTS_PC` is set: `tell_agent` (`ModMessage::Tell`, asks
-  first) and `keep_notes` (writes only `notes.md`, which goes into the brief of each new chat).
+  first), `open_chat` (`ModMessage::OpenChat`, doesn't ask: the new chat only says hello) and `keep_notes` (writes only
+  `notes.md`, which goes into the brief of each new chat). `pc.md` also explains Mouse Alerts: keep it up to date.
 - It ends after an hour of rest and starts the next time with an empty chat.
 
 ## The PC meter
 
 `load.rs` + `load.ts`, under the ring for the AI accounts: processor, memory and graphics, and how much of it the agents of
-each project use: everything their process started, and any program started with a path in a folder of that name. It measures only while the chat is out. Don't add up the graphics memory
+each project use: everything their process started, and any program started with a path in a folder of that name. It measures while the chat is out or agents are open. Don't add up the graphics memory
 of processes: Windows gets some wrong by hundreds of GB. `TURNS` lists projects that limit their own runs with a folder of
 numbered files; Critterra Wilds is the only one.
+
+## Sharing the PC
+
+`jobs.rs` gives the heavy commands of all agents their turn; `crates/turns` decides. Setting `[turns]`, page "Sharing the PC".
+
+- **Before each command** the agent's add-on asks (`ModMessage::Job`): the OMP extension in `tool_call`, Claude Code and
+  Codex through `PreToolUse` in the hook exe. The answer may take a while. OMP gives a handler 30 s, the hooks have 540.
+  After that the command is refused, and the agent told to run `mouse-alerts-hook.exe --turn <id>` and then its command.
+- **Which are heavy:** `command.rs` knows the usual ones. All others are watched, and those that turn out heavy take turns
+  from then on. What was measured (`%APPDATA%\mouse-alerts\jobs.json`) beats the agent's hint (`# job: large, about 10 min, why`).
+- **Shares, not numbers** (`turns::share`), so it fits any PC. One job may always run. A small one passes a big one for 5 minutes at most.
+- **Fails open:** when the app isn't running or something breaks, commands just run.
+- **Safety** (`safety.rs`): short of memory or hung, it first holds new jobs, then ends the biggest job of an agent, one at a
+  time. It never touches what isn't under an agent. Don't try it by filling the memory: it has tests.
+- **`limits.json`** is for projects that count their own runs: Critterra Wilds' `tools/godot/run.js` reads it.
+- What agents are told is `RULE`: an add-on brings it, or `SessionStart` and `SubagentStart`. Codex has no line to it, so
+  notes for it wait for its next command.
+- **Codex runs hooks through cmd.exe and breaks quotes**, so `commandWindows` has the short folder name (`GITREP~1`).
+  Changed hooks have to be trusted again with `/hooks`.
 
 ## OMP
 

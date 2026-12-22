@@ -5,7 +5,7 @@ button { font: inherit; color: inherit; }
 
 /* The bubbles, just where the dock has them. */
 nav { z-index: 1; max-height: 100%; margin-top: var(--below, 0px); }
-.instant .agent { transition: none; }
+.instant :is(.stack, .agent) { transition: none; }
 nav .picked .face { outline: 2px solid var(--ma-fg); outline-offset: 2px; }
 
 /* The strip behind them grows into the chat, and shrinks back into it. The end is wider than the panel, for its shadow. */

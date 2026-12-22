@@ -137,6 +137,61 @@ pub struct Config {
     pub sound_chime: String,
     #[serde(default)]
     pub quick_reply: QuickReplyConfig,
+    #[serde(default)]
+    pub turns: Turns,
+}
+
+/// How far agents may push this PC.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Push {
+    Light,
+    #[default]
+    Normal,
+    AllOut,
+}
+
+/// How agents share the PC. See `crates/turns`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Turns {
+    /// Heavy jobs wait for each other.
+    pub on: bool,
+    pub push: Push,
+    /// Until when that holds, in ms since 1970, and what comes after; 0 for good.
+    pub push_until: u64,
+    pub push_after: Push,
+    /// Go easy while a laptop runs on its battery.
+    pub light_on_battery: bool,
+    /// At most this many heavy jobs, and of those this many games; 0 to let the PC decide.
+    pub most_jobs: usize,
+    pub most_games: usize,
+    /// Tell agents when a job of theirs acts unlike itself.
+    pub tell_odd: bool,
+    /// End agents' jobs when the PC is about to freeze.
+    pub safety: bool,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Self {
+            on: true, push: Push::Normal, push_until: 0, push_after: Push::Normal, light_on_battery: true,
+            most_jobs: 0, most_games: 0, tell_odd: true, safety: true,
+        }
+    }
+}
+
+impl Turns {
+    /// What holds at `now`, in ms since 1970.
+    pub fn push_at(&self, now: u64, on_battery: bool) -> Push {
+        if on_battery && self.light_on_battery {
+            Push::Light
+        } else if self.push_until > 0 && now >= self.push_until {
+            self.push_after
+        } else {
+            self.push
+        }
+    }
 }
 
 /// Which half of a bubble shows the to-do list. The other one shows the messages.
@@ -343,6 +398,7 @@ impl Default for Config {
             sound_volume: default_sound_volume(),
             sound_chime: default_sound_chime(),
             quick_reply: QuickReplyConfig::default(),
+            turns: Turns::default(),
         }
     }
 }

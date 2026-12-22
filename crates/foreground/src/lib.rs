@@ -191,23 +191,46 @@ pub fn process_started(pid: u32) -> Option<u64> {
     }
 }
 
-/// The process that started this one.
+/// The process that started this one, not counting shells in between: agents run a hook through one.
 #[cfg(windows)]
-pub fn parent_process() -> Option<u32> {
+pub fn agent_process() -> Option<u32> {
+    const SHELLS: [&str; 6] = ["cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe", "conhost.exe"];
+    ancestors().into_iter().find(|(_, name)| !SHELLS.contains(&name.to_lowercase().as_str())).map(|(pid, _)| pid)
+}
+
+/// The processes above this one, the nearest first, with the names of their programs.
+#[cfg(windows)]
+fn ancestors() -> Vec<(u32, String)> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
+    let mut all = std::collections::HashMap::new();
     unsafe {
-        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return Vec::new() };
         let mut entry = PROCESSENTRY32W { dwSize: core::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        let mut next = Process32FirstW(all, &mut entry);
-        while next.is_ok() && entry.th32ProcessID != std::process::id() {
-            next = Process32NextW(all, &mut entry);
+        let mut next = Process32FirstW(snapshot, &mut entry);
+        while next.is_ok() {
+            let name = entry.szExeFile.split(|c| *c == 0).next().unwrap_or_default();
+            all.insert(entry.th32ProcessID, (entry.th32ParentProcessID, String::from_utf16_lossy(name)));
+            next = Process32NextW(snapshot, &mut entry);
         }
-        let _ = CloseHandle(all);
-        next.is_ok().then_some(entry.th32ParentProcessID)
+        let _ = CloseHandle(snapshot);
     }
+    let mut found = Vec::new();
+    let mut pid = std::process::id();
+    while let Some((parent, _)) = all.remove(&pid) {
+        let Some((_, name)) = all.get(&parent) else { break };
+        found.push((parent, name.clone()));
+        pid = parent;
+    }
+    found
+}
+
+/// The process that started this one.
+#[cfg(windows)]
+pub fn parent_process() -> Option<u32> {
+    ancestors().first().map(|(pid, _)| *pid)
 }
 
 /// The window an agent runs in, by the same signs as [`is_watching`]: a terminal only has the title of

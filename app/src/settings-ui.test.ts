@@ -18,6 +18,7 @@ describe("buildPanel", () => {
       "suppress_on_background_tasks", "subagent_alerts", "pause_on_alert", "exit_fullscreen_on_alert",
       "keep_spotify_playing", "answer_from_box", "dock", "dock_messages", "pc_agent", "dock_halves", "theme", "codex_cloud_enabled",
       "qr_enabled", "agent_choices", "launch_at_login",
+      "turns", "most_jobs", "most_games", "light_on_battery", "tell_odd", "safety",
     ];
     for (const key of keys) {
       expect(el.querySelectorAll(`[data-setting="${key}"]`).length, key).toBe(1);

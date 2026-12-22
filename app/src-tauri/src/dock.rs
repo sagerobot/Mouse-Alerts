@@ -422,7 +422,6 @@ pub fn dock_state(app: AppHandle) -> Value {
             "message": said,
             "about": ask.map(|a| &a.about),
             "unread": news.count(&a.session),
-            "helpers": news.helpers(&a.session),
             "background": crate::omp::has(&app, &a.session),
         })
     }).collect();
@@ -636,6 +635,17 @@ fn create(app: &AppHandle) {
         }
         _ => {}
     });
+}
+
+/// It finished or was stopped, and the user is next.
+pub fn is_idle(app: &AppHandle, session: &str) -> bool {
+    app.state::<Dock>().roster.lock().unwrap().get(session).is_some_and(|a| matches!(a.doing, Doing::Done | Doing::Stopped))
+}
+
+/// An agent that is busy in `project`.
+pub fn working_on(app: &AppHandle, project: &str) -> Option<String> {
+    app.state::<Dock>().roster.lock().unwrap().agents.iter()
+        .find(|a| a.project == project && a.doing == Doing::Working).map(|a| a.session.clone())
 }
 
 /// The project and process of each agent.

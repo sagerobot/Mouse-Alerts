@@ -45,10 +45,12 @@ impl Addon {
     }
 
     /// OMP loads any folder with an `index.js` under `~/.omp/agent/extensions/`.
-    pub fn omp(home: &Path, rule: Option<&str>) -> Self {
+    /// `jobs` is what every agent should know, sub-agents too; `rule` is about talking to the user.
+    pub fn omp(home: &Path, rule: Option<&str>, jobs: Option<&str>) -> Self {
         Self {
             dir: home.join(".omp").join("agent").join("extensions").join("mouse-alerts"),
-            files: vec![("index.js", with_rule(text(include_str!("../../../omp-extension/index.js")), rule))],
+            files: vec![("index.js", with_rule(text(include_str!("../../../omp-extension/index.js")), rule)
+                .replace("\"__MOUSE_ALERTS_JOBS__\"", &serde_json::Value::from(jobs).to_string()))],
         }
     }
 
@@ -132,7 +134,7 @@ mod tests {
         let home = home("rule");
         for (on, off, file) in [
             (Addon::claude(&home, EXE, Some(CHOICES_RULE)), Addon::claude(&home, EXE, None), "hooks/register.js"),
-            (Addon::omp(&home, Some(CHOICES_RULE)), Addon::omp(&home, None), "index.js"),
+            (Addon::omp(&home, Some(CHOICES_RULE), None), Addon::omp(&home, None, None), "index.js"),
         ] {
             let js = || std::fs::read_to_string(on.dir.join(file)).unwrap();
             on.install().unwrap();
@@ -148,7 +150,7 @@ mod tests {
     #[test]
     fn omp_extension_installs_beside_other_extensions() {
         let home = home("omp");
-        let addon = Addon::omp(&home, None);
+        let addon = Addon::omp(&home, None, None);
         let other = home.join(".omp/agent/extensions/other.ts");
         std::fs::create_dir_all(other.parent().unwrap()).unwrap();
         std::fs::write(&other, "x").unwrap();

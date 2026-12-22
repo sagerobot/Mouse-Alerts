@@ -33,6 +33,15 @@ pub fn hook_status_str(s: HookStatus) -> &'static str {
     }
 }
 
+/// The events we hook. Besides the alerts: before each command, for its turn, and at each start, for the rules.
+const EVENTS: [&str; 5] = ["PermissionRequest", "Stop", "PreToolUse", "SessionStart", "SubagentStart"];
+/// Both programs call their shells one of these.
+const SHELLS: &str = "Bash|PowerShell";
+/// Not when a chat goes on: then it knows them already.
+const FRESH_START: &str = "startup|clear|compact";
+/// In seconds. The hook answers well before.
+const TURN_TIMEOUT: u32 = 600;
+
 /// A single hook command object with the mandatory `args:[]` (exec-form).
 fn command_obj(hook_exe: &str) -> Value {
     json!({ "type": "command", "command": hook_exe, "args": [] })
@@ -42,7 +51,24 @@ fn command_obj(hook_exe: &str) -> Value {
 /// shared hook binary can use provider-appropriate copy.
 fn codex_command_obj(hook_exe: &str) -> Value {
     let command = format!("\"{}\" --provider codex", hook_exe.replace('"', "\\\""));
-    json!({ "type": "command", "command": command, "commandWindows": command })
+    // On Windows Codex hands it to cmd.exe in a way that breaks quotes, so there it has to do without.
+    let windows = without_spaces(hook_exe).map_or(command.clone(), |exe| format!("{exe} --provider codex"));
+    json!({ "type": "command", "command": command, "commandWindows": windows })
+}
+
+/// The same file by the short names that Windows keeps for folders, like `GITREP~1`, if it needs them.
+fn without_spaces(file: &str) -> Option<String> {
+    use windows::{core::HSTRING, Win32::Storage::FileSystem::GetShortPathNameW};
+    if !file.contains(' ') {
+        return Some(file.into());
+    }
+    let path = std::path::Path::new(file);
+    let mut short = [0u16; 1024];
+    // SAFETY: the buffer is as long as it says.
+    let len = unsafe { GetShortPathNameW(&HSTRING::from(path.parent()?), Some(&mut short)) } as usize;
+    let folder = String::from_utf16(short.get(..len).filter(|s| !s.is_empty())?).ok()?;
+    let short = std::path::Path::new(&folder).join(path.file_name()?).to_string_lossy().into_owned();
+    (!short.contains(' ')).then_some(short)
 }
 
 /// Does this event-array entry belong to us? (any `hooks[].command` contains the marker)
@@ -71,6 +97,7 @@ fn norm(p: &str) -> String {
 /// Ensure `hooks[event]` is an array containing exactly one of OUR entries (= `ours`),
 /// replacing an existing one in place or appending; non-ours entries are untouched.
 fn upsert_event(hooks: &mut Value, event: &str, ours: Value) {
+    debug_assert!(EVENTS.contains(&event)); // or `remove` leaves it behind
     let arr = hooks.as_object_mut().unwrap().entry(event).or_insert_with(|| json!([]));
     if !arr.is_array() { *arr = json!([]); }
     let arr = arr.as_array_mut().unwrap();
@@ -81,8 +108,18 @@ fn upsert_event(hooks: &mut Value, event: &str, ours: Value) {
     }
 }
 
-/// Register (or update) our two hook entries, merging into any existing settings.
-pub fn register(settings: &mut Value, hook_exe: &str) {
+/// What both programs get besides the alerts.
+fn register_turns(hooks: &mut Value, command: Value) {
+    let mut before = command.clone();
+    before["timeout"] = json!(TURN_TIMEOUT);
+    upsert_event(hooks, "PreToolUse", json!({ "matcher": SHELLS, "hooks": [before] }));
+    upsert_event(hooks, "SessionStart", json!({ "matcher": FRESH_START, "hooks": [command.clone()] }));
+    upsert_event(hooks, "SubagentStart", json!({ "hooks": [command] }));
+}
+
+/// Register (or update) our hook entries, merging into any existing settings. True if they were all there.
+pub fn register(settings: &mut Value, hook_exe: &str) -> bool {
+    let before = settings.clone();
     if !settings.is_object() { *settings = json!({}); }
     let hooks = settings.as_object_mut().unwrap().entry("hooks").or_insert_with(|| json!({}));
     if !hooks.is_object() { *hooks = json!({}); }
@@ -90,10 +127,13 @@ pub fn register(settings: &mut Value, hook_exe: &str) {
         json!({ "matcher": PERMISSION_MATCHER, "hooks": [command_obj(hook_exe)] }));
     upsert_event(hooks, "Stop",
         json!({ "hooks": [command_obj(hook_exe)] }));
+    register_turns(hooks, command_obj(hook_exe));
+    *settings == before
 }
 
 /// Register (or update) the equivalent entries in `~/.codex/hooks.json`.
-pub fn register_codex(settings: &mut Value, hook_exe: &str) {
+pub fn register_codex(settings: &mut Value, hook_exe: &str) -> bool {
+    let before = settings.clone();
     if !settings.is_object() { *settings = json!({}); }
     let hooks = settings.as_object_mut().unwrap().entry("hooks").or_insert_with(|| json!({}));
     if !hooks.is_object() { *hooks = json!({}); }
@@ -101,13 +141,15 @@ pub fn register_codex(settings: &mut Value, hook_exe: &str) {
         json!({ "matcher": CODEX_PERMISSION_MATCHER, "hooks": [codex_command_obj(hook_exe)] }));
     upsert_event(hooks, "Stop",
         json!({ "hooks": [codex_command_obj(hook_exe)] }));
+    register_turns(hooks, codex_command_obj(hook_exe));
+    *settings == before
 }
 
 /// Remove only our entries; prune now-empty event arrays and an empty `hooks` object.
 pub fn remove(settings: &mut Value) {
     let Some(obj) = settings.as_object_mut() else { return };
     let Some(hooks) = obj.get_mut("hooks").and_then(|h| h.as_object_mut()) else { return };
-    for event in ["PermissionRequest", "Stop"] {
+    for event in EVENTS {
         if let Some(arr) = hooks.get_mut(event).and_then(|a| a.as_array_mut()) {
             arr.retain(|e| !is_ours(e));
         }
@@ -170,6 +212,19 @@ mod tests {
     }
 
     #[test]
+    fn an_older_setup_gets_the_new_hooks_and_loses_them_all_again() {
+        for connect in [register, register_codex] {
+            let mut s = json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "type": "command", "command": "mine.exe" }] }] } });
+            assert!(!connect(&mut s, EXE));
+            assert!(connect(&mut s, EXE)); // nothing new the second time, so Codex doesn't ask to trust it again
+            assert_eq!(s["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"], TURN_TIMEOUT);
+            assert_eq!(s["hooks"]["SessionStart"].as_array().unwrap().len(), 1);
+            remove(&mut s);
+            assert_eq!(s, json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "type": "command", "command": "mine.exe" }] }] } }));
+        }
+    }
+
+    #[test]
     fn codex_register_uses_shell_form_and_is_idempotent() {
         let mut s = json!({});
         register_codex(&mut s, EXE);
@@ -178,7 +233,8 @@ mod tests {
         assert_eq!(pr.as_array().unwrap().len(), 1);
         assert_eq!(pr[0]["matcher"], CODEX_PERMISSION_MATCHER);
         assert!(pr[0]["hooks"][0]["command"].as_str().unwrap().contains("--provider codex"));
-        assert_eq!(pr[0]["hooks"][0]["commandWindows"], pr[0]["hooks"][0]["command"]);
+        let real = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        assert!(!codex_command_obj(&real)["commandWindows"].as_str().unwrap().contains('"'));
         assert!(pr[0]["hooks"][0].get("args").is_none());
         assert_eq!(s["hooks"]["Stop"].as_array().unwrap().len(), 1);
         assert_eq!(status_codex(&s, EXE), HookStatus::Connected);

@@ -49,14 +49,15 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send, and it tucks itself away once your mouse leaves, or pin it to keep it open. Drag its edges to resize it. Open a step to see the exact command, its output, or the lines it changed.
 - **Approve and answer right there.** While the bubbles or the chat are out, no box pops up at your mouse. An arrow points at the bubble that needs you instead. If you leave without looking at it, the box comes after a few seconds.
 - **Right-click it** for a quick message, without opening the chat, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
-- **My PC** is an agent without a project, always first in the row. Ask it anything, have it find a file, look into your other chats or pass one of them a message. It may look at everything, but asks before it changes, runs or sends anything. It keeps a small notes file about how you like things. Needs OMP; you can take it out in the settings under **Bubbles and chat**.
-- **Helpers show too:** the sub-agents an agent has at work are small bubbles under its own. Click one to see what it is doing.
+- **My PC** is an agent without a project, always first in the row. Ask it anything, have it find a file, look into your other chats or pass one of them a message. It can open a new chat in any of your projects, and knows how Mouse Alerts works. It may look at everything, but asks before it changes, runs or sends anything. It keeps a small notes file about how you like things. Needs OMP; you can take it out in the settings under **Bubbles and chat**.
+- **Several agents in one project** lie on top of each other in one spot. Point at it and they spread out, each with two letters of what it is about. The one that needs you is on top.
 - **Right-click a text field** to paste into it, text or a picture.
 - **A drawer for your project:** agents can make you buttons and controls beside the chat, to start your app, send a request you often make, or change a setting. A project that has one shows a small arrow at the lower corner of the chat. To get one, choose **Make a drawer** in the chat's **…** menu. Before a button runs something for the first time, you see the exact command and decide.
-- **Its icon** is the project's own, or one you choose under **⋯** in the chat.
+- **Its icon** is the project's own, one its agent puts in place when you ask, or one you choose under **⋯** in the chat.
 - **The cache timer** at the top of a chat counts down how long the AI still remembers it. After that your next message has the whole chat read again at full price, so the chat offers to start a fresh one. It shows for Claude models, which say how long that is.
 - **How much is used** of your AI plans shows in the top corner of the chat: every account OMP is logged in to, and Antigravity. Click it for every limit and when it starts over. It asks the `omp` and `agy` programs, so it needs those installed and logged in.
 - **How busy your PC is** shows under that: processor, memory and graphics. Click it to see how much each project's agents are using.
+- **Agents take turns with heavy work.** Builds, tests and renders of all your agents wait until there is room for them, so your PC stays usable. Under the PC's meter you choose *Light*, *Normal* or *All out*, for good or for an hour, see what runs and what waits, and can stop a job or let it go first. When the PC is about to freeze, Mouse Alerts ends the biggest job of an agent and tells it so. Your own programs are never touched.
 - **Nothing goes by unseen.** A number on the bubble counts the messages you haven't seen, and the chat opens at the first one. A message counts as seen once it has been on your screen long enough to read.
 - **What agents say as they work** pops up beside their bubble for a few seconds, starting with their answer to you. Point at a message to mark it as read, or at a bubble to list all you haven't seen. It doesn't take the keyboard, and clicks around it go to what is under it. You can turn the progress updates off under **Focus**.
 - **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
@@ -213,6 +214,7 @@ Click the tray icon, or the gear under the bubbles. Changes apply right away and
 - **Quick replies**: your own replies, for under what an agent said.
 - **Voice**: the microphone and reading aloud, with a choice of voices. Needs OMP.
 - **Agents**: connect Claude Code, OMP and Codex.
+- **Sharing the PC**: whether agents take turns, how many jobs and games at most, going easy on battery, and the safety net.
 - **General**: start with Windows, updates, and the settings file.
 
 ---
@@ -226,6 +228,7 @@ crates/
   protocol/    wire types + named-pipe framing (shared)
   classify/    risk classifier + TOML config
   foreground/  "is the right VS Code window focused?" suppression
+  turns/       whose heavy job may run now, and when the PC is about to freeze
   transcript/  reads the chats the agents keep, for the dock and the chat
   hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)

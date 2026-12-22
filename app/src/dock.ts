@@ -9,7 +9,7 @@ import { icons, loadIcons, onIconChange } from "./icons";
 import { halfAt, inOrder, type Half, type Halves } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
-import { renderBrood } from "./brood";
+import { fanOut, renderStacks, stayInside } from "./stack";
 import { rightClickPastes } from "./paste";
 
 type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
@@ -111,14 +111,11 @@ function fit(): Promise<unknown> {
 
 /** In a corner the bubbles fan out around it. */
 function arrange(): void {
-  const bubbles = [...dock.querySelectorAll<HTMLElement>(".agent")];
+  const bubbles = [...dock.querySelectorAll<HTMLElement>(".stack")];
   const spots = isIn("corner") ? fan(bubbles.length) : [];
   bubbles.forEach((b, i) => {
     b.style.setProperty("--x", `${spots[i]?.x ?? 0}px`);
     b.style.setProperty("--y", `${spots[i]?.y ?? 0}px`);
-    const brood = b.nextElementSibling as HTMLElement;
-    if (!brood.matches(".brood")) return;
-    for (const at of ["--x", "--y"]) brood.style.setProperty(at, b.style.getPropertyValue(at));
   });
   const reach = Math.max(100, ...spots.map((s) => Math.max(s.x, s.y))) + HALF_PX;
   dock.style.setProperty("--reach", `${reach}px`);
@@ -133,23 +130,18 @@ async function refresh(): Promise<void> {
   halves = state.halves ?? "edge";
   applyLook(state);
   applyPlace(state.place);
-  for (const old of dock.querySelectorAll(".agent, .brood, .tools")) old.remove();
+  const fanned = dock.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;
+  for (const old of dock.querySelectorAll(".stack, .tools")) old.remove();
   // The card stays put, or its field would lose the keyboard.
-  const bubbles = renderAgents(agents, Date.now(), open, icons).flatMap((b, i) => [b, ...renderBrood(agents[i], i, openHelper)]);
-  card.before(...bubbles, renderTools((view) => { invoke("chat_home", { view }); }));
+  card.before(...renderStacks(agents, renderAgents(agents, Date.now(), open, icons), fanned), renderTools((view) => { invoke("chat_home", { view }); }));
   loadIcons(agents.map((a) => a.session), refresh);
   arrange();
+  dock.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
   showCard();
   await fit();
   const what = news(agents);
   if (what) document.body.dataset.news = what;
   else delete document.body.dataset.news;
-}
-
-/** The chat shows what this helper does. */
-function openHelper(session: string, helper: string): void {
-  localStorage.setItem("helper", helper); // taken by the chat once it is out
-  open(session);
 }
 
 async function open(session: string): Promise<void> {
@@ -238,7 +230,11 @@ function showCard(): void {
   const home = dock.getBoundingClientRect();
   const flat = isIn("flat");
   const start = flat ? home.left : home.top;
-  const middle = start + (flat ? bubble.offsetLeft + bubble.offsetWidth / 2 : bubble.offsetTop + bubble.offsetHeight / 2);
+  // Where it will be once its stack is laid out.
+  const stack = bubble.parentElement!;
+  const [index, back] = stack.classList.contains("fanned") ? [Number(bubble.style.getPropertyValue("--at")), parseFloat(stack.style.getPropertyValue("--back")) || 0] : [0, 0];
+  const steps = (isIn("corner") && isIn("bottom") ? -index : index) + .5;
+  const middle = start + back + (flat ? stack.offsetLeft + stack.offsetWidth * steps : stack.offsetTop + stack.offsetHeight * steps);
   const long = flat ? card.offsetWidth : card.offsetHeight;
   const most = (flat ? window.innerWidth : window.innerHeight) - long;
   // In a corner, on the side of its bubble where the arc has no others.
@@ -247,7 +243,7 @@ function showCard(): void {
   const at = Math.max(0, Math.min(isOver ? parseFloat(card.style[edge]) + start : middle - before, most)); // not from under the mouse, unless it no longer fits
   Object.assign(card.style, { left: "", right: "", top: "", [edge]: `${at - start}px` });
   if (isIn("corner")) {
-    const far = isIn("right") ? dock.offsetWidth - bubble.offsetLeft : bubble.offsetLeft + bubble.offsetWidth;
+    const far = isIn("right") ? dock.offsetWidth - stack.offsetLeft : stack.offsetLeft + stack.offsetWidth;
     Object.assign(card.style, isIn("right") ? { right: `${far}px` } : { left: `${far}px` });
   }
   card.style.setProperty("--tail", `${middle - at}px`);
@@ -277,18 +273,18 @@ function lookAt(session: string | undefined): void {
 
 window.setInterval(look, LOOK_MS);
 window.addEventListener("resize", showCard);
-/** The bubble the mouse is on, or whose helpers it is on. */
-function bubbleAt(e: Event): HTMLElement | null {
-  const at = (e.target as Element).closest<HTMLElement>(".agent, .brood");
-  return at?.matches(".brood") ? at.previousElementSibling as HTMLElement : at;
-}
+const bubbleAt = (e: Event) => (e.target as Element).closest<HTMLElement>(".agent");
 const halfUnder = (e: MouseEvent, bubble: HTMLElement) =>
-  (e.target as Element).closest(".brood") ? "work" : halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY);
+  halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY);
 dock.addEventListener("mouseover", (e) => {
-  if ((e.target as Element).closest(".tools") && !jotting && !isPeeking()) return lookAt(undefined);
+  if ((e.target as Element).closest(".tools") && !jotting && !isPeeking()) {
+    fanOut(dock, null);
+    return lookAt(undefined);
+  }
   const bubble = bubbleAt(e);
   if (!bubble || jotting) return;
   if (isPeeking()) comeOut();
+  fanOut(dock, bubble);
   if (bubble.dataset.session !== looking) turnTo(halfUnder(e, bubble) ?? half);
   lookAt(bubble.dataset.session);
 });
@@ -418,6 +414,7 @@ async function peekAlone(which: Peek): Promise<void> {
   await fit();
   if (peek !== which) return;
   document.body.classList.remove("out");
+  fanOut(dock, null);
   document.body.classList.add("peeking");
   lookAt(which.session);
   showCard();
@@ -557,6 +554,7 @@ function away(): void {
   stopJotting(false);
   invoke("dock_out", { out: false });
   document.body.classList.remove("out");
+  fanOut(dock, null);
   lookAt(undefined);
 }
 

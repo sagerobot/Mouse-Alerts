@@ -9,7 +9,16 @@ export type Load = {
   all: Use; ram_total: number; vram_total: number;
   projects: [string, Use][];
   turns: { project: string; label: string; used: number; of: number }[];
+  /** How far agents may push the PC, and until when (ms since 1970; 0 for good). */
+  push: Push; push_until: number; on_battery: boolean; turns_on: boolean;
+  /** Everything heavy is held back, because the PC was about to freeze. */
+  is_holding: boolean;
+  jobs: Job[];
 };
+export type Push = "light" | "normal" | "all_out";
+type Job = { id: number; project: string; what: string; why: string; is_waiting: boolean; secs: number; cpu: number; ram: number; waits_for: string };
+/** What the buttons in the panel do. */
+export type Does = { push: (push: Push, minutes: number) => void; job: (id: number, what: "stop" | "first") => void };
 
 const LOOK_MS = 2000;
 const GB = 1024 ** 3;
@@ -38,13 +47,64 @@ export function others({ all, projects }: Load): Use {
   return { cpu: left("cpu"), gpu: left("gpu"), ram: left("ram"), vram: left("vram") };
 }
 
-export function renderLoad(load: Load): HTMLElement[] {
+const PUSHES: [Push, string, string][] = [
+  ["light", "Light", "Agents use less than half of the PC, so it stays quick for you"],
+  ["normal", "Normal", "Agents use most of the PC, behind your own programs"],
+  ["all_out", "All out", "Agents may use all of it. Your PC can lag"],
+];
+const HOUR = 60;
+
+function button(className: string, text: string, title: string, click: () => void): HTMLButtonElement {
+  const e = element("button", className, text) as HTMLButtonElement;
+  Object.assign(e, { type: "button", title });
+  e.addEventListener("click", click);
+  return e;
+}
+
+const time = (secs: number) => (secs < 60 ? `${secs} s` : secs < 5400 ? `${Math.round(secs / 60)} min` : `${(secs / 3600).toFixed(1)} h`);
+
+/** How far agents may go, as three buttons. */
+function pushes({ push, push_until, on_battery }: Load, does: Does): HTMLElement {
+  const hint = PUSHES.find(([id]) => id === push)![2];
+  const isUp = push === "all_out" && !push_until;
+  const clock = new Date(push_until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return element("section", "account", element("h3", "", "How far agents may push it"),
+    element("div", "pushes", ...PUSHES.map(([id, text, title]) => {
+      const e = button("", text, title, () => does.push(id, 0));
+      e.setAttribute("aria-pressed", String(id === push));
+      return e;
+    })),
+    element("div", "limit-when", push_until ? `${hint}. Until ${clock}.` : on_battery && push === "light" ? `${hint}. On battery it always is.` : `${hint}.`),
+    ...(isUp ? [button("link", "Only for an hour", "Then it goes back to Normal", () => does.push("all_out", HOUR))] : []));
+}
+
+function jobs(load: Load, does: Does): HTMLElement[] {
+  if (!load.jobs.length && !load.is_holding) return [];
+  const line = (job: Job) => {
+    const state = job.is_waiting ? `Waits for ${time(job.secs)}: ${job.waits_for === "its turn" ? "its turn is next" : `short of ${job.waits_for}`}`
+      : `${time(job.secs)} · ${Math.round(job.cpu)}% CPU · ${gb(job.ram)} GB`;
+    return element("div", job.is_waiting ? "job waiting" : "job",
+      element("div", "job-what", element("b", "", job.project), ` ${job.what}`), 
+      element("div", "job-do",
+        ...(job.is_waiting ? [button("", "Start now", "Don't wait for room", () => does.job(job.id, "first"))] : []),
+        button("", job.is_waiting ? "Drop" : "Stop", "Its agent is told", () => does.job(job.id, "stop"))),
+      ...(job.why ? [element("div", "job-why", job.why)] : []),
+      element("div", "limit-when", job.waits_for === "the PC to recover" ? "Waits for the PC to recover" : state));
+  };
+  const sorted = [...load.jobs].sort((a, b) => Number(a.is_waiting) - Number(b.is_waiting) || b.secs - a.secs);
+  return [element("section", "account", element("h3", "", "Heavy jobs"),
+    ...(load.is_holding ? [element("div", "holding", "Your PC was about to freeze, so nothing heavy starts until it has recovered.")] : []),
+    ...sorted.map(line))];
+}
+
+export function renderLoad(load: Load, does: Does): HTMLElement[] {
   const { all, ram_total, vram_total, projects, turns } = load;
   const parts = [element("section", "account", element("h3", "", "This PC"),
     row("Processor (CPU)", `${Math.round(all.cpu)}%`, all.cpu),
     row("Memory (RAM)", `${gb(all.ram)} of ${gb(ram_total)} GB`, share(all.ram, ram_total)),
     row("Graphics (GPU)", `${Math.round(all.gpu)}%`, all.gpu),
     ...(vram_total ? [row("Graphics memory", `${gb(all.vram)} of ${gb(vram_total)} GB`, share(all.vram, vram_total))] : []))];
+  parts.push(...(load.turns_on ? [pushes(load, does)] : []), ...jobs(load, does));
   const line = (className: string, name: string, use: Use) => {
     const e = element("tr", className, ...[name, `${Math.round(use.cpu)}%`, `${gb(use.ram)} GB`, `${Math.round(use.gpu)}%`].map((text) => element("td", "", text)));
     e.title = `${name}: ${gb(use.vram)} GB of graphics memory`;
@@ -75,7 +135,12 @@ export function loadMeter(button: HTMLButtonElement, panel: HTMLElement, isOut: 
       return e;
     }));
     button.hidden = false;
-    if (!panel.hidden) panel.replaceChildren(...renderLoad(load));
+    if (!panel.hidden) panel.replaceChildren(...renderLoad(load, does));
+    button.classList.toggle("holding", load.is_holding);
+  };
+  const does: Does = {
+    push: (push, minutes) => void invoke("set_push", { push, minutes }).then(look),
+    job: (id, what) => void invoke("job_do", { id, what }).then(look),
   };
   const look = async () => {
     if (isLooking || !isOut()) return;

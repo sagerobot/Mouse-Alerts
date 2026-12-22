@@ -39,6 +39,9 @@ const ICONS: Record<string, string> = {
   plug: `<svg viewBox="0 0 24 24" ${STROKE}><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0zM12 17v5"/></svg>`,
 };
 
+/** At most how many; 0 leaves it to the PC. */
+const MOST: [string, string][] = [["0", "As many as fit"], ...[1, 2, 3, 4, 6, 8, 12].map((n): [string, string] => [String(n), `At most ${n}`])];
+
 /** A switch as big as its icon and label. */
 const tile = (icon: string, color: string, label: string, setting: string, hint: string) =>
   `<button class="sp-toggle sp-tile" role="switch" data-setting="${setting}" data-type="toggle"><span class="sp-ico ${color}">${ICONS[icon]}</span><span class="sp-tile-text">${label}<small>${hint}</small></span></button>`;
@@ -88,6 +91,14 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
   { id: "agents", title: "Agents", hint: "Claude Code, OMP and Codex", icon: "plug", color: "sp-c-accent", body:
       group("Connected to", `<div data-hook-mount></div><div data-omp-mount></div><div data-codex-hook-mount></div>`) +
       group("", row("Watch Codex Cloud", toggle("codex_cloud_enabled"), `<span data-codex-cloud-status>Tells you when a cloud task is done.</span>`)),
+  },
+  { id: "sharing", title: "Sharing the PC", hint: "Heavy jobs, limits, safety", icon: "target", color: "sp-c-ok", body:
+      group("", row("Heavy jobs take turns", toggle("turns"), "Builds, tests, renders and games of all agents wait for each other. How far they may push the PC is in the meter of the chat.") +
+        row("Heavy jobs at once", select("most_jobs", MOST)) +
+        row("Of those, game windows", select("most_games", MOST)) +
+        row("Go easy on battery", toggle("light_on_battery"), "A laptop that isn't plugged in uses Light.")) +
+      group("When something goes wrong", row("Tell agents about odd jobs", toggle("tell_odd"), "When one takes far more memory or time than normal. Uses a bit of your AI plan.") +
+        row("Safety mode", toggle("safety"), "When the PC is about to freeze, it ends the biggest job of an agent. Never a chat, and never your own programs.")),
   },
   { id: "general", title: "General", hint: "Startup, updates, setup", icon: "gear", color: "sp-c-idle", body:
       group("", row("Start with Windows", toggle("launch_at_login"))) +

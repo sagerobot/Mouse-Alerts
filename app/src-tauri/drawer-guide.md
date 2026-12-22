@@ -1,4 +1,4 @@
-# The project drawer
+# The project drawer and icon
 
 The user has a chat window for each agent. Next to it, a drawer can slide out with buttons and controls for the project. You make it by writing one file; there is nothing to install or restart.
 
@@ -38,5 +38,16 @@ The user has a chat window for each agent. Next to it, a drawer can slide out wi
 `icon` (an emoji) and `hint` (a few words under the label) are optional. All paths are inside the project, with `/`.
 
 The first time the user clicks a `run` or an `open` of a file, they see exactly what it does and have to agree. When you change the command, they are asked again. So keep commands short and readable: put the long part in a script.
+
+## The project's icon
+
+The user has a round bubble for each chat, with the project's icon on it. That is how they tell projects apart, so check it when you set up the drawer, or when they ask for it.
+
+- Mouse Alerts finds one by itself: a file called `icon`, `app-icon`, `favicon`, `logo` or `icon-small` (SVG, PNG, ICO or WebP), up to four folders deep, the one nearest the root first.
+- To make sure it is the right one, copy the project's real icon to `.mouse-alerts/icon.svg`, `.png`, `.ico` or `.webp`. That one always wins over what it would find, and shows up within seconds. Only one of them, 1 MB at most.
+- Look for the real one first: the app icon in the build settings (Tauri `icons/`, Electron, Android `mipmap`, a Godot `project.godot`), the site's favicon or its manifest, a logo in the README. Look at the picture before you copy it. An icon a framework came with isn't the project's.
+- Best is a square picture of 128 to 512 pixels that is still clear when it is small. Of a wide logo with words, take only the symbol. It is cropped to a circle or another round shape.
+- Copy it, don't move it, and leave the original as it is. If the project has no icon, don't make one up: say so, and offer to draw one.
+- A picture or an emoji that the user picked in the app itself (… in the chat) wins over all of this.
 
 Afterwards, tell the user what you put in the drawer. If something in it is wrong, the drawer says so, in the item or at the top.

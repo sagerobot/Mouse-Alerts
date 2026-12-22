@@ -18,8 +18,6 @@ export type Agent = {
   about?: string | null;
   /** It runs without a terminal. */
   background?: boolean;
-  /** The names of its helpers at work. */
-  helpers?: string[];
   /** It is there for the whole PC. */
   pc?: boolean;
   /** That one, while it isn't running: clicking it starts it. */

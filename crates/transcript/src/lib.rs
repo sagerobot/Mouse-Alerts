@@ -688,11 +688,6 @@ impl Transcript {
         self.items.iter().rev().take_while(|i| i.who != Who::User).find(|i| i.who == Who::Agent).map(|i| i.text.as_str())
     }
 
-    /// The names of the sub-agents at work, as in [`Glimpse::agents`], without reading what they do.
-    pub fn helpers(&self, started: SystemTime) -> Vec<String> {
-        self.subs_since(started).0.into_iter().map(|(_, name)| name).collect()
-    }
-
     /// The files and names of the sub-agents at work, and of those that are done, with when that was.
     #[allow(clippy::type_complexity)]
     fn subs_since(&self, started: SystemTime) -> (Vec<(PathBuf, String)>, Vec<(SystemTime, PathBuf, String)>) {

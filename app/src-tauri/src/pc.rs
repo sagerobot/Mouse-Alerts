@@ -121,6 +121,7 @@ fn brief(folder: &Path) -> String {
     include_str!("../roles/pc.md")
         .replace("{agents}", &plain(folder.with_file_name("agents.json"))).replace("{claude}", &plain(claude))
         .replace("{home}", &plain(home)).replace("{notes}", &plain(notes))
+        .replace("{guide}", &crate::drawer::drawer_guide().map(plain).unwrap_or_default())
         + "\n### What they say now\n" + if known.is_empty() { "Nothing yet." } else { &known } + "\n"
 }
 

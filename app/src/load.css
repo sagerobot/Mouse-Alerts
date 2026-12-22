@@ -16,3 +16,18 @@
 #loads td { padding: 3px 0 3px 8px; text-align: right; white-space: nowrap; }
 #loads td:first-child { width: 100%; max-width: 0; padding-left: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 #loads tr.rest { opacity: .6; }
+
+#load.holding { outline: 2px solid var(--ma-danger); outline-offset: 4px; border-radius: 4px; }
+.pushes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 6px 0; }
+.pushes button, .job-do button { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; font: inherit; font-size: .88em; cursor: pointer; }
+.pushes button[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: var(--ma-bg-solid); font-weight: 600; }
+:is(.pushes, .job-do) button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
+#loads .link { margin: 5px 0 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: .88em; cursor: pointer; text-decoration: underline; }
+.job { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; align-items: start; padding: 7px 0; border-top: 1px solid var(--line); font-size: .9em; }
+.job:first-of-type { border-top: 0; }
+.job > .limit-when, .job-why { grid-column: 1; }
+.job-what { overflow-wrap: anywhere; }
+.job-why { opacity: .8; font-size: .92em; overflow-wrap: anywhere; }
+.job-do { display: flex; gap: 4px; grid-row: 1 / span 3; grid-column: 2; }
+.waiting .job-what { opacity: .7; }
+.holding:not(button) { margin: 6px 0; padding: 7px 9px; border-radius: 6px; background: color-mix(in srgb, var(--ma-danger) 18%, transparent); font-size: .9em; }
