@@ -67,7 +67,7 @@ describe("buildPanel structure", () => {
       "sound_chime", "sound_only_when_away",
       "suppress_on_background_tasks", "subagent_alerts", "pause_on_alert", "exit_fullscreen_on_alert",
       "keep_spotify_playing", "answer_from_box",
-      "qr_enabled", "qr_button", "enhance_enabled", "launch_at_login",
+      "qr_enabled", "qr_button", "agent_choices", "enhance_enabled", "launch_at_login",
     ];
     for (const key of keys) {
       expect(el.querySelectorAll(`[data-setting="${key}"]`).length, key).toBe(1);

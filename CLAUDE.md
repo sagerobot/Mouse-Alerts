@@ -165,6 +165,9 @@ the paths go in the text instead. The box window has `dragDropEnabled: false`, o
 
 **Headline and answers:** `gist.ts` reads both from the message (no AI): the first sentence, and the
 choices, quoted replies or question at its end. The user's own quick-reply phrases win over ours.
+`CHOICES_RULE` (`addon.rs`, setting `agent_choices`) asks agents to end that way. The app writes it into
+the installed add-ons; it reaches the model once per conversation, never through the system prompt,
+so the prompt cache stays intact.
 The agent's guess at the next message arrives a moment later as `ModMessage::Guessed`: Claude Code's
 `prompt.suggest` hook, and for OMP a read of `composer_prediction_offers` in its `history.db`
 (undocumented; it fails quietly). It goes above the other answers so they don't move.

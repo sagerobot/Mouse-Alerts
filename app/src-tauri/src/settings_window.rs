@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager, PhysicalPosition};
-use crate::addon::Addon;
+use crate::addon::{Addon, CHOICES_RULE};
 use crate::hook_setup::{self, HookStatus};
 
 /// When the panel was last hidden by losing focus. Used to defeat the tray-click race:
@@ -222,6 +222,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
+        "agent_choices"           => { if let Some(b) = value.as_bool() { cfg.agent_choices = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         "subagent_alerts" => { if let Some(b) = value.as_bool() { cfg.subagent_alerts = b; } }
         "codex_cloud_enabled" => { if let Some(b) = value.as_bool() { cfg.codex_cloud_enabled = b; } }
@@ -264,6 +265,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "gameMode": cfg.game_mode,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
+        "agentChoices": cfg.agent_choices,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "subagentAlerts": cfg.subagent_alerts,
         "codexCloudEnabled": cfg.codex_cloud_enabled,
@@ -321,6 +323,7 @@ pub fn set_quick_replies(
         (cfg.quick_reply.enabled, foreground::trigger_button_code(&cfg.quick_reply.button))
     };
     crate::mouse_hook::update(enabled, button_code);
+    refresh_addons(&state);
 }
 
 /// Pure core of set_ai_settings (unit-tested without a State).
@@ -439,6 +442,9 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
+    if key == "agent_choices" {
+        refresh_addons(&state);
+    }
     // A panel game-mode flip must be mirrored by the tray menu's checkmark.
     if key == "game_mode" {
         let update = state.update.lock().unwrap().clone();
@@ -493,12 +499,26 @@ fn home_dir() -> Result<std::path::PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "Could not locate your home folder".to_string())
 }
 
-/// Bring the installed agent add-ons up to date with this version of the app.
-pub fn refresh_addons() {
-    let Ok(home) = home_dir() else { return };
-    Addon::omp(&home).refresh();
-    if let Some(exe) = hook_exe_path() {
-        Addon::claude(&home, &exe.to_string_lossy()).refresh();
+/// What to ask of agents, going by the settings: nothing if the box wouldn't show the buttons.
+fn agent_rule(cfg: &classify::Config) -> Option<&'static str> {
+    (cfg.agent_choices && cfg.quick_reply.enabled).then_some(CHOICES_RULE)
+}
+
+fn omp_addon(state: &AppState) -> Result<Addon, String> {
+    Ok(Addon::omp(&home_dir()?, agent_rule(&state.config.lock().unwrap())))
+}
+
+fn claude_addon(state: &AppState, hook_exe: &str) -> Result<Addon, String> {
+    Ok(Addon::claude(&home_dir()?, hook_exe, agent_rule(&state.config.lock().unwrap())))
+}
+
+/// Bring the installed agent add-ons up to date with this version of the app and the settings.
+pub fn refresh_addons(state: &AppState) {
+    if let Ok(addon) = omp_addon(state) {
+        addon.refresh();
+    }
+    if let Some(Ok(addon)) = hook_exe_path().map(|exe| claude_addon(state, &exe.to_string_lossy())) {
+        addon.refresh();
     }
 }
 
@@ -553,14 +573,14 @@ fn write_codex_hooks_with(f: impl FnOnce(&mut Value)) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_hook_status() -> String {
+pub fn get_hook_status(state: tauri::State<AppState>) -> String {
     match hook_exe_path() {
         None => "noHook".to_string(),
         Some(exe) => {
             let exe = exe.to_string_lossy();
             let mut status = hook_setup::status(&read_claude_settings(), &exe);
             if status == HookStatus::Connected
-                && !home_dir().is_ok_and(|home| Addon::claude(&home, &exe).is_current())
+                && !claude_addon(&state, &exe).is_ok_and(|addon| addon.is_current())
             {
                 status = HookStatus::RepliesOff;
             }
@@ -570,24 +590,24 @@ pub fn get_hook_status() -> String {
 }
 
 #[tauri::command]
-pub fn setup_hook() -> Result<String, String> {
+pub fn setup_hook(state: tauri::State<AppState>) -> Result<String, String> {
     let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
     let exe = exe.to_string_lossy().to_string();
     write_claude_settings_with(|s| hook_setup::register(s, &exe))?;
-    Addon::claude(&home_dir()?, &exe).install().map_err(|e| format!("Alerts are on, but replies are not: {e}"))?;
-    Ok(get_hook_status())
+    claude_addon(&state, &exe)?.install().map_err(|e| format!("Alerts are on, but replies are not: {e}"))?;
+    Ok(get_hook_status(state))
 }
 
 #[tauri::command]
-pub fn remove_hook() -> Result<String, String> {
+pub fn remove_hook(state: tauri::State<AppState>) -> Result<String, String> {
     write_claude_settings_with(hook_setup::remove)?;
-    Addon::claude(&home_dir()?, "").remove().map_err(|e| e.to_string())?;
-    Ok(get_hook_status())
+    Addon::claude(&home_dir()?, "", None).remove().map_err(|e| e.to_string())?;
+    Ok(get_hook_status(state))
 }
 
 #[tauri::command]
-pub fn get_omp_status() -> String {
-    let status = match home_dir().map(|home| Addon::omp(&home)) {
+pub fn get_omp_status(state: tauri::State<AppState>) -> String {
+    let status = match omp_addon(&state) {
         Ok(addon) if addon.is_current() => HookStatus::Connected,
         Ok(addon) if addon.is_installed() => HookStatus::StalePath,
         _ => HookStatus::NotSetUp,
@@ -596,15 +616,15 @@ pub fn get_omp_status() -> String {
 }
 
 #[tauri::command]
-pub fn setup_omp() -> Result<String, String> {
-    Addon::omp(&home_dir()?).install().map_err(|e| e.to_string())?;
-    Ok(get_omp_status())
+pub fn setup_omp(state: tauri::State<AppState>) -> Result<String, String> {
+    omp_addon(&state)?.install().map_err(|e| e.to_string())?;
+    Ok(get_omp_status(state))
 }
 
 #[tauri::command]
-pub fn remove_omp() -> Result<String, String> {
-    Addon::omp(&home_dir()?).remove().map_err(|e| e.to_string())?;
-    Ok(get_omp_status())
+pub fn remove_omp(state: tauri::State<AppState>) -> Result<String, String> {
+    Addon::omp(&home_dir()?, None).remove().map_err(|e| e.to_string())?;
+    Ok(get_omp_status(state))
 }
 
 #[tauri::command]

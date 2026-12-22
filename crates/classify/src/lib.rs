@@ -78,6 +78,9 @@ pub struct Config {
     /// synthesizing a keystroke to the live terminal picker (single-select single-question only).
     #[serde(default = "default_answer_from_box")]
     pub answer_from_box: bool,
+    /// Our add-ons ask agents to end a question with replies the box can offer as buttons.
+    #[serde(default = "default_agent_choices")]
+    pub agent_choices: bool,
     /// When true (default), silently drop the "Claude is waiting for you" Notification alert
     /// when it was raised only because Claude paused on a background task it started.
     #[serde(default = "default_suppress_on_background_tasks")]
@@ -244,6 +247,7 @@ fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
 fn default_answer_from_box() -> bool { true }
+fn default_agent_choices() -> bool { true }
 fn default_suppress_on_background_tasks() -> bool { true }
 fn default_codex_cloud_enabled() -> bool { false }
 fn default_theme_faithful() -> bool { false }
@@ -311,6 +315,7 @@ impl Default for Config {
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
+            agent_choices: default_agent_choices(),
             suppress_on_background_tasks: default_suppress_on_background_tasks(),
             subagent_alerts: false,
             codex_cloud_enabled: default_codex_cloud_enabled(),

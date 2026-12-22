@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerText, readForm, withPictures } from "../../omp-extension/index.js";
+import { answerText, knowsRule, readForm, withPictures } from "../../omp-extension/index.js";
 
 const labels = (question) => question.options.map((o) => o.label);
 
@@ -69,4 +69,14 @@ test("pictures go into the message itself", () => {
   expect(withPictures("", [path])).toEqual([picture]);
   rmSync(dir, { recursive: true });
   expect(() => withPictures("", [path])).toThrow(); // reported to the user by the caller
+});
+
+test("the rule is sent once, and again after a compaction", () => {
+  const rule = { type: "custom_message", customType: "mouse-alerts.rule" };
+  const said = { type: "message" };
+  expect(knowsRule([])).toBe(false);
+  expect(knowsRule([said, { type: "custom_message", customType: "other" }])).toBe(false);
+  expect(knowsRule([rule, said, said])).toBe(true);
+  expect(knowsRule([rule, said, { type: "compaction" }, said])).toBe(false);
+  expect(knowsRule([rule, { type: "compaction" }, rule, said])).toBe(true);
 });

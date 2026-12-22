@@ -5,6 +5,19 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Asks an agent to end with choices in the form the box turns into buttons (`gist.ts`).
+pub const CHOICES_RULE: &str = "\
+The user may read your final message in a small alert box with one-click reply buttons. When you end \
+by asking them to decide or approve something, put the question last, followed by a numbered list of \
+2 to 4 replies they could send, your recommendation first: each a few plain words that make sense on \
+their own. Write nothing after the list. Leave the list out when you need no answer, or when a few \
+words can't cover it. This is only for messages to the user, not for reports to another agent.";
+
+/// `js` with the rule its agent should follow, if any.
+fn with_rule(js: String, rule: Option<&str>) -> String {
+    js.replace("\"__MOUSE_ALERTS_RULE__\"", &serde_json::Value::from(rule).to_string())
+}
+
 pub struct Addon {
     dir: PathBuf,
     files: Vec<(&'static str, String)>,
@@ -17,14 +30,14 @@ fn text(s: &str) -> String {
 
 impl Addon {
     /// Claude Code loads any plugin folder under `~/.claude/skills/`.
-    pub fn claude(home: &Path, hook_exe: &str) -> Self {
+    pub fn claude(home: &Path, hook_exe: &str, rule: Option<&str>) -> Self {
         let exe = serde_json::Value::from(hook_exe).to_string();
         let register = text(include_str!("../../../claude-mod/hooks/register.js"))
             .replace("\"__MOUSE_ALERTS_HOOK__\"", &exe);
         Self {
             dir: home.join(".claude").join("skills").join("mouse-alerts"),
             files: vec![
-                ("hooks/register.js", register),
+                ("hooks/register.js", with_rule(register, rule)),
                 ("hooks/hooks.json", text(include_str!("../../../claude-mod/hooks/hooks.json"))),
                 (".claude-plugin/plugin.json", text(include_str!("../../../claude-mod/.claude-plugin/plugin.json"))),
             ],
@@ -32,10 +45,10 @@ impl Addon {
     }
 
     /// OMP loads any folder with an `index.js` under `~/.omp/agent/extensions/`.
-    pub fn omp(home: &Path) -> Self {
+    pub fn omp(home: &Path, rule: Option<&str>) -> Self {
         Self {
             dir: home.join(".omp").join("agent").join("extensions").join("mouse-alerts"),
-            files: vec![("index.js", text(include_str!("../../../omp-extension/index.js")))],
+            files: vec![("index.js", with_rule(text(include_str!("../../../omp-extension/index.js")), rule))],
         }
     }
 
@@ -96,11 +109,11 @@ mod tests {
     #[test]
     fn install_update_and_remove_leave_other_files_alone() {
         let home = home("claude");
-        let addon = Addon::claude(&home, EXE);
+        let addon = Addon::claude(&home, EXE, None);
         addon.refresh();
         assert!(!home.exists()); // never installs unasked
 
-        Addon::claude(&home, r"D:\old\mouse-alerts-hook.exe").install().unwrap();
+        Addon::claude(&home, r"D:\old\mouse-alerts-hook.exe", None).install().unwrap();
         assert!(addon.is_installed() && !addon.is_current());
         addon.refresh();
         assert!(addon.is_current());
@@ -115,9 +128,27 @@ mod tests {
     }
 
     #[test]
+    fn the_rule_can_be_switched_on_and_off() {
+        let home = home("rule");
+        for (on, off, file) in [
+            (Addon::claude(&home, EXE, Some(CHOICES_RULE)), Addon::claude(&home, EXE, None), "hooks/register.js"),
+            (Addon::omp(&home, Some(CHOICES_RULE)), Addon::omp(&home, None), "index.js"),
+        ] {
+            let js = || std::fs::read_to_string(on.dir.join(file)).unwrap();
+            on.install().unwrap();
+            assert!(js().contains("const RULE = \"The user may read") && !js().contains("__MOUSE_ALERTS"));
+            off.refresh();
+            assert!(js().contains("const RULE = null;"));
+            on.refresh();
+            assert!(on.is_current());
+        }
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn omp_extension_installs_beside_other_extensions() {
         let home = home("omp");
-        let addon = Addon::omp(&home);
+        let addon = Addon::omp(&home, None);
         let other = home.join(".omp/agent/extensions/other.ts");
         std::fs::create_dir_all(other.parent().unwrap()).unwrap();
         std::fs::write(&other, "x").unwrap();

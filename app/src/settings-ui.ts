@@ -42,6 +42,7 @@ const TIPS = {
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
   subagents: "Off: only the agent you are talking to can pop a box. If a helper it started needs permission, that waits in the terminal without telling you, so turn this on if your helpers get stuck.",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
+  agentChoices: "Asks Claude Code and OMP to end a question to you with a few short replies, which the box turns into buttons. It adds a short instruction to each session and no extra AI requests. Applies to sessions you start after changing it.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
   faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
   volume: "How loud the alert chime plays. Slide to the left to make it quieter.",
@@ -126,6 +127,7 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
       `<select class="sp-select" data-setting="qr_button" data-type="select">` +
       `<option value="mb5">MB5 (front side)</option><option value="mb4">MB4 (back side)</option>` +
       `</select></div>` +
+      row("Ask agents to suggest replies", toggle("agent_choices"), TIPS.agentChoices) +
       `<div data-qr-mount></div>` +
       `<div class="sp-row sp-row-col"><span class="sp-row-label">AI-suggested replies${info(TIPS.aiSuggest)}</span><div data-ai-mount></div></div>` +
       row("Enhance prompt (MB5 row)", toggle("enhance_enabled"), TIPS.enhancePrompt),

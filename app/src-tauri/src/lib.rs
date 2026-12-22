@@ -414,7 +414,7 @@ pub fn run() {
             enhance::enhance_warm_done,
         ])
         .setup(move |app| {
-            settings_window::refresh_addons();
+            settings_window::refresh_addons(&app.state::<settings_window::AppState>());
             pictures::clean_up();
 
             // Register the daemon to launch at login.

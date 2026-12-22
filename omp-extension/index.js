@@ -271,6 +271,17 @@ export function answerText(questions, answers) {
 	return answers.map((answer, i) => `${questions[i].question.split("\n")[0]}: ${answer}`).join("\n");
 }
 
+/** What the box needs of the agent's messages, or null when you turned that off. */
+const RULE = "__MOUSE_ALERTS_RULE__";
+const RULE_TYPE = "mouse-alerts.rule";
+
+/** Whether the model can still see the rule: it was sent, and not compacted away since. */
+export function knowsRule(entries) {
+	const last = entries.findLast(entry =>
+		entry.type === "compaction" || (entry.type === "custom_message" && entry.customType === RULE_TYPE));
+	return last?.type === "custom_message";
+}
+
 /** Where OMP keeps its guesses at your next message, next to the folder this is installed in. */
 const HISTORY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "history.db");
 /** Not written into the import: our tests don't run in Bun. */
@@ -392,6 +403,13 @@ export default function mouseAlerts(pi) {
 		open.get(id)?.();
 		open.delete(id);
 	};
+
+	// A message rather than a change to the system prompt, which would make every request after it
+	// pay for the whole conversation again.
+	pi.on("before_agent_start", (_event, ctx) => {
+		if (!RULE || ctx.agent.kind !== "main" || !ctx.hasUI || knowsRule(ctx.sessionManager.getBranch())) return;
+		return { message: { customType: RULE_TYPE, content: RULE, display: false, attribution: "agent" } };
+	});
 
 	pi.on("agent_start", (_event, ctx) => {
 		if (ctx.agent.kind !== "main") return;

@@ -2,6 +2,8 @@
 // file when it updates. It does not raise alerts: the Stop hook does. It only carries the reply
 // you type in the alert box back into the session, and closes the box if you answer here instead.
 const HOOK = "__MOUSE_ALERTS_HOOK__";
+/** What the box needs of Claude's messages, or null when you turned that off. */
+const RULE = "__MOUSE_ALERTS_RULE__";
 
 /** Pictures sent with a reply. A mod can't put one in the prompt, so Claude opens the file. */
 const pictures = new Set();
@@ -57,6 +59,13 @@ export function register(on) {
     await closeBox($);
     return next(e);
   }).catch(($, e, next) => next(e)); // whatever goes wrong here, your prompt still goes through
+
+  // Sent once per conversation, with your CLAUDE.md. A plain `claude -p` run has no box to answer in.
+  on("prompt.context", async ($, e, next) => {
+    const context = await next(e);
+    if (!RULE || !(await $.session.surfaces()).length) return context;
+    return { ...context, blocks: [...context.blocks, { name: "mouseAlerts", text: RULE }] };
+  });
 
   // Claude Code's own guess at your next message, so the box can offer it too.
   on("prompt.suggest", async ($, e, next) => {
