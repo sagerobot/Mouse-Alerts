@@ -66,7 +66,7 @@ describe("buildPanel structure", () => {
       "text_scale", "reduce_motion", "theme_faithful",
       "sound_chime", "sound_only_when_away",
       "suppress_on_background_tasks", "subagent_alerts", "pause_on_alert", "exit_fullscreen_on_alert",
-      "keep_spotify_playing", "answer_from_box", "dock",
+      "keep_spotify_playing", "answer_from_box", "dock", "dock_messages",
       "qr_enabled", "qr_button", "agent_choices", "enhance_enabled", "launch_at_login",
     ];
     for (const key of keys) {

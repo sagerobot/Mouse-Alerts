@@ -81,6 +81,9 @@ pub struct Config {
     /// Show the agents that are running at the edge of the screen.
     #[serde(default = "default_dock")]
     pub dock: bool,
+    /// Show what agents say beside their bubble as they work, not only their answer to the user.
+    #[serde(default = "default_dock")]
+    pub dock_messages: bool,
     /// Where the user put that dock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dock_place: Option<DockPlace>,
@@ -344,6 +347,7 @@ impl Default for Config {
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
             dock: default_dock(),
+            dock_messages: default_dock(),
             dock_place: None,
             chat_size: None,
             welcomed: false,

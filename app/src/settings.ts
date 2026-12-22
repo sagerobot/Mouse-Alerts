@@ -17,6 +17,7 @@ type Settings = {
   answerFromBox: boolean;
   agentChoices: boolean;
   dock: boolean;
+  dockMessages: boolean;
   suppressOnBackgroundTasks: boolean;
   subagentAlerts: boolean;
   codexCloudEnabled: boolean;
@@ -32,6 +33,7 @@ const CAMEL: Record<string, keyof Settings> = {
   answer_from_box: "answerFromBox",
   agent_choices: "agentChoices",
   dock: "dock",
+  dock_messages: "dockMessages",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
   subagent_alerts: "subagentAlerts",
   codex_cloud_enabled: "codexCloudEnabled",

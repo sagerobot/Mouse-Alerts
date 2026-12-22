@@ -224,17 +224,13 @@ pub fn listed(app: &AppHandle) -> Vec<String> {
     app.state::<Dock>().roster.lock().unwrap().agents.iter().map(|a| a.session.clone()).collect()
 }
 
-/// Show the first thing `session` said back to the user: `Peek` in `dock.ts`.
-pub fn peek(app: &AppHandle, session: &str, text: &str, message: u64) {
+/// Show a `message` that `session` just said: `pop` in `dock.ts`.
+pub fn pop(app: &AppHandle, session: &str, message: Value) {
     let dock = app.state::<Dock>();
     let is_done = dock.roster.lock().unwrap().get(session).is_none_or(|a| a.doing == Doing::Done); // then the box shows it
-    if is_done || dock.popped.load(Ordering::Relaxed) {
-        return;
+    if !is_done && !dock.popped.load(Ordering::Relaxed) {
+        let _ = app.emit_to(LABEL, "ma://pop", json!({ "session": session, "message": message }));
     }
-    let shown: String = text.chars().take(MESSAGE_CHARS).collect();
-    let _ = app.emit_to(LABEL, "ma://peek", json!({
-        "session": session, "message": message.to_string(), "isWhole": shown.len() == text.len(), "text": shown,
-    }));
 }
 
 pub fn is_listed(app: &AppHandle, session: &str) -> bool {
@@ -534,18 +530,30 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>) {
     const LOOK: Duration = Duration::from_millis(40);
     let Some(win) = app.get_webview_window(LABEL) else { return };
     let turn = app.state::<Dock>().clicks.fetch_add(1, Ordering::Relaxed) + 1;
-    let _ = win.set_ignore_cursor_events(only.is_some());
-    let Some(areas) = only.filter(|areas| !areas.is_empty()) else { return };
+    let Some(areas) = only else {
+        let _ = win.set_ignore_cursor_events(false);
+        return;
+    };
+    let is_on = {
+        let (app, win, areas) = (app.clone(), win.clone(), areas.clone());
+        move || {
+            let (Ok(cursor), Ok(at), Ok(scale)) = (app.cursor_position(), win.outer_position(), win.scale_factor()) else { return false };
+            let (x, y) = ((cursor.x - at.x as f64) / scale, (cursor.y - at.y as f64) / scale);
+            areas.iter().any(|a| a.holds(x, y))
+        }
+    };
+    let mut inside = is_on();
+    let _ = win.set_ignore_cursor_events(!inside);
+    if areas.is_empty() {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
-        let mut inside = false;
         loop {
             tokio::time::sleep(LOOK).await;
             if app.state::<Dock>().clicks.load(Ordering::Relaxed) != turn {
                 return;
             }
-            let (Ok(cursor), Ok(at), Ok(scale)) = (app.cursor_position(), win.outer_position(), win.scale_factor()) else { continue };
-            let (x, y) = ((cursor.x - at.x as f64) / scale, (cursor.y - at.y as f64) / scale);
-            if inside == areas.iter().any(|a| a.holds(x, y)) {
+            if inside == is_on() {
                 continue;
             }
             inside = !inside;

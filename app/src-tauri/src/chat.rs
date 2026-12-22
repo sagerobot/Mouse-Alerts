@@ -72,12 +72,14 @@ pub async fn read<T: Send + 'static>(
 pub async fn glimpse(app: AppHandle, session: String) -> Result<Value, String> {
     let started = crate::dock::started(&app, &session);
     let writable = app.state::<Pending>().replies.can_reach(&session);
-    let mut glimpse = read(&app, session, move |t, _| t.glimpse(started)).await?;
+    let (this, more) = (session.clone(), app.clone());
+    let (mut glimpse, unread) = read(&app, session, move |t, _| (t.glimpse(started), more.state::<News>().messages(&this, t))).await?;
     if let Some(said) = &mut glimpse.said {
         *said = said.chars().take(SAID_CHARS).collect();
     }
     let mut glimpse = json!(glimpse);
     glimpse["writable"] = json!(writable);
+    glimpse["unread"] = json!(unread);
     Ok(glimpse)
 }
 

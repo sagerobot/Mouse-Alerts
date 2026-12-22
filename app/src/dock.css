@@ -54,7 +54,7 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .seen .on { stroke: currentColor; }
 
 .card { /* what the one under the mouse is up to */
-  position: absolute; left: 100%; box-sizing: border-box; width: calc(332px * var(--s)); max-height: calc(470px * var(--s));
+  position: absolute; left: 100%; box-sizing: border-box; width: calc(332px * var(--s)); max-height: calc(560px * var(--s)); display: flex; flex-direction: column;
   padding: 9px 13px 11px; border-radius: 13px; background: var(--ma-bg-solid);
   border: 1px solid color-mix(in srgb, var(--ma-fg) 20%, transparent); cursor: default;
   font-size: calc(12px * var(--s)); line-height: 1.4; visibility: hidden; opacity: 0; transition: opacity 120ms;
@@ -86,9 +86,14 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .helper b { font-weight: 600; color: var(--ma-fg); }
 .more { opacity: .55; }
 
-.peek { max-height: calc(210px * var(--s)); margin-top: 3px; overflow: hidden; font-size: calc(13px * var(--s)); }
-.peek.cut { mask-image: linear-gradient(#000 78%, transparent); }
-.peeking .card { cursor: pointer; }
+.notes { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 -7px; padding: 0 7px; font-size: calc(13px * var(--s)); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; }
+.note { margin-top: 6px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--ma-fg) 14%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--ma-fg) 5%, transparent); cursor: pointer; transition: border-color 150ms, box-shadow 150ms, opacity 300ms; }
+.note.read { border-color: #89b4fa; box-shadow: 0 0 0 1px #89b4fa; }
+.note.done { opacity: .45; }
+.all-read { align-self: flex-start; margin-top: 5px; padding: 0; border: 0; background: none; color: #89b4fa; font: inherit; cursor: pointer; }
+.all-read:hover { text-decoration: underline; }
+.all-read[hidden] { display: none; }
+.peeking .card { max-height: calc(340px * var(--s)); }
 
 .jot { display: none; margin-top: 8px; }
 .jotting .jot { display: block; }

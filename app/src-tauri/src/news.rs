@@ -1,5 +1,5 @@
-//! What is new from the agents: the messages the user has not seen, however fast they went by, and the
-//! first thing an agent says back after the user wrote to it.
+//! What is new from the agents: the messages the user has not seen, however fast they went by. The dock
+//! shows them as they come, first of all the answer to something the user wrote.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -9,12 +9,17 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use server::transcript::{Item, Transcript, Who};
 use tauri::{AppHandle, Manager};
+
+use crate::settings_window::AppState;
 
 /// How often to look for new messages, and while the user waits for an answer.
 const TICK: Duration = Duration::from_secs(1);
 const SOON: Duration = Duration::from_millis(300);
+/// The dock lists no more unread messages than this; the chat has them all.
+const MOST: usize = 40;
 
 /// The messages of a session the user has not seen. They go by a hash, because their places change when
 /// the user goes back to an earlier point.
@@ -50,6 +55,8 @@ struct Awaited {
 pub struct News {
     unread: Mutex<HashMap<String, Unread>>,
     awaited: Mutex<HashMap<String, Awaited>>,
+    /// By session, the last message that [`News::progress`] gave out.
+    told: Mutex<HashMap<String, u64>>,
 }
 
 /// Never 0.
@@ -86,6 +93,24 @@ impl News {
         let all = self.unread.lock().unwrap();
         let Some(unread) = all.get(session).filter(|u| !u.messages.is_empty()) else { return Vec::new() };
         t.live().iter().enumerate().filter(|(_, i)| i.who == Who::Agent && unread.messages.contains(&mark(i))).map(|(at, _)| at).collect()
+    }
+
+    /// The unread messages themselves, for `Glimpse` in `dock-ui.ts`.
+    pub fn messages(&self, session: &str, t: &Transcript) -> Vec<Value> {
+        let (places, live) = (self.places(session, t), t.live());
+        places[places.len().saturating_sub(MOST)..].iter().map(|at| message(live[*at])).collect()
+    }
+
+    /// What it said since the last look, and then went on with its work. What it ends on is for the box.
+    fn progress(&self, session: &str, t: &Transcript) -> Vec<Item> {
+        let live = t.live();
+        let said: Vec<&Item> = live.windows(2).filter(|w| w[0].who == Who::Agent && w[1].who != Who::User).map(|w| w[0]).collect();
+        let last = said.last().map_or(0, |i| mark(i));
+        let Some(told) = self.told.lock().unwrap().insert(session.into(), last).filter(|told| *told != last) else { return Vec::new() };
+        let Some(from) = said.iter().rposition(|i| mark(i) == told).map(|at| at + 1).or((told == 0).then_some(0)) else { return Vec::new() };
+        let all = self.unread.lock().unwrap();
+        let unread = all.get(session).map_or(&[][..], |u| &u.messages);
+        said[from..].iter().filter(|i| unread.contains(&mark(i))).map(|i| (*i).clone()).collect()
     }
 
     fn read(&self, app: &AppHandle, session: &str, messages: &[u64]) {
@@ -132,12 +157,21 @@ pub fn saw_last(app: &AppHandle, session: &str) {
     });
 }
 
-/// All of a first answer has been in the dock for `ms`. The user saw it if they were there.
+/// The user read these in the dock.
 #[tauri::command]
-pub fn dock_peeked(app: AppHandle, session: String, message: String, ms: u64) {
-    if foreground::idle() < Duration::from_millis(ms) {
-        app.state::<News>().read(&app, &session, &message.parse().map_or(Vec::new(), |m| vec![m]));
+pub fn dock_read(app: AppHandle, session: String, ids: Vec<String>) {
+    let messages: Vec<u64> = ids.iter().filter_map(|id| id.parse().ok()).collect();
+    app.state::<News>().read(&app, &session, &messages);
+}
+
+/// `Message` in `dock-ui.ts`. The id goes as text, because JavaScript would round it.
+pub fn message(item: &Item) -> Value {
+    const CHARS: usize = 1500;
+    let mut text: String = item.text.chars().take(CHARS).collect();
+    if text.len() < item.text.len() {
+        text.push('…');
     }
+    json!({ "id": mark(item).to_string(), "text": text })
 }
 
 /// How much `session` has said, right before the user writes to it: for [`wrote`].
@@ -160,19 +194,21 @@ pub async fn run(app: AppHandle) {
     loop {
         let sessions = crate::dock::listed(&app);
         news.awaited.lock().unwrap().retain(|session, _| sessions.contains(session));
+        news.told.lock().unwrap().retain(|session, _| sessions.contains(session));
+        let shows_all = app.state::<AppState>().config.lock().unwrap().dock_messages;
         let mut is_new = false;
         for session in sessions {
             let look = {
                 let (app, session) = (app.clone(), session.clone());
                 move |t: &mut Transcript, _: &_| {
                     let news = app.state::<News>();
-                    (news.take_in(&session, t), news.answer(&session, t))
+                    (news.take_in(&session, t), news.answer(&session, t), news.progress(&session, t))
                 }
             };
-            let Ok((more, answer)) = crate::chat::read(&app, session.clone(), look).await else { continue };
+            let Ok((more, answer, progress)) = crate::chat::read(&app, session.clone(), look).await else { continue };
             is_new |= more;
-            if let Some(answer) = answer {
-                crate::dock::peek(&app, &session, &answer.text, mark(&answer));
+            for item in answer.into_iter().chain(progress.into_iter().filter(|_| shows_all)) {
+                crate::dock::pop(&app, &session, message(&item));
             }
         }
         if is_new {
@@ -211,6 +247,34 @@ mod tests {
         unread.messages.retain(|m| *m != 4); // the last one was on the screen, the one before went by
         unread.take_in(&[1, 2, 3, 4, 5]);
         assert_eq!(unread, Unread { last: 5, messages: vec![3, 5] });
+    }
+
+    #[test]
+    fn a_message_pops_once_and_only_when_the_agent_goes_on_by_itself() {
+        let file = std::env::temp_dir().join(format!("ma-news-{}.jsonl", std::process::id()));
+        std::fs::write(&file, "").unwrap();
+        let mut t = Transcript::new(server::transcript::Agent::Omp, file.clone());
+        let news = News::default();
+        let mut parent = 0;
+        let mut add = |role: &str, content: Value| -> Vec<String> {
+            use std::io::Write;
+            let line = json!({"type": "message", "id": (parent + 1).to_string(), "parentId": parent.to_string(),
+                "timestamp": format!("2026-01-01T00:00:{parent:02}Z"), "message": {"role": role, "content": content}});
+            parent += 1;
+            writeln!(std::fs::OpenOptions::new().append(true).open(&file).unwrap(), "{line}").unwrap();
+            t.update().unwrap();
+            news.take_in("s", &t);
+            news.progress("s", &t).into_iter().map(|i| i.text).collect()
+        };
+        let text = |text: &str| json!({"type": "text", "text": text});
+        let call = |id: &str| json!({"type": "toolCall", "id": id, "name": "bash", "arguments": {"command": "x"}});
+        assert!(add("user", json!([text("Go")])).is_empty());
+        assert_eq!(add("assistant", json!([text("Looking."), call("1")])), ["Looking."]);
+        assert!(add("assistant", json!([call("2")])).is_empty());
+        assert!(add("assistant", json!([text("Done. Ship it?")])).is_empty()); // the box has this one
+        assert!(add("user", json!([text("Yes")])).is_empty());
+        assert_eq!(add("assistant", json!([text("Shipping."), call("3")])), ["Shipping."]);
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

@@ -47,8 +47,9 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send and it tucks itself away, or pin it to keep it open. Drag its edges to resize it.
 - **Right-click it** for a quick message, without opening the chat.
 - **Nothing goes by unseen.** A number on the bubble counts the messages you haven't seen, and the chat opens at the first one. A message counts as seen once it has been on your screen long enough to read.
-- **The first thing an agent says back** after you write to it shows up beside its bubble for a few seconds. It doesn't take the keyboard, and clicks around it go to what is under it.
+- **What agents say as they work** pops up beside their bubble for a few seconds, starting with their answer to you. Point at a message to mark it as read, or at a bubble to list all you haven't seen. It doesn't take the keyboard, and clicks around it go to what is under it. You can turn the progress updates off under **Focus**.
 - **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
+- **Pause what you're watching** from the corner of the chat: it shows what is playing, with a pause button.
 - **Click a picture** in the chat to pop it out over the screen. Scroll to zoom, drag to move around.
 - It works over fullscreen video and stays out of fullscreen games. Drag the bubbles to another edge if you like, or turn them off under **Focus** in the settings.
 

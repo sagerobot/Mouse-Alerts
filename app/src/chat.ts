@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { groups, isRead, merge, replies, show, unread, type ChatHandlers, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { describe, doingNow, name, renderAgents, renderWork, type Agent } from "./dock-ui";
 import { readPicture, type Picture } from "./picture";
+import { mediaButton } from "./media";
 import { popFrom } from "./zoom";
 
 type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
@@ -373,6 +374,7 @@ async function pop(): Promise<void> {
   window.clearTimeout(tucking);
   isOut = true;
   arrive();
+  showMedia();
   document.body.classList.add("out", "instant");
   await Promise.race([pick(await invoke<string>("chat_session")), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
   level(await invoke<number>("chat_pop"));
@@ -428,3 +430,5 @@ listen("ma://dock", refresh).then(refresh).then(async () => {
   if (await invoke<string>("chat_session")) pop(); // clicked before this page was there
 });
 window.setInterval(look, LOOK_MS);
+const showMedia = mediaButton($<HTMLButtonElement>("media"));
+window.setInterval(() => { if (isOut) showMedia(); }, LOOK_MS);

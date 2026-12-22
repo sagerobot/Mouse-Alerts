@@ -448,6 +448,114 @@ pub fn toggle_active_media(keep_spotify: bool) {
 #[cfg(not(windows))]
 pub fn toggle_active_media(_keep_spotify: bool) {}
 
+/// A video or song that an app has on, playing or paused.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Media {
+    /// Whose it is, as Windows calls the app.
+    pub app: String,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    /// Where it plays, if that is a place we know.
+    pub site: Option<&'static str>,
+}
+
+/// The site whose page shows `title`, by the titles of the open windows. A browser doesn't say which of
+/// its pages is playing, and only names the page in front.
+fn site_showing(title: &str, windows: &[String]) -> Option<&'static str> {
+    const SITES: [&str; 3] = ["youtube", "twitch", "netflix"];
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    windows.iter().filter_map(|w| w.split_once(title)).find_map(|(before, after)| {
+        let rest = format!("{before} {after}").to_lowercase();
+        SITES.into_iter().find(|site| rest.contains(site))
+    })
+}
+
+#[cfg(windows)]
+fn window_titles() -> Vec<String> {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible};
+    unsafe extern "system" fn add(hwnd: HWND, titles: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd).as_bool() {
+            (*(titles.0 as *mut Vec<String>)).extend(window_title(hwnd.0 as isize));
+        }
+        BOOL(1)
+    }
+    let mut titles = Vec::new();
+    let _ = unsafe { EnumWindows(Some(add), LPARAM(&mut titles as *mut Vec<String> as isize)) };
+    titles
+}
+
+/// What plays now, or else what was on last.
+#[cfg(windows)]
+pub fn now_playing() -> Option<Media> {
+    use std::sync::Mutex;
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as SessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
+    };
+    /// The title last seen on a site's page, for when another page is in front of it.
+    static SEEN: Mutex<Option<(String, &'static str)>> = Mutex::new(None);
+
+    let is_playing = |s: &Session| s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == PlaybackStatus::Playing);
+    (|| -> windows::core::Result<Media> {
+        let manager = SessionManager::RequestAsync()?.get()?;
+        let current = manager.GetCurrentSession()?;
+        let session = if is_playing(&current) { current } else {
+            manager.GetSessions()?.into_iter().find(is_playing).unwrap_or(current)
+        };
+        let properties = session.TryGetMediaPropertiesAsync()?.get()?;
+        let app = session.SourceAppUserModelId()?.to_string();
+        let title = properties.Title()?.to_string();
+        let site = if is_spotify_app_id(&app) { Some("spotify") } else {
+            let mut seen = SEEN.lock().unwrap();
+            if let Some(site) = site_showing(&title, &window_titles()) {
+                *seen = Some((title.clone(), site));
+            }
+            seen.as_ref().filter(|(of, _)| *of == title).map(|(_, site)| *site)
+        };
+        Ok(Media { app, title, artist: properties.Artist()?.to_string(), playing: is_playing(&session), site })
+    })().ok()
+}
+
+#[cfg(not(windows))]
+pub fn now_playing() -> Option<Media> { None }
+
+#[cfg(windows)]
+fn media_of(app: &str) -> windows::core::Result<windows::Media::Control::GlobalSystemMediaTransportControlsSession> {
+    let manager = windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
+    manager.GetSessions()?.into_iter().find(|s| s.SourceAppUserModelId().is_ok_and(|id| id == app))
+        .ok_or_else(windows::core::Error::empty)
+}
+
+/// The picture that goes with what `app` has on.
+#[cfg(windows)]
+pub fn media_art(app: &str) -> Option<Vec<u8>> {
+    use windows::Storage::Streams::DataReader;
+    (|| -> windows::core::Result<Vec<u8>> {
+        let stream = media_of(app)?.TryGetMediaPropertiesAsync()?.get()?.Thumbnail()?.OpenReadAsync()?.get()?;
+        let reader = DataReader::CreateDataReader(&stream)?;
+        let mut bytes = vec![0; reader.LoadAsync(stream.Size()? as u32)?.get()? as usize];
+        reader.ReadBytes(&mut bytes)?;
+        Ok(bytes)
+    })().ok().filter(|bytes| !bytes.is_empty())
+}
+
+#[cfg(not(windows))]
+pub fn media_art(_app: &str) -> Option<Vec<u8>> { None }
+
+/// Pause what `app` has on, or go on with it.
+#[cfg(windows)]
+pub fn play_or_pause(app: &str) {
+    let _ = (|| media_of(app)?.TryTogglePlayPauseAsync()?.get())();
+}
+
+#[cfg(not(windows))]
+pub fn play_or_pause(_app: &str) {}
+
 /// Bring `hwnd` to the foreground and wait until it really is there. Windows can refuse or delay
 /// the switch, and keystrokes go to whatever has focus, so nothing may be typed on a `false`.
 #[cfg(windows)]
@@ -770,6 +878,15 @@ mod tests {
         assert!(!rect_is_fullscreen(Rect { left: 0, top: 0, right: 1920, bottom: 1032 }, monitor));
         // A small windowed video → NOT fullscreen.
         assert!(!rect_is_fullscreen(Rect { left: 100, top: 100, right: 900, bottom: 600 }, monitor));
+    }
+
+    #[test]
+    fn a_site_counts_only_when_its_window_shows_what_plays() {
+        let windows = ["(3) Cheese Heist 👀 - YouTube — Mozilla Firefox".to_string(), "The youtube of cheese - Notes".into()];
+        assert_eq!(site_showing("Cheese Heist 👀", &windows), Some("youtube"));
+        assert_eq!(site_showing("Another song", &windows), None);
+        assert_eq!(site_showing("The youtube of cheese", &windows), None); // only in the title of the video itself
+        assert_eq!(site_showing("", &windows), None);
     }
 
     #[test]

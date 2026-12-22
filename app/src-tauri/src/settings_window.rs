@@ -223,6 +223,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
+        "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "agent_choices"           => { if let Some(b) = value.as_bool() { cfg.agent_choices = b; } }
         "suppress_on_background_tasks" => { if let Some(b) = value.as_bool() { cfg.suppress_on_background_tasks = b; } }
         "subagent_alerts" => { if let Some(b) = value.as_bool() { cfg.subagent_alerts = b; } }
@@ -267,6 +268,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
         "dock": cfg.dock,
+        "dockMessages": cfg.dock_messages,
         "agentChoices": cfg.agent_choices,
         "suppressOnBackgroundTasks": cfg.suppress_on_background_tasks,
         "subagentAlerts": cfg.subagent_alerts,

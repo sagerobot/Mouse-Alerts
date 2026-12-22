@@ -3,7 +3,7 @@ import "./dock.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showMarkdown } from "./markdown";
-import { dragOrClick, name, news, renderAgents, renderCard, type Agent, type Glimpse } from "./dock-ui";
+import { dragOrClick, name, news, type Message, renderAgents, renderCard, type Agent, type Glimpse } from "./dock-ui";
 
 type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
 
@@ -13,7 +13,7 @@ const EDGE_PX = 4;
 const CURVE_PX = 12;
 /** Room for the card next to the bubbles. */
 const CARD_PX = 340;
-const CARD_MAX_PX = 470;
+const CARD_MAX_PX = 560;
 const LEAVE_MS = 350;
 const SLIDE_MS = 200;
 const NOTE_MS = 3000;
@@ -25,6 +25,10 @@ const PEEK_MS = 4500;
 const PEEK_CHAR_MS = 40;
 const PEEK_MOST_MS = 16_000;
 const PEEK_LEAVE_MS = 1200;
+/** What another agent said longer ago than this is no longer worth a pop. */
+const STALE_MS = 45_000;
+/** The mouse rests on a message this long to mark it read, rather than on its way past it. */
+const DWELL_MS = 200;
 /** A click on its way to what was there before the answer came still gets there. */
 const GUARD_MS = 500;
 
@@ -46,7 +50,11 @@ field.setAttribute("aria-label", "Quick message");
 const status = document.createElement("div");
 status.setAttribute("role", "status");
 jot.append(field, status);
-card.append(about, jot);
+/** The messages the user hasn't seen, and under them the to-do list and helpers. */
+const list = Object.assign(document.createElement("div"), { className: "notes" });
+const allRead = Object.assign(document.createElement("button"), { className: "all-read", type: "button", textContent: "Mark all read", hidden: true });
+const working = document.createElement("div");
+card.append(about, allRead, list, working, jot);
 dock.append(card);
 document.body.append(curve, dock);
 
@@ -68,7 +76,8 @@ function fit(): Promise<unknown> {
 async function refresh(): Promise<void> {
   const state = await invoke<State>("dock_state");
   agents = state.agents;
-  if (peek && agents.find((a) => a.session === peek!.session)?.doing === "done" && isPeeking()) endPeekIn(0); // the box has it now
+  const done = isPeeking() && agents.find((a) => a.session === peek!.session && a.doing === "done");
+  if (done && peek!.messages.at(-1)!.text.slice(0, done.message?.length) === done.message) endPeekIn(0); // the box has it now
   scale = state.textScale;
   const root = document.documentElement;
   root.dataset.theme = state.theme || "default";
@@ -110,11 +119,12 @@ function showCard(): void {
   bubble?.classList.add("looking");
   card.classList.toggle("shown", !!agent);
   if (!agent || !bubble) return stopJotting(true);
-  if (peek && peek.session === looking && !jotting) showPeek(agent, peek);
-  else {
-    delete about.dataset.peek;
-    about.replaceChildren(...renderCard(agent, glimpse, Date.now()));
-  }
+  const parts = isPeeking() ? [] : renderCard(agent, glimpse, Date.now());
+  const isWork = (e: HTMLElement) => e.tagName === "SECTION";
+  if (isPeeking()) about.replaceChildren(Object.assign(document.createElement("div"), { className: "who", textContent: name(agent) }));
+  else about.replaceChildren(...parts.filter((e) => !isWork(e)));
+  working.replaceChildren(...parts.filter(isWork));
+  showNotes((isPeeking() ? peek?.messages : glimpse?.unread) ?? []);
   if (jotting) {
     // It stays on: right after a message, the line to the agent is gone for a moment.
     field.placeholder = glimpse?.writable === false ? "To write to this agent from here, restart its session once" : "Quick message, Enter to send";
@@ -126,8 +136,11 @@ function showCard(): void {
   const above = dock.getBoundingClientRect().top;
   const middle = above + bubble.offsetTop + bubble.offsetHeight / 2;
   const top = Math.max(0, Math.min(middle - card.offsetHeight / 2, window.innerHeight - card.offsetHeight));
-  card.style.top = `${top - above}px`;
-  card.style.setProperty("--tail", `${middle - top}px`);
+  // Not from under the mouse, unless it no longer fits.
+  const at = isOver ? Math.min(parseFloat(card.style.top) + above, window.innerHeight - card.offsetHeight) : top;
+  card.style.top = `${at - above}px`;
+  card.style.setProperty("--tail", `${middle - at}px`);
+  if (isPeeking() && aimed) aim();
 }
 
 async function look(): Promise<void> {
@@ -143,6 +156,8 @@ function lookAt(session: string | undefined): void {
   if (session === looking) return;
   dock.querySelector(".looking")?.classList.remove("looking");
   if (peek && session !== peek.session) endPeek();
+  notes.clear();
+  list.replaceChildren();
   looking = session;
   glimpse = note = undefined;
   showCard();
@@ -158,58 +173,116 @@ dock.addEventListener("mouseover", (e) => {
   lookAt(bubble.dataset.session);
 });
 
-// ---- the first thing an agent says back ----
+// ---- what agents say as they work ----
 
-/** From `peek` in `dock.rs`. */
-type Peek = { session: string; message: string; text: string; isWhole: boolean };
+/** What one agent just said, beside its bubble while the others stay away. */
+type Peek = { session: string; messages: Message[]; at: number };
 let peek: Peek | undefined;
-let peekedAt = 0;
+/** Other agents spoke meanwhile. */
+let waiting: Peek[] = [];
+/** The same message can be an answer and, a moment later, a step on the way. */
+const popped = new Set<string>();
+const read = new Set<string>();
+const notes = new Map<string, HTMLElement>();
 let ending: number | undefined;
+let isOver = false;
 
-/** Only the bubble that has something to say is out, with its card. */
 const isPeeking = () => document.body.classList.contains("peeking");
 
-function showPeek(agent: Agent, { message, text }: Peek): void {
-  if (about.dataset.peek === message) return;
-  about.dataset.peek = message;
-  const who = Object.assign(document.createElement("div"), { className: "who", textContent: name(agent) });
-  const said = Object.assign(document.createElement("div"), { className: "peek ma-md" });
-  showMarkdown(said, text);
-  about.replaceChildren(who, said);
-  said.classList.toggle("cut", said.scrollHeight > said.clientHeight + 1);
+function makeNote({ id, text }: Message): HTMLElement {
+  const note = document.createElement("div");
+  note.className = "note ma-md";
+  showMarkdown(note, text, { openLink: (url) => { invoke("open_link", { url }); } });
+  let dwelling: number | undefined;
+  note.addEventListener("mouseenter", () => { dwelling = window.setTimeout(() => markRead([id]), DWELL_MS); });
+  note.addEventListener("mouseleave", () => {
+    window.clearTimeout(dwelling);
+    note.classList.toggle("done", read.has(id));
+  });
+  return note;
+}
+
+/** The messages in the card. One that was read stays until the mouse leaves, so nothing moves under it. */
+function showNotes(messages: Message[]): void {
+  const now = new Set(messages.map((m) => m.id));
+  for (const [id, note] of notes) {
+    if (now.has(id) || (read.has(id) && isOver)) continue;
+    note.remove();
+    notes.delete(id);
+  }
+  const isAtEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 8;
+  let isNew = false;
+  for (const message of messages) {
+    if (notes.has(message.id) || read.has(message.id)) continue;
+    const note = makeNote(message);
+    notes.set(message.id, note);
+    list.append(note);
+    isNew = true;
+  }
+  if (isNew && isPeeking() && isAtEnd) list.scrollTop = list.scrollHeight;
+  allRead.hidden = isPeeking() || messages.filter((m) => !read.has(m.id)).length < 3;
+}
+
+function markRead(ids: string[]): void {
+  const fresh = ids.filter((id) => !read.has(id));
+  if (!fresh.length) return;
+  for (const id of fresh) {
+    read.add(id);
+    notes.get(id)?.classList.add("read");
+  }
+  invoke("dock_read", { session: looking, ids: fresh });
 }
 
 /** Where the window takes clicks meanwhile: the card, the bubble, and the edge that brings out the others. */
-function clickable(): { x: number; y: number; width: number; height: number }[] {
+let aimed = "";
+function aim(): void {
   const all = dock.getBoundingClientRect();
   const edge = new DOMRect(document.body.classList.contains("right") ? innerWidth - EDGE_PX : 0, all.y, EDGE_PX, all.height);
-  return [card, dock.querySelector(".looking")!].map((e) => e.getBoundingClientRect()).concat(edge)
+  const only = [card, dock.querySelector(".looking")!].map((e) => e.getBoundingClientRect()).concat(edge)
     .map(({ x, y, width, height }) => ({ x, y, width, height }));
+  if (aimed === (aimed = JSON.stringify(only))) return;
+  invoke("dock_clicks", { only });
 }
 
-function startPeek(next: Peek): void {
-  if (!agents.some((a) => a.session === next.session)) return;
-  const isOut = document.body.classList.contains("out");
-  // The user is at another agent now. The number on the bubble tells them.
-  if (isOut && looking !== next.session) return;
-  peek = next;
-  peekedAt = Date.now();
-  if (isOut) showCard();
-  else peekAlone(next);
+function pop({ session, message }: { session: string; message: Message }): void {
+  if (popped.has(message.id) || !agents.some((a) => a.session === session)) return;
+  popped.add(message.id);
+  const said: Peek = { session, messages: [message], at: Date.now() };
+  if (document.body.classList.contains("out")) {
+    // Another agent's? The number on its bubble tells.
+    if (looking !== session) return;
+    peek = said; // in case the bubbles are on their way back
+    look();
+  } else if (!peek) {
+    peekAlone(said);
+  } else if (peek.session === session) {
+    peek.messages.push(message);
+    showCard();
+    if (!isOver) endPeekIn(readingTime([message]));
+  } else {
+    const same = waiting.find((w) => w.session === session);
+    if (same) same.messages.push(message);
+    else waiting.push(said);
+  }
 }
+
+const readingTime = (messages: Message[]) =>
+  Math.min(PEEK_MOST_MS, PEEK_MS + messages.reduce((sum, m) => sum + m.text.length, 0) * PEEK_CHAR_MS);
 
 async function peekAlone(which: Peek): Promise<void> {
+  peek = which;
   window.clearTimeout(leaving);
+  aimed = "";
   await invoke("dock_clicks", { only: [] }); // before the window grows over what the user is doing
   roomy = true;
   await fit();
   if (peek !== which) return;
-  lookAt(which.session);
-  showCard();
   document.body.classList.remove("out");
   document.body.classList.add("peeking");
-  endPeekIn(Math.min(PEEK_MOST_MS, PEEK_MS + which.text.length * PEEK_CHAR_MS));
-  window.setTimeout(() => { if (peek === which && isPeeking()) invoke("dock_clicks", { only: clickable() }); }, GUARD_MS);
+  lookAt(which.session);
+  showCard();
+  endPeekIn(readingTime(which.messages));
+  window.setTimeout(() => { if (peek === which && isPeeking()) aim(); }, GUARD_MS);
 }
 
 function endPeekIn(ms: number): void {
@@ -217,27 +290,39 @@ function endPeekIn(ms: number): void {
   ending = window.setTimeout(() => {
     endPeek();
     lookAt(undefined);
-    tuckIn();
+    waiting = waiting.filter((w) => Date.now() - w.at < STALE_MS);
+    const next = waiting.shift();
+    if (next) peekAlone(next);
+    else tuckIn();
   }, ms);
 }
 
-/** What it said has been there long enough, or the user does something else. */
 function endPeek(): void {
-  if (!peek) return;
   window.clearTimeout(ending);
-  const { session, message, isWhole } = peek;
   peek = undefined;
-  const isAllThere = isWhole && !card.querySelector(".peek.cut");
-  if (isAllThere && Date.now() - peekedAt > PEEK_MS) invoke("dock_peeked", { session, message, ms: Date.now() - peekedAt });
   if (!isPeeking()) return;
   document.body.classList.remove("peeking");
   invoke("dock_clicks", { only: null });
 }
 
-card.addEventListener("click", () => { if (isPeeking()) open(looking!); });
-card.addEventListener("mouseenter", () => { if (isPeeking()) window.clearTimeout(ending); }); // reading it
-card.addEventListener("mouseleave", () => { if (isPeeking()) endPeekIn(PEEK_LEAVE_MS); });
-listen<Peek>("ma://peek", ({ payload }) => startPeek(payload));
+list.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(looking!); });
+allRead.addEventListener("click", () => {
+  markRead([...notes.keys()]);
+  notes.clear();
+  list.replaceChildren();
+  allRead.hidden = true;
+});
+card.addEventListener("mouseenter", () => {
+  isOver = true;
+  if (isPeeking()) window.clearTimeout(ending); // reading it
+});
+card.addEventListener("mouseleave", () => {
+  isOver = false;
+  if (peek) peek.messages = peek.messages.filter((m) => !read.has(m.id));
+  if (isPeeking()) endPeekIn(peek!.messages.length ? PEEK_LEAVE_MS : 0);
+  else showCard();
+});
+listen<{ session: string; message: Message }>("ma://pop", ({ payload }) => pop(payload));
 
 // ---- a quick message, by right-clicking a bubble ----
 
@@ -323,8 +408,12 @@ dock.addEventListener("mouseenter", () => {
 async function comeOut(): Promise<void> {
   window.clearTimeout(leaving);
   const was = isPeeking();
+  waiting = [];
   endPeek();
-  if (was) showCard();
+  if (was) {
+    showCard();
+    look();
+  }
   if (!roomy) {
     roomy = true;
     await fit(); // or they would slide out of a window that can't show them yet
@@ -336,7 +425,8 @@ function leave(): void {
   if (jotting || isPeeking()) return;
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
-    if (peek && Date.now() - peekedAt < PEEK_MS) return void peekAlone(peek); // it came just now
+    const fresh = peek?.messages.filter((m) => !read.has(m.id));
+    if (fresh?.length && Date.now() - peek!.at < PEEK_MS) return void peekAlone({ ...peek!, messages: fresh }); // it came just now
     away();
     tuckIn();
   }, LEAVE_MS);

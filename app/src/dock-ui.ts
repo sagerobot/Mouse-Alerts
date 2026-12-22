@@ -99,6 +99,9 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
 export type Todo = { text: string; progress: "todo" | "doing" | "done" | "dropped" };
 export type Step = { text: string; at: string };
 /** What an agent is up to, from its own files. */
+/** Something an agent said. */
+export type Message = { id: string; text: string };
+
 export type Glimpse = {
   now?: Step | null;
   /** The last thing it said. */
@@ -109,6 +112,8 @@ export type Glimpse = {
   agents_done: number;
   /** Whether a message would reach it now. */
   writable?: boolean;
+  /** The messages the user hasn't seen, oldest first. */
+  unread?: Message[];
 };
 
 const MOST_TODOS = 5;
@@ -175,7 +180,7 @@ export function doingNow(a: Agent, g: Glimpse | undefined, now: number): string 
 export function renderCard(a: Agent, g: Glimpse | undefined, now: number): HTMLElement[] {
   const what = element("div", "what", doingNow(a, g, now));
   what.dataset.doing = a.doing;
-  const said = a.doing === "working" && g?.said ? opening(g.said) : undefined;
+  const said = a.doing === "working" && g?.said && !g.unread?.length ? opening(g.said) : undefined;
   return [element("div", "who", name(a)), what, ...(said ? [element("div", "said", said)] : []), ...(g ? renderWork(g, now) : [])];
 }
 

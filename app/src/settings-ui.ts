@@ -42,7 +42,8 @@ const TIPS = {
   suppressBg: "Silence the 'waiting for you' alert when Claude only paused to wait on a background task it started. You'll still be alerted when it actually needs you. (Requires a recent Claude Code.)",
   subagents: "Off: only the agent you are talking to can pop a box. If a helper it started needs permission, that waits in the terminal without telling you, so turn this on if your helpers get stuck.",
   quickReplies: "Press your side mouse button in VS Code to pop canned replies near the cursor; click one to type it and send. Set which replies appear based on Claude's last message.",
-  dock: "A bubble for each Claude Code and OMP session: working, needs you, or finished. They stay hidden until you push the mouse to the edge. A small curve shows there while someone is waiting for you. Point at one to see what it is doing, click it to read and write in its chat, right-click it to send a quick message, drag them to another edge. They work over fullscreen videos and stay out of fullscreen games. They stay away from full-screen games and video. Sessions show up once they have been restarted.",
+  dock: "A bubble for each Claude Code and OMP session: working, needs you, or finished. They stay hidden until you push the mouse to the edge. A small curve shows there while someone is waiting for you. Point at one to see what it is doing, click it to read and write in its chat, right-click it to send a quick message, drag them to another edge. They work over fullscreen videos and stay out of fullscreen games. Sessions show up once they have been restarted.",
+  dockMessages: "Each message pops up beside its agent's bubble for a few seconds. Point at it to mark it as read, click it for the whole chat. Off: only the answer to something you wrote pops up. Either way, the number on the bubble counts what you haven't seen, and pointing at the bubble lists it.",
   agentChoices: "Asks Claude Code and OMP to end a question to you with a few short replies, which the box turns into buttons. It adds a short instruction to each session and no extra AI requests. Applies to sessions you start after changing it.",
   updates: "Check for a newer version of Mouse Alerts and install it. Your app tells you when one is available.",
   faithful: "Theme faithful: use the theme's single accent color instead of the per-type category colors. Off = colorful (git/run/edit each have their own color).",
@@ -116,6 +117,7 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
   },
   { id: "focus", title: "Focus", icon: "target", color: "sp-c-warn", body:
       row("Show agents at the screen edge", toggle("dock"), TIPS.dock) +
+      row("Show what they say as they work", toggle("dock_messages"), TIPS.dockMessages) +
       row("Silence during background tasks", toggle("suppress_on_background_tasks"), TIPS.suppressBg) +
       row("Alerts from sub-agents", toggle("subagent_alerts"), TIPS.subagents) +
       row("Pause media on alert", toggle("pause_on_alert"), TIPS.pauseOnAlert) +

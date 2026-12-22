@@ -233,7 +233,7 @@ impl Drop for BoxCleanup {
 
 /// Run a media/window call that waits on another process, without letting a hung one hold up the
 /// alert or freeze the UI thread.
-async fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+pub async fn bounded<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let task = tauri::async_runtime::spawn_blocking(f);
     match tokio::time::timeout(MEDIA_TIMEOUT, task).await {
         Ok(result) => result.ok(),

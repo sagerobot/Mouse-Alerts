@@ -12,6 +12,7 @@ mod dock;
 mod enhance;
 mod hook_setup;
 mod local_ai;
+mod media;
 mod mouse_hook;
 mod news;
 mod palette;
@@ -370,7 +371,7 @@ pub fn run() {
             dock::dock_type,
             dock::dock_terminal,
             dock::dock_clicks,
-            news::dock_peeked,
+            news::dock_read,
             news::chat_seen,
             chat::glimpse,
             chat::chat_session,
@@ -381,6 +382,9 @@ pub fn run() {
             chat::chat_read,
             chat::chat_picture,
             chat::chat_view_picture,
+            media::now_playing,
+            media::media_art,
+            media::play_or_pause,
             chat::chat_write,
             viewer::view_picture,
             viewer::viewer_opening,

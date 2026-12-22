@@ -27,7 +27,8 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
   Point at one for its current step, to-do list and sub-agents; click it for its whole chat, and write to it.
   The chat can be resized, and a right-click sends a quick message. Works over fullscreen video, not in games.
 - **Unread messages** (2026-12): counted on the bubble, marked in the chat, seen once they were on the screen.
-- **First answer beside the bubble** (2026-12): what an agent says right after you wrote to it.
+- **Messages beside the bubble** (2026-12): the answer to you and progress updates pop up; pointing at one marks it as read.
+- **What's playing** (2026-12), with a pause button, in the corner of the chat.
 - **Welcome window** (2026-12) on the first start, to set up the agents.
 - **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
@@ -41,6 +42,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 ### 1. More from the dock
 - **Sub-agents that are stuck** on an approval, shown on their agent's mark.
 - The same list on a phone.
+- A **"+" bubble** that starts an agent in a folder you pick.
 
 ### 2. Peacock color-coding
 - Tint each box/bubble by the project's **Peacock** color (read `peacock.color` from the project's
