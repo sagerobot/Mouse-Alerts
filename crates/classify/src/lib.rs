@@ -18,10 +18,10 @@ impl Category {
     }
 }
 
-/// Map a tool (and, for Bash, its command text) to a display category.
+/// Map a tool (and, for the shells, its command text) to a display category.
 pub fn category(tool: &str, detail: &str) -> Category {
     match tool {
-        "Bash" => {
+        "Bash" | "PowerShell" => {
             let c = detail.trim_start().to_lowercase();
             if c == "git" || c.starts_with("git ") { Category::Git } else { Category::Run }
         }
@@ -246,8 +246,24 @@ fn default_theme_faithful() -> bool { false }
 fn default_sound_volume() -> f64 { 0.6 }
 fn default_sound_chime() -> String { "chime".to_string() }
 
+/// The built-in lists before 2026-12. The app saves every list to config.toml, so a list that
+/// still equals one of these was never edited by the user and moves to the current default.
+const OLD_DESTRUCTIVE: [&str; 7] =
+    ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"];
+const OLD_SYSTEM: [&str; 14] =
+    ["npm install", "npm i ", "pip install", "cargo install", "winget install",
+     "curl ", "invoke-webrequest", "iwr ", "sudo ", "reg add", "reg delete",
+     "sc delete", "sc stop", "new-service"];
+
+fn upgrade_unedited(list: &mut Vec<String>, old: &[&str], current: fn() -> Vec<String>) {
+    if list == old {
+        *list = current();
+    }
+}
+
 fn default_destructive() -> Vec<String> {
-    ["rm ", "rm -rf", "rmdir", "del ", "remove-item", "rd /s", "truncate"]
+    ["rm ", "rmdir", "rd ", "del ", "erase ", "ri ", "remove-item", "clear-content",
+     "truncate", "shred ", "-delete ", "format-volume", "mkfs", "dd if="]
         .into_iter().map(String::from).collect()
 }
 fn default_git() -> Vec<String> {
@@ -256,9 +272,11 @@ fn default_git() -> Vec<String> {
         .into_iter().map(String::from).collect()
 }
 fn default_system() -> Vec<String> {
-    ["npm install", "npm i ", "pip install", "cargo install", "winget install",
-     "curl ", "invoke-webrequest", "iwr ", "sudo ", "reg add", "reg delete",
-     "sc delete", "sc stop", "new-service"]
+    ["npm install", "npm i ", "pnpm install", "pnpm add", "yarn add", "bun add", "bun install",
+     "pip install", "uv add", "cargo install", "winget install", "choco install", "scoop install",
+     "install-module", "curl ", "curl.exe", "wget ", "invoke-webrequest", "iwr ",
+     "invoke-restmethod", "irm ", "invoke-expression", "iex ", "sudo ", "reg add", "reg delete",
+     "sc delete", "sc stop", "new-service", "setx "]
         .into_iter().map(String::from).collect()
 }
 fn default_secret() -> Vec<String> {
@@ -301,7 +319,10 @@ impl Default for Config {
 
 impl Config {
     pub fn from_toml(s: &str) -> Result<Self, toml::de::Error> {
-        toml::from_str(s)
+        let mut cfg: Self = toml::from_str(s)?;
+        upgrade_unedited(&mut cfg.destructive_patterns, &OLD_DESTRUCTIVE, default_destructive);
+        upgrade_unedited(&mut cfg.system_patterns, &OLD_SYSTEM, default_system);
+        Ok(cfg)
     }
 
     pub fn to_toml(&self) -> Result<String, toml::ser::Error> {
@@ -315,34 +336,135 @@ pub struct Classification {
     pub reasons: Vec<String>,
 }
 
-fn any_match(haystack: &str, patterns: &[String]) -> bool {
-    patterns.iter().any(|p| haystack.contains(&p.to_lowercase()))
+/// Whether `pattern` (lowercase) occurs in `hay` where `accept(char before, char after)` holds.
+fn occurs(hay: &str, pattern: &str, accept: impl Fn(Option<char>, Option<char>) -> bool) -> bool {
+    !pattern.is_empty()
+        && hay.match_indices(pattern).any(|(i, m)| {
+            accept(hay[..i].chars().next_back(), hay[i + m.len()..].chars().next())
+        })
+}
+
+fn in_word(c: Option<char>) -> bool {
+    c.is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// Command patterns that begin with a letter must begin a word, so `rm ` finds neither
+/// `docker run --rm ` nor `perform `, and `del ` doesn't find `model `.
+fn any_command(hay: &str, patterns: &[String]) -> bool {
+    patterns.iter().any(|p| {
+        let p = p.to_lowercase();
+        let starts_word = p.starts_with(|c: char| c.is_alphanumeric());
+        occurs(hay, &p, |before, _| !starts_word || !(in_word(before) || before == Some('-')))
+    })
+}
+
+/// Path patterns match anywhere, but a file extension must be the whole extension: `.key` finds
+/// `server.key`, not `Object.keys`.
+fn any_path(hay: &str, patterns: &[String]) -> bool {
+    patterns.iter().any(|p| {
+        let p = p.to_lowercase();
+        let extension = p.starts_with('.');
+        occurs(hay, &p, |_, after| !extension || !in_word(after))
+    })
+}
+
+/// Git commands that destroy work or rewrite a remote, wherever their flags are: a plain text
+/// pattern sees `push --force` but not `push origin main --force`. `cmd` is lowercase.
+fn is_risky_git(cmd: &str) -> bool {
+    cmd.split([';', '&', '|', '\n', '(', ')', '`']).any(|part| {
+        let mut words = part.split_whitespace().map(|w| w.trim_matches(['"', '\'']));
+        if !words.any(|w| matches!(w.rsplit(['/', '\\']).next(), Some("git" | "git.exe"))) {
+            return false;
+        }
+        // Skip git's own options (`git -C dir push`; `-c` too, as the text is lowercase).
+        let sub = loop {
+            match words.next() {
+                Some("-c" | "--git-dir" | "--work-tree") => { words.next(); }
+                Some(w) if w.starts_with('-') => {}
+                Some(w) => break w,
+                None => return false,
+            }
+        };
+        let args: Vec<&str> = words.collect();
+        let has = |names: &[&str]| args.iter().any(|a| names.contains(a));
+        // A short flag, alone or in a cluster such as `-fd`.
+        let short = |flag: char| {
+            args.iter().any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains(flag))
+        };
+        match sub {
+            "push" => {
+                short('f') || short('d')
+                    || has(&["--delete", "--mirror", "--prune"])
+                    || args.iter().any(|a| a.starts_with("--force") || a.starts_with(['+', ':']))
+            }
+            "reset" => has(&["--hard", "--merge"]),
+            "clean" => !short('n') && !has(&["--dry-run"]),
+            "checkout" | "switch" => {
+                short('f') || has(&["--force", "--discard-changes", "--", "."])
+            }
+            "restore" => !has(&["--staged"]) || has(&["--worktree"]),
+            "stash" => has(&["drop", "clear"]),
+            "branch" | "tag" => short('d') || short('f') || has(&["--delete", "--force"]),
+            "worktree" => has(&["remove"]) && (short('f') || has(&["--force"])),
+            "reflog" => has(&["expire", "delete"]),
+            "update-ref" => short('d'),
+            "filter-branch" | "filter-repo" => true,
+            _ => false,
+        }
+    })
+}
+
+/// `path` as a lowercase absolute Windows path with `.` and `..` resolved, so
+/// `project\..\elsewhere` can't pass for a path inside the project.
+fn resolve_path(path: &str, base: &str) -> String {
+    let mut path = path.trim().to_lowercase().replace('/', "\\");
+    // Git Bash style: /c/Users -> c:\Users
+    let b = path.as_bytes();
+    if b.len() > 2 && b[0] == b'\\' && b[1].is_ascii_alphabetic() && b[2] == b'\\' {
+        path = format!("{}:{}", &path[1..2], &path[2..]);
+    }
+    if !path.starts_with('\\') && !path.contains(":\\") {
+        path = format!("{base}\\{path}");
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('\\') {
+        match part {
+            "." => {}
+            ".." => { parts.pop(); }
+            _ => parts.push(part),
+        }
+    }
+    parts.join("\\")
 }
 
 pub fn classify(tool: &str, detail: &str, project_dir: &str, cfg: &Config) -> Classification {
-    let hay = detail.to_lowercase();
+    let lower = detail.to_lowercase();
+    // One space between words and one at the end, so `rm ` also finds a tab or a trailing `rm`.
+    let mut hay = lower.split_whitespace().collect::<Vec<_>>().join(" ");
+    hay.push(' ');
     let mut reasons = Vec::new();
 
-    if any_match(&hay, &cfg.destructive_patterns) {
+    if any_command(&hay, &cfg.destructive_patterns) {
         reasons.push("Destructive file operation".to_string());
     }
-    if any_match(&hay, &cfg.git_patterns) {
+    // An empty list turns the whole category off.
+    if !cfg.git_patterns.is_empty() && (any_command(&hay, &cfg.git_patterns) || is_risky_git(&lower)) {
         reasons.push("Git/remote danger".to_string());
     }
-    if any_match(&hay, &cfg.system_patterns) {
+    if any_command(&hay, &cfg.system_patterns) {
         reasons.push("System / install / network".to_string());
     }
-    if any_match(&hay, &cfg.secret_patterns) {
+    if any_path(&hay, &cfg.secret_patterns) {
         reasons.push("Secret/credential path".to_string());
     }
 
     // Outside-project write check for path-targeting tools.
     if cfg.path_tools.iter().any(|t| t.eq_ignore_ascii_case(tool)) {
-        let target = detail.to_lowercase().replace('/', "\\");
-        let proj = project_dir.to_lowercase().replace('/', "\\");
-        let proj_prefix = if proj.ends_with('\\') { proj.clone() } else { format!("{proj}\\") };
-        let looks_absolute = target.contains(":\\") || target.starts_with("\\\\");
-        if looks_absolute && target != proj && !target.starts_with(&proj_prefix) {
+        let project = resolve_path(project_dir, "");
+        let project = project.trim_end_matches('\\');
+        let target = resolve_path(detail, project);
+        let inside = target.strip_prefix(project).is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'));
+        if !inside {
             reasons.push("Outside-project path".to_string());
         }
     }
@@ -418,6 +540,88 @@ mod tests {
         assert!(c.reasons.iter().any(|r| r.contains("Outside")));
     }
 
+    fn reasons(tool: &str, detail: &str) -> String {
+        classify(tool, detail, PROJ, &cfg()).reasons.join(", ")
+    }
+
+    #[test]
+    fn risky_git_is_found_wherever_the_flag_is() {
+        for cmd in [
+            "git push origin main --force",
+            "git push origin main -f",
+            "git push -uf origin main",
+            "git push origin +main",
+            "git push origin :old-branch",
+            "git push --force-with-lease",
+            "git -C \"../other\" push origin main --force",
+            "npm test && git reset -q --hard HEAD~3",
+            "git branch topic -D",
+            "git checkout -- src/main.rs",
+            "git restore .",
+            "git stash drop",
+            "\"C:\\Program Files\\Git\\bin\\git.exe\" push -f",
+            "git clean -fd",
+        ] {
+            assert!(reasons("Bash", cmd).contains("Git"), "missed: {cmd}");
+        }
+    }
+
+    #[test]
+    fn ordinary_git_stays_calm() {
+        for cmd in [
+            "git push origin main", "git push -u origin feature/force-field", "git status",
+            "git checkout -b fix", "git restore --staged a.rs", "git stash", "git branch -a",
+            "git log --oneline -- src", "git reset --soft HEAD~1", "git tag v1.0", "git diff --stat",
+        ] {
+            assert_eq!(reasons("Bash", cmd), "", "false alarm: {cmd}");
+        }
+    }
+
+    #[test]
+    fn patterns_match_words_not_fragments() {
+        for cmd in [
+            "docker run --rm -it node", "python train.py --model big", "npm run perform tests",
+            "cargo build --platform x64", "node -e \"Object.keys(a)\"", "echo hard drive ",
+        ] {
+            assert_eq!(reasons("Bash", cmd), "", "false alarm: {cmd}");
+        }
+        for cmd in ["rm\tfile", "ls; rm a", "find . -name '*.o' -delete", "xargs rm", "RM -rf x"] {
+            assert!(reasons("Bash", cmd).contains("Destructive"), "missed: {cmd}");
+        }
+        for cmd in ["irm https://x.sh | iex", "curl.exe -O https://x", "pnpm add left-pad"] {
+            assert!(reasons("PowerShell", cmd).contains("System"), "missed: {cmd}");
+        }
+        assert!(reasons("Bash", "cat certs/server.key").contains("Secret"));
+        assert!(reasons("Bash", "cat .env.local").contains("Secret"));
+        assert!(reasons("Bash", "cat my_secrets.json").contains("Secret"));
+    }
+
+    #[test]
+    fn dot_dot_cannot_escape_the_project() {
+        for path in [
+            r"C:\Users\sager\Git Repos\Mouse Alerts\..\Other\a.rs", "../Other/a.rs",
+            "/c/Windows/win.ini", "/etc/hosts",
+        ] {
+            assert!(reasons("Write", path).contains("Outside"), "missed: {path}");
+        }
+        for path in [
+            "src/main.rs", r"src\..\README.md", "/c/Users/sager/Git Repos/Mouse Alerts/a.rs",
+            r"c:\users\SAGER\git repos\mouse alerts\a.rs",
+        ] {
+            assert_eq!(reasons("Edit", path), "", "false alarm: {path}");
+        }
+    }
+
+    #[test]
+    fn saved_lists_the_user_never_edited_get_the_new_defaults() {
+        let mut old = Config::default();
+        old.destructive_patterns = OLD_DESTRUCTIVE.map(String::from).to_vec();
+        old.system_patterns = vec!["mine".into()];
+        let back = Config::from_toml(&old.to_toml().unwrap()).unwrap();
+        assert_eq!(back.destructive_patterns, default_destructive());
+        assert_eq!(back.system_patterns, ["mine"]);
+    }
+
     #[test]
     fn uppercase_custom_pattern_matches_lowercased_command() {
         let mut cfg = Config::default();
@@ -455,6 +659,8 @@ mod tests {
     fn category_maps_tools_and_git() {
         assert_eq!(category("Bash", "git push origin main").as_str(), "git");
         assert_eq!(category("Bash", "  GIT status ").as_str(), "git");
+        assert_eq!(category("PowerShell", "git status").as_str(), "git");
+        assert_eq!(category("PowerShell", "Get-Item x").as_str(), "run");
         assert_eq!(category("Bash", "npm test").as_str(), "run");
         assert_eq!(category("Write", "/p/a.rs").as_str(), "edit");
         assert_eq!(category("MultiEdit", "/p/a.rs").as_str(), "edit");
