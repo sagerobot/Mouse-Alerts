@@ -1,4 +1,4 @@
-import { showMarkdown } from "./markdown";
+import { showMarkdown, type MessageHandlers } from "./markdown";
 import type { Picture } from "./picture";
 import { questionForm, sendWith, SEND_HINT, type Question } from "./question";
 
@@ -33,26 +33,20 @@ export type Payload = {
   alert?: number;
   /** The session can take a reply typed here. */
   canReply?: boolean;
-  /** And pictures with it. */
-  canAttach?: boolean;
   /** The end of what the agent said; only sent along with `canReply`. */
   message?: string | null;
   quickReplies?: string[];
 };
 
-export type ReplyHandlers = {
+export type ReplyHandlers = MessageHandlers & {
   /** Rejects with a message to show when the reply was not delivered. */
   send: (text: string, pictures: string[]) => Promise<void>;
   /** Called when the reply is started, edited or left. `active`: don't close the box on the user. */
   draft?: (draft: Draft, active: boolean) => void;
   /** What was already written before an approval took the box over. */
   initial?: Draft;
-  /** Save a picture for the agent. Rejects when it isn't one. Absent: this session takes none. */
+  /** Save a picture for the agent. Rejects when it isn't one. */
   attach?: (file: File) => Promise<Picture>;
-  /** The box may have become taller. */
-  resized?: () => void;
-  /** Open a web page from the message. */
-  openLink?: (url: string) => void;
 };
 
 /** An unsent reply. */
@@ -191,7 +185,7 @@ export function renderBox(
   if (p.kind === "notification" && p.message) {
     const said = document.createElement("div");
     said.className = "ma-message ma-md";
-    showMarkdown(said, p.message, reply?.openLink);
+    showMarkdown(said, p.message, reply);
     box.appendChild(said);
   }
 
@@ -365,12 +359,15 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
       chooser.click();
     });
     compose.append(attach);
-    field.addEventListener("paste", (e) => {
+    // Anywhere in the box, not only in the field.
+    const paste = (e: ClipboardEvent) => {
+      if (!box.isConnected) return document.removeEventListener("paste", paste);
       const files = [...(e.clipboardData?.files ?? [])];
       if (!files.length) return;
       e.preventDefault();
       void add(files);
-    });
+    };
+    document.addEventListener("paste", paste);
     box.addEventListener("dragover", () => box.classList.add("ma-dropping"));
     box.addEventListener("dragleave", (e) => {
       if (!box.contains(e.relatedTarget as Node | null)) box.classList.remove("ma-dropping");
@@ -436,13 +433,13 @@ export type RetargetEvent = { source: string; turn: number; message?: string | n
 
 /** The visible notification's session finished another turn: show what it says now, and wait for
  *  that turn's summary. Returns false when the box isn't about that session. */
-export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent, openLink?: (url: string) => void): boolean {
+export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent, handlers?: MessageHandlers): boolean {
   if (p.kind !== "notification" || p.source !== e.source) return false;
   p.turn = e.turn;
   const said = box.querySelector<HTMLElement>(".ma-message");
   if (said && e.message) {
     said.style.minHeight = `${said.offsetHeight}px`; // a shorter message must not move the buttons
-    showMarkdown(said, e.message, openLink);
+    showMarkdown(said, e.message, handlers);
   }
   const slot = box.querySelector<HTMLElement>(".ma-summary");
   if (slot) {

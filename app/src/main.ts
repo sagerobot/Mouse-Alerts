@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { windowSizeForBox } from "./layout";
+import { picturesLoaded, type MessageHandlers } from "./markdown";
 import { readPicture } from "./picture";
 
 const root = document.getElementById("app")!;
@@ -40,7 +41,7 @@ listen<SummaryEvent>("ma://alert-summary", (e) => {
 });
 
 listen<RetargetEvent>("ma://retarget", (e) => {
-  if (!current || !retarget(current.box, current.payload, e.payload, openLink)) return;
+  if (!current || !retarget(current.box, current.payload, e.payload, messageHandlers(current.payload.id))) return;
   const { box } = current;
   showEndOfMessage(box);
   growToFit(box);
@@ -68,7 +69,13 @@ function showEndOfMessage(box: HTMLElement) {
 // The unsent reply, and which alert it belongs to: an approval can take the box over for a moment.
 let draft: Draft & { alert?: number } = { text: "", pictures: [] };
 
-const openLink = (url: string) => { invoke("open_link", { url }); };
+function messageHandlers(id: number): MessageHandlers {
+  return {
+    openLink: (url) => { invoke("open_link", { url }); },
+    loadPicture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("load_picture", { id, path })])),
+    resized: () => { if (current?.payload.id === id) growToFit(current.box); },
+  };
+}
 
 async function attach(file: File) {
   const { bytes, thumb } = await readPicture(file);
@@ -96,9 +103,8 @@ listen<Payload>("ma://show", async (e) => {
       send: (text, pictures) => invoke("submit_reply", { id, text, pictures }),
       draft: setDraft,
       initial: unsent,
-      attach: e.payload.canAttach ? attach : undefined,
-      resized: () => { if (current?.box === box) growToFit(box); },
-      openLink,
+      attach,
+      ...messageHandlers(id),
     },
   );
   const allowClicks = guardClicks(box);
@@ -114,6 +120,13 @@ listen<Payload>("ma://show", async (e) => {
   // The pulsing glow repaints the box every frame, which makes scrolling stutter. Once you are
   // reading, it has done its job.
   box.addEventListener("wheel", () => box.classList.add("ma-calm"), { once: true, passive: true });
+  // Pictures are files on this PC, so this is quick; a slow one makes the box grow later.
+  const said = box.querySelector<HTMLElement>(".ma-message");
+  const pictures = said && picturesLoaded(said);
+  if (pictures) {
+    await Promise.race([pictures, new Promise((done) => window.setTimeout(done, 300))]);
+    if (current?.box !== box) return;
+  }
   showEndOfMessage(box);
   // Size the window to the content, then show it. We measure synchronously:
   // reading offsetHeight forces a layout reflow, which works even when the window has

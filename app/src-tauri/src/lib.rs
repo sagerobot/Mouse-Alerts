@@ -47,78 +47,50 @@ pub fn position_box_at_cursor(
             return;
         }
     };
-    let size = win
-        .outer_size()
-        .unwrap_or_else(|_| tauri::PhysicalSize::new(340_u32, 150_u32));
-    let (w, h) = (size.width as f64, size.height as f64);
-
-    // `anchor` is in CSS (logical) px; cursor/size/monitor are physical px → scale the anchor.
-    let scale = win.scale_factor().unwrap_or(1.0);
-    let (mut x, mut y) = match anchor {
-        Some((ax, ay)) => (cursor.x - ax * scale, cursor.y - ay * scale),
-        None => (cursor.x + 12.0, cursor.y + 12.0),
+    let Some(monitor) = monitor_at(app, Some(cursor)) else { return };
+    let (w, h) = size_on(win, &monitor);
+    // `anchor` is in CSS (logical) px; everything else is physical px.
+    let offset = match anchor {
+        Some((ax, ay)) => (-ax * monitor.scale_factor(), -ay * monitor.scale_factor()),
+        None => (12.0, 12.0),
     };
-
-    // Find the monitor that contains the cursor; fall back to the primary monitor.
-    // Iterating available_monitors() works on all Tauri 2.x versions without
-    // requiring monitor_from_point (added later).
-    let monitor = app
-        .available_monitors()
-        .ok()
-        .and_then(|monitors| {
-            monitors.into_iter().find(|m| {
-                let mp = m.position();
-                let ms = m.size();
-                let left = mp.x as f64;
-                let top = mp.y as f64;
-                let right = left + ms.width as f64;
-                let bottom = top + ms.height as f64;
-                cursor.x >= left && cursor.x < right && cursor.y >= top && cursor.y < bottom
-            })
-        })
-        .or_else(|| app.primary_monitor().ok().flatten());
-
-    if let Some(m) = monitor {
-        let mp = m.position();
-        let ms = m.size();
-        let left = mp.x as f64;
-        let top = mp.y as f64;
-        let right = left + ms.width as f64;
-        let bottom = top + ms.height as f64;
-        x = x.min(right - w).max(left);
-        y = y.min(bottom - h).max(top);
-    }
-
+    let (x, y) = keep_inside((cursor.x + offset.0, cursor.y + offset.1), (w, h), &monitor);
     let _ = win.set_position(PhysicalPosition::new(x as i32, y as i32));
+}
+
+/// The monitor containing `point`, else the primary one.
+fn monitor_at(app: &tauri::AppHandle, point: Option<PhysicalPosition<f64>>) -> Option<tauri::Monitor> {
+    let contains = |m: &tauri::Monitor, c: PhysicalPosition<f64>| {
+        let (p, s) = (m.position(), m.size());
+        c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64
+            && c.y >= p.y as f64 && c.y < (p.y + s.height as i32) as f64
+    };
+    point
+        .and_then(|c| app.available_monitors().ok()?.into_iter().find(|m| contains(m, c)))
+        .or_else(|| app.primary_monitor().ok().flatten())
+}
+
+/// The size `win` will have on `monitor`: Windows resizes it when the two monitors' scales differ,
+/// but only once it has moved there.
+fn size_on(win: &tauri::WebviewWindow, monitor: &tauri::Monitor) -> (f64, f64) {
+    let size = win.outer_size().unwrap_or_else(|_| tauri::PhysicalSize::new(640, 200));
+    let resize = monitor.scale_factor() / win.scale_factor().unwrap_or(1.0);
+    (size.width as f64 * resize, size.height as f64 * resize)
+}
+
+/// Move a window at (`x`, `y`) so that all of it is on `monitor`; its top left, if it can't be.
+fn keep_inside((x, y): (f64, f64), (w, h): (f64, f64), monitor: &tauri::Monitor) -> (f64, f64) {
+    let (p, s) = (monitor.position().cast::<f64>(), monitor.size().cast::<f64>());
+    (x.min(p.x + s.width - w).max(p.x), y.min(p.y + s.height - h).max(p.y))
 }
 
 /// Center `win` on the monitor under the cursor (falls back to the primary monitor). Used for
 /// the "Test box" preview so it isn't hidden behind the tray/settings panel near the cursor.
 pub fn center_box_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
-    let size = win
-        .outer_size()
-        .unwrap_or_else(|_| tauri::PhysicalSize::new(420_u32, 200_u32));
-    let monitor = app
-        .cursor_position()
-        .ok()
-        .and_then(|c| {
-            app.available_monitors().ok().and_then(|ms| {
-                ms.into_iter().find(|m| {
-                    let p = m.position();
-                    let s = m.size();
-                    c.x >= p.x as f64 && c.x < (p.x + s.width as i32) as f64
-                        && c.y >= p.y as f64 && c.y < (p.y + s.height as i32) as f64
-                })
-            })
-        })
-        .or_else(|| app.primary_monitor().ok().flatten());
-    if let Some(m) = monitor {
-        let p = m.position();
-        let s = m.size();
-        let x = p.x + (s.width as i32 - size.width as i32) / 2;
-        let y = p.y + (s.height as i32 - size.height as i32) / 2;
-        let _ = win.set_position(PhysicalPosition::new(x, y));
-    }
+    let Some(monitor) = monitor_at(app, app.cursor_position().ok()) else { return };
+    let (w, h) = size_on(win, &monitor);
+    let (p, s) = (monitor.position().cast::<f64>(), monitor.size().cast::<f64>());
+    let _ = win.set_position(PhysicalPosition::new((p.x + (s.width - w) / 2.0) as i32, (p.y + (s.height - h) / 2.0) as i32));
 }
 
 /// Post-show sanity check for the alert box: if the window ended up with no meaningful
@@ -264,7 +236,7 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
         serde_json::json!({ "kind":"notification","project":"dotfiles","tool":"",
             "summary":"Claude is waiting for you","detail":"",
             "dangerous":false,"reasons":[],"category":"wait","peacockColor":"#8b5cf6",
-            "canReply":true,"canAttach":true,"quickReplies":["sounds good","approved"],
+            "canReply":true,"quickReplies":["sounds good","approved"],
             "message":"The new shell prompt is in place and the **tests pass**.\n\n- Colors match your theme\n- `git` status shows on the right\n\nShall I remove the old one?" }),
     ];
     let i = IDX.fetch_add(1, Ordering::Relaxed) % samples.len();
@@ -374,6 +346,7 @@ pub fn run() {
             presenter::box_ready,
             presenter::box_grow,
             presenter::open_link,
+            presenter::load_picture,
             pictures::save_picture,
             presenter::warm_done,
             presenter::engage_alert,

@@ -1,9 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { showMarkdown } from "./markdown";
+import { picturesLoaded, showMarkdown } from "./markdown";
 
 function show(source: string, openLink?: (url: string) => void) {
   const el = document.createElement("div");
-  showMarkdown(el, source, openLink);
+  showMarkdown(el, source, { openLink });
   return el;
 }
 
@@ -48,6 +48,27 @@ describe("showMarkdown", () => {
     expect(el.querySelector("pre")?.textContent).toBe(":::kept");
     expect(el.textContent).not.toContain("a-->b");
     expect(el.querySelector("p")?.textContent).not.toContain(":::");
+  });
+
+  it("shows pictures from this PC, and only links the web's", async () => {
+    HTMLImageElement.prototype.decode = async () => {};
+    const el = document.createElement("div");
+    const loadPicture = vi.fn(async (path: string) => {
+      if (path.includes("missing")) throw new Error("no");
+      return "blob:x";
+    });
+    const openLink = vi.fn();
+    showMarkdown(el, `Look:\n\n<img src="C:/a b/1.png" alt="the &quot;box&quot;" width="420">\n**Next**\n\n![two](shots/my%20shot.png) ![gone](missing.png)\n\n![web](https://e.com/t.png) <img src='http://e.com/u.png'>`, { loadPicture, openLink });
+    await picturesLoaded(el);
+    expect(loadPicture.mock.calls.map((c) => c[0])).toEqual(["C:/a b/1.png", "shots/my shot.png", "missing.png"]);
+    const shown = [...el.querySelectorAll("img")];
+    expect(shown.map((i) => i.alt)).toEqual(['the "box"', "two"]);
+    expect(shown.every((i) => i.src.startsWith("blob:"))).toBe(true);
+    expect(el.querySelector("strong")?.textContent).toBe("Next");
+    expect(el.textContent).toContain("[picture: gone]");
+    expect(el.textContent).not.toContain("<img");
+    el.querySelectorAll<HTMLElement>(".ma-md-link").forEach((l) => l.click());
+    expect(openLink.mock.calls).toEqual([["https://e.com/t.png"], ["http://e.com/u.png"]]);
   });
 
   it("copes with unfinished Markdown", () => {

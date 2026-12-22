@@ -160,11 +160,12 @@ copy at startup.
 **Pictures:** the page shrinks each one (`picture.ts`), `save_picture` stores it in
 `%APPDATA%\mouse-alerts\pictures` (kept 7 days), and the reply carries the paths. A mod can't attach
 an image to a prompt, so Claude is told the path, and a `tool.check` hook allows `Read` for exactly
-those files. OMP gets them as image content. `can_attach` hides the button for a session whose add-on
-is older. The box window has `dragDropEnabled: false`, or Tauri swallows drops before the page.
+those files. OMP gets them as image content. For a session whose add-on is older (`can_attach` unset)
+the paths go in the text instead. The box window has `dragDropEnabled: false`, or Tauri swallows drops before the page.
 
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
-`innerHTML`: this page can approve commands.
+`innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
+on this PC's drives only. Web ones are links, since fetching one would let agent text phone home.
 
 ## OMP
 

@@ -192,6 +192,7 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-md table { border-collapse: collapse; }
 .ma-md th, .ma-md td { border: 1px solid color-mix(in srgb, var(--ma-fg) 22%, transparent); padding: 4px 9px; text-align: left; overflow-wrap: normal; }
 .ma-md th { background: color-mix(in srgb, var(--ma-fg) 8%, transparent); }
+.ma-md-picture { display: block; max-width: 100%; max-height: 320px; margin: 2px 0 10px; border-radius: 6px; }
 .ma-md-aside { opacity: .65; font-style: italic; }
 .ma-md-link { display: inline; border: 0; padding: 0; background: none; font: inherit; text-align: left; color: var(--cat); text-decoration: underline; cursor: pointer; user-select: text; }
 

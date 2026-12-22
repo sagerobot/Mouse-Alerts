@@ -4,7 +4,7 @@ import type { Picture } from "./picture";
 
 const waiting: Payload = {
   id: 1, kind: "notification", project: "p", tool: "", summary: "", detail: "", dangerous: false, reasons: [],
-  canReply: true, canAttach: true, message: "Done.", quickReplies: ["ok"],
+  canReply: true, message: "Done.", quickReplies: ["ok"],
 };
 const file = (name: string, type = "image/png") => new File(["x"], name, { type });
 
@@ -23,13 +23,14 @@ function setup(more: { initial?: Draft; attach?: (f: File) => Promise<Picture> }
     Object.defineProperty(e, "dataTransfer", { value: { files } });
     box.dispatchEvent(e);
   };
-  const paste = (...files: File[]) => {
+  const pasteAt = (target: EventTarget | undefined, ...files: File[]) => {
     const e = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(e, "clipboardData", { value: { files } });
-    box.querySelector("textarea")!.dispatchEvent(e);
+    (target ?? box.querySelector("textarea")!).dispatchEvent(e);
     return e;
   };
-  return { box, send, draft, drop, paste, chooser, thumbs: () => box.querySelectorAll<HTMLElement>(".ma-thumb"),
+  const paste = (...files: File[]) => pasteAt(undefined, ...files);
+  return { box, pasteAt, send, draft, drop, paste, chooser, thumbs: () => box.querySelectorAll<HTMLElement>(".ma-thumb"),
     button: box.querySelector<HTMLButtonElement>('[data-action="reply"]')!, note: box.querySelector(".ma-reply-note")! };
 }
 
@@ -83,7 +84,17 @@ describe("attaching pictures", () => {
     expect(s.draft.mock.lastCall?.[1]).toBe(true);
   });
 
-  it("offers no pictures to a session that can't take them", () => {
+  it("takes a paste anywhere in the box, once, and not in a box that is gone", async () => {
+    const old = setup();
+    const s = setup();
+    s.pasteAt(document.body, file("a.png"));
+    await vi.waitFor(() => expect(s.thumbs().length).toBe(1));
+    s.paste(file("b.png"));
+    await vi.waitFor(() => expect(s.thumbs().length).toBe(2));
+    expect(old.thumbs().length).toBe(0);
+  });
+
+  it("offers no pictures without a way to save them", () => {
     const box = renderBox(waiting, vi.fn(), undefined, undefined, undefined, { send: async () => {} });
     expect(box.querySelector(".ma-attach")).toBeNull();
   });

@@ -1,6 +1,7 @@
-//! Pictures the user attaches to a reply. The agent gets them as files, so they are saved here.
+//! Pictures the user attaches to a reply (the agent gets them as files, so they are saved here), and
+//! the ones an agent's message shows.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -39,6 +40,20 @@ pub fn save_picture(request: tauri::ipc::Request<'_>) -> Result<String, String> 
     Ok(save(&dir, bytes)?.to_string_lossy().into_owned())
 }
 
+/// Larger files aren't screenshots.
+const MAX_SHOWN: u64 = 30 * 1024 * 1024;
+
+/// Read the picture `source` names, relative to `project`. Agents write `source`, so it must be on a
+/// drive: opening `\\\\server\\x.png` would send the user's Windows login to that server.
+pub fn load(project: &Path, source: &str) -> Option<Vec<u8>> {
+    let path = project.join(source.strip_prefix("file:///").unwrap_or(source));
+    let on_drive = matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)));
+    if !on_drive || !path.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_SHOWN) {
+        return None;
+    }
+    std::fs::read(path).ok().filter(|bytes| extension(bytes).is_some())
+}
+
 /// Delete pictures from old replies.
 pub fn clean_up() {
     let Some(files) = dir().and_then(|d| std::fs::read_dir(d).ok()) else { return };
@@ -65,6 +80,24 @@ mod tests {
         assert_eq!(save(&dir, b"\xFF\xD8\xFF\xE0").unwrap().extension().unwrap(), "jpg");
         assert!(save(&dir, b"MZ\x90\0").is_err());
         assert!(save(&dir, b"").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn loads_only_pictures_on_this_pc() {
+        let dir = std::env::temp_dir().join(format!("ma-load-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("shots")).unwrap();
+        std::fs::write(dir.join("shots/a b.png"), b"\x89PNG").unwrap();
+        std::fs::write(dir.join("key.txt"), b"secret").unwrap();
+        let full = dir.join("shots/a b.png").to_string_lossy().replace('\\', "/");
+        for source in ["shots/a b.png", &full, &format!("file:///{full}")] {
+            assert_eq!(load(&dir, source).as_deref(), Some(&b"\x89PNG"[..]), "{source}");
+        }
+        let share = format!(r"\\localhost\{}", full.replace(':', "$").replace('/', "\\"));
+        for source in ["key.txt", "missing.png", "shots", "", &share, &share.replace('\\', "/"), r"\\?\C:\x.png"] {
+            assert!(load(&dir, source).is_none(), "{source}");
+        }
+        assert!(load(Path::new(""), "shots/a b.png").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

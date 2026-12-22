@@ -28,13 +28,22 @@ const BACKSTOP: Duration = Duration::from_secs(590);
 /// Longest a media call may hold up an alert. These ask another process (the player) to answer.
 const MEDIA_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// The session an alert is about.
+#[derive(Clone)]
+struct Waiting {
+    session: String,
+    /// Its add-on passes on pictures.
+    can_attach: bool,
+    project_dir: String,
+}
+
 /// The alert that owns the box right now.
 struct ActiveBox {
     id: u64,
     kind: RequestKind,
     /// The session to send a reply to, and whose next prompt makes this alert out of date.
     /// `None` for approvals.
-    waiting_session: Option<String>,
+    waiting: Option<Waiting>,
     /// The reply field is in use: it has the cursor, or text in it.
     drafting: bool,
     decide: Option<oneshot::Sender<Verdict>>,
@@ -78,11 +87,11 @@ impl Default for Pending {
 }
 
 impl Pending {
-    fn open(&self, id: u64, kind: RequestKind, waiting_session: Option<String>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
+    fn open(&self, id: u64, kind: RequestKind, waiting: Option<Waiting>) -> (oneshot::Receiver<Verdict>, oneshot::Receiver<()>) {
         let (decide, decided) = oneshot::channel();
         let (shown_tx, shown) = oneshot::channel();
         *self.active.lock().unwrap() =
-            Some(ActiveBox { id, kind, waiting_session, drafting: false, decide: Some(decide), shown: Some(shown_tx) });
+            Some(ActiveBox { id, kind, waiting, drafting: false, decide: Some(decide), shown: Some(shown_tx) });
         (decided, shown)
     }
 
@@ -98,8 +107,8 @@ impl Pending {
         self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id)
     }
 
-    fn waiting_session(&self, id: u64) -> Option<String> {
-        self.active.lock().unwrap().as_ref().filter(|a| a.id == id)?.waiting_session.clone()
+    fn waiting(&self, id: u64) -> Option<Waiting> {
+        self.active.lock().unwrap().as_ref().filter(|a| a.id == id)?.waiting.clone()
     }
 
     fn is_drafting(&self, id: u64) -> bool {
@@ -348,7 +357,7 @@ impl Presenter for TauriPresenter {
         let pending = self.app.state::<Pending>();
         pending.queue.resumed(session);
         let showing = pending.active.lock().unwrap().as_ref()
-            .filter(|a| a.waiting_session.as_deref() == Some(session))
+            .filter(|a| a.waiting.as_ref().is_some_and(|w| w.session == session))
             .map(|a| (a.id, a.kind));
         if let Some((id, kind)) = showing {
             // A finished background task can wake the session while the user is mid-sentence. Let
@@ -487,7 +496,11 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     }
 
     let (decided, shown) = app.state::<Pending>().open(
-        id, req.kind, (req.kind != RequestKind::Approval).then(|| req.session_id.clone()));
+        id, req.kind, (req.kind != RequestKind::Approval).then(|| Waiting {
+            session: req.session_id.clone(),
+            can_attach: req.can_attach,
+            project_dir: req.project_dir.clone(),
+        }));
     let _cleanup = BoxCleanup { app: app.clone(), id, keep_spotify };
 
     // Auto-pause media when a question appears (notifications pause on the OK click instead).
@@ -551,7 +564,6 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "source":         alert_source(req),
         "alert":          alert,
         "canReply":       req.can_reply,
-        "canAttach":      req.can_attach,
         "message":        reply_message(req),
         "quickReplies":   if req.can_reply && matches!(req.kind, RequestKind::Notification) && cfg.quick_reply.enabled {
             classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply)
@@ -786,6 +798,25 @@ pub fn set_drafting(app: AppHandle, id: u64, drafting: bool) {
     }
 }
 
+/// Point the agent at `pictures`; it can open files itself.
+fn name_pictures(mut text: String, pictures: &[String]) -> String {
+    for path in pictures {
+        if !text.is_empty() {
+            text += "\n\n";
+        }
+        text += "I attached a picture. Open this file to see it: ";
+        text += path;
+    }
+    text
+}
+
+/// The bytes of a picture that alert `id`'s message shows.
+#[tauri::command(async)]
+pub fn load_picture(app: AppHandle, id: u64, path: String) -> Result<tauri::ipc::Response, String> {
+    let project = app.state::<Pending>().waiting(id).map(|w| w.project_dir).unwrap_or_default();
+    crate::pictures::load(project.as_ref(), &path).map(tauri::ipc::Response::new).ok_or_else(|| "not a picture".into())
+}
+
 /// Send what the user typed in alert `id` to the session it is about, then close the box and put
 /// them back where they were. An error means it was NOT sent; the box stays up with their text.
 #[tauri::command]
@@ -794,12 +825,18 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
         submit_decision(app, id, "ask".into()); // the preview has nobody to answer: just close
         return Ok(());
     }
-    let (session, replies) = {
+    let (waiting, replies) = {
         let pending = app.state::<Pending>();
-        (pending.waiting_session(id), pending.replies.clone())
+        (pending.waiting(id), pending.replies.clone())
     };
-    let session = session.ok_or("That alert has already closed.")?;
-    replies.send(&session, Reply { text, pictures }).await?;
+    let waiting = waiting.ok_or("That alert has already closed.")?;
+    // A session started before its add-on took pictures would drop them without a word.
+    let reply = if waiting.can_attach {
+        Reply { text, pictures }
+    } else {
+        Reply { text: name_pictures(text, &pictures), pictures: Vec::new() }
+    };
+    replies.send(&waiting.session, reply).await?;
     return_focus(&app);
     app.state::<Pending>().decide(id, Verdict::Replied);
     Ok(())
@@ -887,6 +924,8 @@ mod tests {
         assert!(shown.ends_with("Merge it?"));
         req.last_message = "x".repeat(20_000) + "\n\n- **Whole** list";
         assert_eq!(reply_message(&req).unwrap(), "- **Whole** list");
+        assert_eq!(name_pictures("hi".into(), &[]), "hi");
+        assert_eq!(name_pictures(String::new(), &[r"C:\1.png".into()]), r"I attached a picture. Open this file to see it: C:\1.png");
         req.can_reply = false;
         assert!(reply_message(&req).is_none());
     }
