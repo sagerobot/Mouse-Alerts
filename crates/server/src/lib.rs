@@ -1,5 +1,5 @@
 use classify::{classify, Classification, Config};
-use foreground::{decide_show, ForegroundInfo};
+use foreground::{is_watching, ForegroundInfo};
 use protocol::{write_frame, Decision, Incoming, ModMessage, ReplyAnswer, Request, RequestKind, Response};
 use std::future::Future;
 use std::pin::Pin;
@@ -13,7 +13,7 @@ pub trait Presenter: Send + Sync + 'static {
     /// the last message happen even when the box is suppressed. Default: no-op.
     fn observe(&self, _req: &Request) {}
     fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Decision> + Send>>;
-    /// Our Claude Code mod is holding on for the reply to `session`'s alert.
+    /// Our add-on in the agent is holding on for the reply to `session`'s alert.
     fn await_reply(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         Box::pin(async { ReplyAnswer::default() })
     }
@@ -62,7 +62,7 @@ pub async fn handle_request(
     if suppress_notification(req.kind, req.has_background_tasks, cfg.suppress_on_background_tasks) {
         return Decision::Ask; // Claude only paused for a background task → stay silent
     }
-    if cfg.suppress_in_vscode && !decide_show(fg.as_ref(), &req.project) {
+    if cfg.suppress_in_vscode && is_watching(fg.as_ref(), &req.project, &req.window_title) {
         return Decision::Ask; // suppressed: defer to Claude's normal prompt
     }
     let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);

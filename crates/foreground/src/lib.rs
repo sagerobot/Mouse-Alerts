@@ -12,15 +12,21 @@ pub fn title_matches_project(title: &str, project: &str) -> bool {
     !project.is_empty() && title.to_lowercase().contains(&project.to_lowercase())
 }
 
-/// Returns true if the box should be SHOWN. Suppress (false) only when the
-/// foreground window is the same project's VS Code window.
-pub fn decide_show(fg: Option<&ForegroundInfo>, project: &str) -> bool {
-    !is_matching_vscode(fg, project)
+/// Terminals that show the running program's title in their own, and only for the active tab.
+const TERMINALS: [&str; 6] = [
+    "WindowsTerminal.exe", "conhost.exe", "OpenConsole.exe", "wezterm-gui.exe", "alacritty.exe", "Code.exe",
+];
+
+/// Whether the user is already looking at the agent: the foreground window is its project's VS Code
+/// window, or the terminal tab titled `window_title` (empty when the agent didn't say).
+pub fn is_watching(fg: Option<&ForegroundInfo>, project: &str, window_title: &str) -> bool {
+    is_matching_vscode(fg, project)
+        || matches!(fg, Some(info)
+            if TERMINALS.iter().any(|t| info.process_name.eq_ignore_ascii_case(t))
+                && title_matches_project(&info.title, window_title))
 }
 
 /// True when the foreground window is the matching project's VS Code window.
-/// Used both to suppress the box up front and to dismiss it if the user switches
-/// focus into that window to answer in the terminal.
 pub fn is_matching_vscode(fg: Option<&ForegroundInfo>, project: &str) -> bool {
     matches!(fg, Some(info) if is_vscode(&info.process_name) && title_matches_project(&info.title, project))
 }
@@ -637,17 +643,26 @@ mod tests {
     #[test]
     fn suppress_only_when_same_project_vscode_is_foreground() {
         // Same project's VS Code in front → do NOT show.
-        assert!(!decide_show(Some(&fg("Code.exe", "x — Mouse Alerts — Visual Studio Code")), "Mouse Alerts"));
+        assert!(is_watching(Some(&fg("Code.exe", "x — Mouse Alerts — Visual Studio Code")), "Mouse Alerts", ""));
         // A DIFFERENT project's VS Code in front → show (direct the user over).
-        assert!(decide_show(Some(&fg("Code.exe", "y — Other Repo — Visual Studio Code")), "Mouse Alerts"));
+        assert!(!is_watching(Some(&fg("Code.exe", "y — Other Repo — Visual Studio Code")), "Mouse Alerts", ""));
         // A browser/video in front → show.
-        assert!(decide_show(Some(&fg("chrome.exe", "YouTube")), "Mouse Alerts"));
+        assert!(!is_watching(Some(&fg("chrome.exe", "YouTube")), "Mouse Alerts", ""));
         // Unknown foreground → show (safe direction).
-        assert!(decide_show(None, "Mouse Alerts"));
+        assert!(!is_watching(None, "Mouse Alerts", "Fix the login"));
     }
 
     #[test]
-    fn is_matching_vscode_is_the_inverse_of_show() {
+    fn a_terminal_counts_only_while_this_sessions_tab_is_in_front() {
+        let tab = |title: &str| Some(fg("WindowsTerminal.exe", title));
+        assert!(is_watching(tab("π > Fix the login").as_ref(), "app", "Fix the login"));
+        assert!(!is_watching(tab("π ⠙ Something else").as_ref(), "app", "Fix the login"));
+        assert!(!is_watching(tab("app").as_ref(), "app", "")); // the agent didn't say
+        assert!(!is_watching(Some(&fg("chrome.exe", "Fix the login - Search")), "app", "Fix the login"));
+    }
+
+    #[test]
+    fn is_matching_vscode_needs_the_project_in_the_title() {
         assert!(is_matching_vscode(Some(&fg("Code.exe", "a — Mouse Alerts — Visual Studio Code")), "Mouse Alerts"));
         assert!(!is_matching_vscode(Some(&fg("Code.exe", "Other Repo — Visual Studio Code")), "Mouse Alerts"));
         assert!(!is_matching_vscode(Some(&fg("chrome.exe", "Mouse Alerts")), "Mouse Alerts"));

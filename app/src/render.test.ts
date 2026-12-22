@@ -90,6 +90,27 @@ describe("replying", () => {
     expect(primaryButton(el)?.textContent).toBe("OK");
   });
 
+  it("answers a question by clicking an option or typing something else", () => {
+    const question: Payload = {
+      ...base, kind: "question", tool: "AskUserQuestion", summary: "Which database?", detail: "It holds sessions.", canReply: true,
+      options: [{ label: "SQLite: one file", description: "" }, { label: "Redis", description: "" }],
+    };
+    for (const act of ["click", "type"]) {
+      const send = vi.fn(async () => {});
+      const onDecision = vi.fn();
+      const el = renderBox(question, onDecision, undefined, undefined, undefined, { send });
+      expect(el.querySelector(".ma-message")?.textContent).toBe("It holds sessions.");
+      if (act === "click") (el.querySelector(".ma-option") as HTMLElement).click();
+      else {
+        const field = el.querySelector("textarea")!;
+        field.value = "neither";
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      }
+      expect(send.mock.calls).toEqual([[act === "click" ? "SQLite: one file" : "neither"]]);
+      expect(onDecision).not.toHaveBeenCalled();
+    }
+  });
+
   it("offers no reply field when the session can't take one", () => {
     const el = renderBox({ ...waiting, canReply: false, message: null }, () => {}, undefined, undefined, undefined, { send: async () => {} });
     expect(el.querySelector("textarea")).toBeNull();

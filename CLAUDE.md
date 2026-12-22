@@ -28,7 +28,8 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
 - `crates/hook` — `mouse-alerts-hook.exe`, the binary Claude Code or Codex runs; reads the
   hook JSON on stdin and sends a `Request` over the pipe.
 - `claude-mod/` — the Claude Code mod that carries replies back (see "Replying from the box");
-  embedded in the daemon and installed by `claude_mod.rs`.
+  embedded in the daemon and installed by `addon.rs`.
+- `omp-extension/` — the OMP extension (see "OMP"); embedded and installed the same way.
 - `app/src-tauri` — the tray daemon: `presenter.rs` (shows the box, `engage_alert`),
   `settings_window.rs` (tray panel + `AppState`), `lib.rs` (setup/tray/pipe spawn).
 - `app/src` — frontend (vanilla TS + CSS): `render.ts` (the box), `settings*.ts`
@@ -128,7 +129,7 @@ left to the terminal (`server::suppress_subagent`) unless `Config.subagent_alert
 `SubagentStop`, which we don't register. While sub-agents run, the main agent's own `Stop` lists them
 in `background_tasks`, so the suppression above covers it.
 
-## Replying from the box (Claude Code only)
+## Replying from the box (Claude Code)
 
 The `Stop` hook still raises the alert and still never waits. The mod only carries the answer:
 
@@ -148,6 +149,28 @@ box, and an approval only takes it over once the user has left the field; the dr
 
 After editing `claude-mod/`: `claude plugin validate claude-mod`. The daemon refreshes an installed
 copy at startup.
+
+## OMP
+
+`omp-extension/index.js` talks to the pipe itself; the hook exe isn't involved. Its readForm tests are
+in `app/src/omp-extension.test.js`. It is installed in `~/.omp/agent/extensions/mouse-alerts`, and
+OMP loads it at session start.
+
+- **Finished:** `agent_end` without `willContinue`, main agent only, not after Esc. OMP holds that
+  back while a background job or sub-agent can still wake the agent. `session_stop` is not enough: it
+  is skipped when background work ends without waking the agent.
+- **Questions** (`ask`): a `question` request with `can_reply`. The answer goes back with
+  `pi.sendUserMessage`; OMP closes its form when a message arrives. Options are clickable only when the
+  form is a single pick-one question.
+- **Approvals:** `tool_approval_requested` → `ctx.resolveToolApproval`. The box and OMP's own dialog
+  are both live; whichever is answered first wins, and hanging up the pipe withdraws the box.
+- A throw in a socket callback would crash the user's OMP session, and a throw in `tool_call` blocks
+  the tool. Keep both impossible.
+- `window_title` is what OMP puts in the terminal tab; `foreground::is_watching` uses it for
+  `suppress_in_vscode` ("Hide when I'm there" in the panel).
+- The extension sets `MOUSE_ALERTS_OMP=1`. The hook exe exits when that is set and the payload has no
+  `session_id`, so a project's older hand-made OMP bridge doesn't alert twice.
+- To test: a temp `PI_CODING_AGENT_DIR` with a `models.yml` provider pointing at a fake local server.
 
 Settings live in `classify::Config` → persisted to
 `%APPDATA%\mouse-alerts\config.toml`, edited in the tray panel.

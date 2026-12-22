@@ -31,7 +31,8 @@ const MEDIA_TIMEOUT: Duration = Duration::from_secs(2);
 /// The alert that owns the box right now.
 struct ActiveBox {
     id: u64,
-    /// The session a "waiting for you" alert is about; `None` for approvals and questions.
+    /// The session to send a reply to, and whose next prompt makes this alert out of date.
+    /// `None` for approvals, and for questions that can only be answered in the terminal.
     waiting_session: Option<String>,
     /// The reply field is in use: it has the cursor, or text in it.
     drafting: bool,
@@ -471,7 +472,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     }
 
     let (decided, shown) = app.state::<Pending>().open(
-        id, matches!(req.kind, RequestKind::Notification).then(|| req.session_id.clone()));
+        id, (req.can_reply || matches!(req.kind, RequestKind::Notification)).then(|| req.session_id.clone()));
     let _cleanup = BoxCleanup { app: app.clone(), id, keep_spotify };
 
     // Auto-pause media when a question appears (notifications pause on the OK click instead).
@@ -482,8 +483,8 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         app.state::<crate::settings_window::AppState>().auto_paused.store(true, Ordering::Relaxed);
     }
 
-    let at_terminal = foreground::is_matching_vscode(
-        foreground::current_foreground().as_ref(), &project);
+    let at_terminal = foreground::is_watching(
+        foreground::current_foreground().as_ref(), &project, &req.window_title);
     let play_sound = crate::settings_window::should_play_sound(
         cfg.sound_enabled, cfg.sound_only_when_away, at_terminal);
 
@@ -542,7 +543,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "alert":          alert,
         "canReply":       req.can_reply,
         "message":        reply_message(req),
-        "quickReplies":   if req.can_reply && cfg.quick_reply.enabled {
+        "quickReplies":   if req.can_reply && matches!(req.kind, RequestKind::Notification) && cfg.quick_reply.enabled {
             classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply)
         } else {
             Vec::new()
@@ -564,7 +565,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
             Ok(Verdict::Withdrawn) | Err(_) => Outcome::Deferred,
         },
         _ = async { permit.preempted().await; until_not_typing(app, id).await } => Outcome::Preempted,
-        reason = watch_for_dismiss(app, id, &project, cfg.suppress_in_vscode) => {
+        reason = watch_for_dismiss(app, id, req, cfg.suppress_in_vscode) => {
             if matches!(reason, DismissReason::VsCodeFocus) {
                 // Going to the terminal to deal with it there: keep media paused.
                 app.state::<crate::settings_window::AppState>()
@@ -602,7 +603,7 @@ enum DismissReason {
     MouseAway,
 }
 
-async fn watch_for_dismiss(app: &AppHandle, id: u64, project: &str, suppress_in_vscode: bool) -> DismissReason {
+async fn watch_for_dismiss(app: &AppHandle, id: u64, req: &Request, suppress_in_vscode: bool) -> DismissReason {
     use std::time::{Duration, Instant};
     const POLL: Duration = Duration::from_millis(150);
     const DISMISS_AFTER: Duration = Duration::from_secs(5);
@@ -623,7 +624,7 @@ async fn watch_for_dismiss(app: &AppHandle, id: u64, project: &str, suppress_in_
 
         // Fast path: the user went to answer in that project's VS Code terminal. (Only reached
         // when suppression is on; with it off we returned into `pending` above.)
-        if foreground::is_matching_vscode(foreground::current_foreground().as_ref(), project) {
+        if foreground::is_watching(foreground::current_foreground().as_ref(), &req.project, &req.window_title) {
             return DismissReason::VsCodeFocus;
         }
 

@@ -38,6 +38,13 @@ describe("buildHookSetup", () => {
     expect(el.textContent).toMatch(/restart/i);
   });
 
+  it("sets up and removes OMP separately", () => {
+    expect(buildHookSetup("notSetUp", false, "omp").querySelector('[data-action="setup_omp"]')?.textContent).toMatch(/OMP/);
+    const on = buildHookSetup("connected", true, "omp");
+    expect(on.querySelector('[data-action="remove_omp"]')).not.toBeNull();
+    expect(on.textContent).toMatch(/restart your OMP sessions/i);
+  });
+
   it("uses Codex-specific actions and trust guidance", () => {
     const el = buildHookSetup("notSetUp", true, "codex");
     expect(el.textContent).toMatch(/codex/i);

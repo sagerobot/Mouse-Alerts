@@ -26,6 +26,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
   VS Code); plus a manual pause/play button. "Waiting" notifications pause only on the OK click.
 - **Reply to Claude from the box** (2026-12): the "waiting for you" box shows what Claude said and
   takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
+- **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
 - Autostarts at login (system-tray app).

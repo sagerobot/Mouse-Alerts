@@ -360,6 +360,9 @@ fn main() {
     }
 
     let provider = provider_from_args(std::env::args());
+    // Set by our OMP extension, which reports for that session itself. Without a session id this is
+    // a hand-made bridge from before the extension existed, calling about the same thing.
+    let omp_reports = std::env::var_os("MOUSE_ALERTS_OMP").is_some();
     let mut raw = String::new();
     if std::io::stdin().read_to_string(&mut raw).is_err() {
         return; // can't read input → emit nothing (defer / no-op), exit 0
@@ -368,6 +371,9 @@ fn main() {
         Ok(v) => v,
         Err(_) => return, // not JSON → no-op, exit 0
     };
+    if omp_reports && v["session_id"].is_null() {
+        return;
+    }
 
     // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
     // a Stop hook that writes decision JSON could prevent Claude from stopping.

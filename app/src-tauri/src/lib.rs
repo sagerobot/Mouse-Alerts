@@ -3,9 +3,9 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
+mod addon;
 mod benchmark;
 mod boxlog;
-mod claude_mod;
 mod cloud_watch;
 mod enhance;
 mod hook_setup;
@@ -390,6 +390,9 @@ pub fn run() {
             settings_window::get_hook_status,
             settings_window::setup_hook,
             settings_window::remove_hook,
+            settings_window::get_omp_status,
+            settings_window::setup_omp,
+            settings_window::remove_omp,
             settings_window::get_codex_hook_status,
             settings_window::setup_codex_hook,
             settings_window::remove_codex_hook,
@@ -417,7 +420,7 @@ pub fn run() {
             enhance::enhance_warm_done,
         ])
         .setup(move |app| {
-            settings_window::refresh_claude_mod();
+            settings_window::refresh_addons();
 
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;

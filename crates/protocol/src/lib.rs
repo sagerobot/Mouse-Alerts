@@ -51,12 +51,16 @@ pub struct Request {
     /// Set when a sub-agent raised this rather than the agent the user is talking to.
     #[serde(default)]
     pub agent_id: String,
-    /// True when the session runs our Claude Code mod, so a reply typed in the box can reach it.
+    /// True when the session runs one of our add-ons, so a reply typed in the box can reach it.
     #[serde(default)]
     pub can_reply: bool,
+    /// Text in the title of the terminal this session runs in, when the agent sets one. It tells us
+    /// whether the user is already looking at the session.
+    #[serde(default)]
+    pub window_title: String,
 }
 
-/// What our Claude Code mod tells the daemon (through the hook exe). See `claude-mod/`.
+/// What our add-on inside an agent tells the daemon. See `claude-mod/` and `omp-extension/`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "mod", rename_all = "snake_case")]
 pub enum ModMessage {

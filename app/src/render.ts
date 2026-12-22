@@ -171,6 +171,14 @@ export function renderBox(
     box.appendChild(said);
   }
 
+  // What an agent wrote around its question; for the others `detail` only repeats the options.
+  if (p.kind === "question" && p.canReply && p.detail) {
+    const context = document.createElement("div");
+    context.className = "ma-message";
+    context.textContent = p.detail;
+    box.appendChild(context);
+  }
+
   // Question options as cards (label + description); else the plain detail block.
   if (p.kind === "question" && p.options && p.options.length) {
     const list = document.createElement("div");
@@ -202,7 +210,7 @@ export function renderBox(
       list.appendChild(card);
     });
     box.appendChild(list);
-  } else if (p.detail) {
+  } else if (p.detail && !(p.kind === "question" && p.canReply)) {
     const detail = document.createElement("pre");
     detail.className = "ma-detail";
     detail.textContent = p.detail;
@@ -211,7 +219,7 @@ export function renderBox(
 
   // Actions. Notification + question get a single OK that engages then defers ("ask").
   if (p.kind === "notification" || p.kind === "question") {
-    const ok = button("ask", p.kind === "question" ? "Answer in terminal" : "OK");
+    const ok = button("ask", p.kind !== "question" ? "OK" : p.canReply ? "In terminal" : "Answer in terminal");
     ok.addEventListener("click", async () => {
       // Engage (pause / exit-fullscreen) is best-effort: if it rejects, swallow it so the
       // deferral below always runs. The user's decision must never hang on a side-effect.
@@ -238,7 +246,7 @@ export function renderBox(
         /* best-effort: ignore media-toggle failures */
       }
     });
-    const send = p.kind === "notification" && p.canReply && reply
+    const send = p.canReply && reply
       ? replyForm(box, p.quickReplies ?? [], reply) : null;
     box.appendChild(actions(send ? [mediaToggle, ok, send] : [mediaToggle, ok]));
     return box;
@@ -263,8 +271,8 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
   const field = document.createElement("textarea");
   field.className = "ma-reply";
   field.rows = 2;
-  field.placeholder = "Reply to Claude…";
-  field.setAttribute("aria-label", "Reply to Claude");
+  field.placeholder = "Type a reply…";
+  field.setAttribute("aria-label", "Reply");
   field.value = reply.initial ?? "";
   const note = document.createElement("div");
   note.className = "ma-reply-note";
@@ -303,6 +311,11 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
     void submit(field.value);
   });
   send.addEventListener("click", () => submit(field.value));
+  // A question's options are complete answers too.
+  box.querySelectorAll<HTMLElement>(".ma-option").forEach((card) => {
+    card.classList.add("ma-option-clickable");
+    card.addEventListener("click", () => submit(card.querySelector(".ma-option-label")!.textContent!));
+  });
   for (const text of quick) {
     const chip = document.createElement("button");
     chip.className = "ma-quick";

@@ -127,7 +127,9 @@ body { padding: 40px; box-sizing: border-box; }
 }
 
 /* ---- question option cards ---- */
-.ma-options { display: flex; flex-direction: column; gap: 6px; margin: 0 14px; }
+.ma-options { display: flex; flex-direction: column; gap: 6px; margin: 0 14px; max-height: 340px; overflow-y: auto; }
+.ma-option { flex: none; }
+.ma-message + .ma-options, .ma-options + .ma-reply, .ma-detail + .ma-reply { margin-top: 9px; }
 .ma-option {
   border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent);
   background: color-mix(in srgb, var(--cat) 10%, transparent);

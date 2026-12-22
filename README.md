@@ -1,6 +1,6 @@
 # Mouse Alerts
 
-**An approval box that appears at your mouse cursor — even over fullscreen video — so you never miss a Claude Code or Codex approval prompt again.**
+**An approval box that appears at your mouse cursor — even over fullscreen video — so you never miss a Claude Code, Codex or OMP prompt again.**
 
 When you vibe-code with an agent on a second monitor and watch something on your main screen, it's easy to miss that it is waiting for you to approve a tool. Mouse Alerts replaces the agent's approval prompt with a small box that pops up **right where your mouse is**, on top of everything (including fullscreen YouTube/Netflix/VLC). You approve or deny with one click, and dangerous actions are highlighted so you actually look before clicking.
 
@@ -16,8 +16,8 @@ When you vibe-code with an agent on a second monitor and watch something on your
 - **Adaptive detail.** Normal actions get a calm one-liner with **Approve** / **Deny**. Dangerous actions turn **red**, auto-expand to show the full command, and briefly disable Approve so you can't reflex-click something destructive.
 - **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
 - **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
-- **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're focused on that project's own VS Code window.)
-- **Reply to Claude from the box.** When Claude finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. (Claude Code only.)
+- **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're looking at that project's own VS Code window or OMP terminal tab.)
+- **Reply from the box.** When the agent finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. (Claude Code and OMP. In OMP you can answer its questions this way too.)
 - **Leaves you alone about sub-agents.** Only the agent you're talking to pops a box. When it is just waiting for its helpers, nothing pops until they're all done.
 - **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. An agent that finishes ten turns while you're away leaves one notice, not ten.
 - **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears under your cursor, and the second half of a double-click can't approve the next request.
@@ -57,13 +57,15 @@ Your click **is** the decision — the terminal prompt does not also appear. The
 
 For replies, the app also installs a small Claude Code plugin ([`claude-mod/`](claude-mod/hooks/register.js), about 50 lines). When a turn ends it waits for what you type in the box and submits it to that session as your prompt. If you answer in the terminal instead, it closes the box. Claude Code marks these prompts in the terminal as coming from the mouse-alerts plugin.
 
+OMP needs only one small extension ([`omp-extension/`](omp-extension/index.js)), which sends its alerts and carries your answers back. OMP's own prompt stays open as well; answer in either place.
+
 ---
 
 ## Install
 
 1. Download the installer from the **[latest release](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** and run it. It isn't signed, so Windows may show a warning: choose **More info → Run anyway**.
 2. Start **Mouse Alerts** from the Start menu. It sits in the system tray and starts at login from then on.
-3. Left-click the tray icon → **General**, then set up Claude Code and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each. For Claude Code it also adds the reply plugin in `~/.claude/skills/mouse-alerts`.
+3. Left-click the tray icon → **General**, then set up the Claude Code, OMP and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each. For Claude Code it also adds the reply plugin in `~/.claude/skills/mouse-alerts`. For OMP it adds an extension in `~/.omp/agent/extensions/mouse-alerts`.
 4. Right-click the tray icon → **Test box** to see one.
 
 ### Building it yourself
@@ -129,7 +131,7 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 | `system_patterns` | Installs / network / system | package installs (npm, pnpm, yarn, bun, pip, uv, cargo, winget, choco, scoop), downloads (`curl `, `wget `, `iwr `, `irm `), `iex `, `sudo `, registry and service changes |
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
-| `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window is focused | `false` (always show the box) |
+| `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window, or that OMP session's terminal tab, is focused | `false` (always show the box) |
 | `subagent_alerts` | If `true`, permission requests from sub-agents pop a box too. If `false` they wait in the terminal, so a helper can sit there blocked without telling you | `false` |
 | `codex_cloud_enabled` | Poll signed-in Codex Cloud tasks for attention-worthy changes | `false` |
 
@@ -170,6 +172,7 @@ crates/
   hook/        the mouse-alerts-hook binary Claude Code or Codex runs
   server/      request handler + named-pipe accept loop (the daemon's brain)
 claude-mod/    the Claude Code plugin that carries your replies back
+omp-extension/ the OMP extension: alerts, questions, approvals and replies
 app/           Tauri v2 tray daemon — the visible box (Rust + vanilla TS + CSS)
 docs/          INSTALL.md, TROUBLESHOOTING.md, and the design spec + plan
 ```
@@ -182,7 +185,7 @@ The headless crates are fully unit-tested; the box UI is tested with Vitest.
 
 - **Pause it:** remove the integration in **General**, disable **Watch Codex Cloud**, and/or right-click the tray icon → **Quit**.
 - **Stop autostart:** turn off **General → Launch at login**.
-- **Uninstall:** first remove the Claude Code and Codex integrations in **General**, or the agents will keep calling a program that is gone. Then uninstall it from Windows Settings.
+- **Uninstall:** first remove the Claude Code, OMP and Codex integrations in **General**, or the agents will keep calling a program that is gone. Then uninstall it from Windows Settings.
 
 If the daemon isn't running, approvals safely fall back to the normal terminal prompt.
 

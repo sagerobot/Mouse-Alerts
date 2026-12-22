@@ -123,6 +123,12 @@ own built-in prompt rather than silently auto-approving.
 The daemon now registers itself to **autostart at login**, so after your first manual launch
 it will be present whenever you start a session.
 
+### Add the extension to OMP
+
+Left-click the tray icon → **General** → **Set up OMP integration**. By hand: copy
+`omp-extension/index.js` to `~/.omp/agent/extensions/mouse-alerts/index.js`. Restart your OMP sessions.
+If Mouse Alerts isn't running, OMP carries on as if the extension weren't there.
+
 ### Register the hook in Codex (CLI and VS Code)
 
 Left-click the tray icon → **General** → **Set up Codex integration**. Mouse Alerts merges its

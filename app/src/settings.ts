@@ -240,6 +240,12 @@ function renderCodexHook(status: HookStatus, justChanged = false) {
 }
 invoke<HookStatus>("get_codex_hook_status").then((s) => renderCodexHook(s)).catch(() => renderCodexHook("noHook"));
 
+const ompMount = panel.querySelector<HTMLElement>("[data-omp-mount]")!;
+function renderOmp(status: HookStatus, justChanged = false) {
+  ompMount.replaceChildren(buildHookSetup(status, justChanged, "omp"));
+}
+invoke<HookStatus>("get_omp_status").then((s) => renderOmp(s)).catch(console.error);
+
 async function refreshCodexCloudStatus() {
   const el = panel.querySelector<HTMLElement>("[data-codex-cloud-status]");
   if (!el) return;
@@ -395,6 +401,8 @@ panel.addEventListener("click", async (e) => {
     } catch (e) {
       console.error(e);
     }
+  } else if (action === "setup_omp" || action === "remove_omp") {
+    invoke<HookStatus>(action).then((s) => renderOmp(s, true)).catch(console.error);
   } else if (action === "setup_codex_hook") {
     try {
       const s = await invoke<HookStatus>("setup_codex_hook");

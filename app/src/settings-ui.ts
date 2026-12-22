@@ -24,7 +24,8 @@ const TIPS = {
   status: "How many Claude Code sessions have asked for your attention in the last few minutes.",
   alerts: "The master switch. When off, no alert boxes appear at all and Mouse Alerts stays quiet until you turn it back on.",
   sound: "Play a short chime when an alert appears, so you notice even if you have looked away from the screen.",
-  vscode: "When you are already working in this project's VS Code window, skip the pop-up — you will see the request in the terminal instead. Leave this off to always get the box.",
+  vscode: "Skip the pop-up while you are already looking at that agent: its project's VS Code window, or its OMP terminal tab. Leave this off to always get the box.",
+  ompSetup: "Add the Mouse Alerts extension to OMP (in ~/.omp/agent/extensions/mouse-alerts): a box when OMP is done, asks a question or needs an approval, and your reply goes back to it. Restart OMP sessions after changing this.",
   theme: "Pick how the alert boxes and this panel look. Click a swatch to apply it instantly.",
   test: "Pop a sample alert so you can check the current theme, colours and text size.",
   textSize: "Make the text in the alert boxes bigger or smaller — handy if the default is hard to read.",
@@ -131,6 +132,7 @@ const PAGES: { id: string; title: string; icon: string; color: string; body: str
   },
   { id: "general", title: "General", icon: "gear", color: "sp-c-code", body:
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Claude Code integration${info(TIPS.hookSetup)}</span><div data-hook-mount></div></div>` +
+      `<div class="sp-row sp-row-col"><span class="sp-row-label">OMP integration${info(TIPS.ompSetup)}</span><div data-omp-mount></div></div>` +
       `<div class="sp-row sp-row-col"><span class="sp-row-label">Codex integration${info(TIPS.codexHookSetup)}</span><div data-codex-hook-mount></div></div>` +
       row("Watch Codex Cloud", toggle("codex_cloud_enabled"), TIPS.codexCloud) +
       `<div class="sp-hook-note" data-codex-cloud-status>Cloud watcher: disabled</div>` +
@@ -205,7 +207,7 @@ export function buildPanel(): HTMLElement {
       card("wave", "sp-c-media", "Volume",
         `<input type="range" class="sp-slider" data-setting="sound_volume" data-type="slider" min="0" max="1" step="0.05"><span class="sp-vol-val"></span>`,
         "sp-card-volume", TIPS.volume) +
-      card("vscode", "sp-c-code", "Hide in VS Code", toggle("suppress_in_vscode"), "", TIPS.vscode) +
+      card("vscode", "sp-c-code", "Hide when I'm there", toggle("suppress_in_vscode"), "", TIPS.vscode) +
       aiCard() +
       `<nav class="sp-nav">` + PAGES.map((p) => navRow(p.id, p.icon, p.color, p.title)).join("") + `</nav>` +
       `<button class="sp-quit" data-action="quit" title="${TIPS.quit}">${ICONS.power}<span>Quit Mouse Alerts</span></button>` +

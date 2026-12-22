@@ -1,7 +1,7 @@
-//! Carries what the user types in the box back to the Claude Code session that asked.
+//! Carries what the user types in the box back to the agent session that asked.
 //!
-//! Two connections meet here, matched by session id: the alert (from the Stop hook, which never
-//! waits) and the wait for a reply (from our Claude Code mod, which arrives a moment later and
+//! Two connections meet here, matched by session id: the alert (which never
+//! waits) and the wait for a reply (from our add-on in the agent, which arrives a moment later and
 //! holds on until the alert ends).
 
 use protocol::ReplyAnswer;
@@ -68,7 +68,7 @@ impl ReplyDesk {
                 }
             }
             if Instant::now() >= deadline {
-                return Err("Couldn't reach Claude. Is that session still open?");
+                return Err("Couldn't reach that session. Is it still open?");
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

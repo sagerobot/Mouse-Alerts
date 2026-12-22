@@ -53,7 +53,7 @@ Work through these in order:
 2. **You enabled `suppress_in_vscode` and you're in that project's VS Code window.**
    Suppression is **off by default**, so this only applies if you set
    `suppress_in_vscode = true` in `config.toml`. With it on, the box stays silent while the
-   focused window is VS Code for the same project — click onto another window / your video
+   focused window is VS Code for the same project, or that OMP session's terminal tab — click onto another window / your video
    monitor and trigger again to see it. If you didn't set this, skip to the next item.
 
 3. **Hook not registered (or session too old).** The hook lives in
