@@ -183,9 +183,12 @@ it is open nothing takes the box away (`viewing`); it closes when it loses focus
 
 ## The dock
 
-`dock.rs` + `dock.ts`: a strip at the screen edge with a mark for each agent (working, needs you, finished,
-stopped). It is a window that never takes focus, made when the first agent shows up and hidden when there
-are none or a full-screen window covers its monitor. Nothing in it moves on its own, to keep it free.
+`dock.rs` + `dock.ts`: a bubble at the screen edge for each agent (working, needs you, finished, stopped).
+It is a window that never takes focus, made when the first agent shows up and hidden when there are none or
+a full-screen window covers its monitor. Tucked away it is 4 px wide and invisible (12 with the curve
+that shows while someone waits for the user), and widens before the bubbles slide out: a wider one would
+swallow clicks meant for what is under it. Nothing in it moves on its own, to keep it
+free. Finished turns still pop a box; the user wants to be told.
 
 - **What agents do** comes from `ModMessage::Status`: Claude Code's `session.state` / `session.end` hooks
   (`mouse-alerts-hook.exe --status`), and the OMP extension's `report`. `at` orders them, since each has its

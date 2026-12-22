@@ -2,75 +2,101 @@ import "./theme.css";
 import "./dock.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { describe, dragOrClick, renderDock, type Agent } from "./dock-ui";
+import { describe, dragOrClick, news, renderAgents, type Agent } from "./dock-ui";
 
 type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
 
-const LEAVE_MS = 250;
+/** How wide the window is when tucked away: enough to feel the mouse at the edge. */
+const EDGE_PX = 4;
+/** And with the curve that says someone waits for the user. */
+const CURVE_PX = 12;
+/** Room for what an agent has to say, next to its bubble. */
+const WORDS_PX = 280;
+const LEAVE_MS = 350;
+const SLIDE_MS = 200;
 const NOTE_MS = 3000;
 
-let agents: Agent[] = [];
-let leaving: number | undefined;
+const dock = document.createElement("div");
+dock.className = "dock";
+const curve = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+curve.classList.add("curve");
+curve.setAttribute("viewBox", "0 0 12 130");
+curve.setAttribute("preserveAspectRatio", "none");
+curve.innerHTML = `<path fill="currentColor" d="M0 0C0 32 12 38 12 65S0 98 0 130Z"/>`;
+document.body.append(curve, dock);
 
-/** Make the window fit what the page shows, or is about to show. */
+let agents: Agent[] = [];
+let scale = 1;
+let leaving: number | undefined;
+/** The window has room for the bubbles. */
+let roomy = false;
+
+/** Make the window fit what the page shows, or is about to show. It is as tall when tucked away, so
+ *  the bubbles don't move up or down. */
 function fit(): Promise<unknown> {
-  const dock = document.querySelector<HTMLElement>(".dock");
-  return dock ? invoke("dock_fit", { width: dock.offsetWidth, height: dock.offsetHeight }) : Promise.resolve();
+  const tucked = news(agents) ? CURVE_PX : EDGE_PX;
+  return invoke("dock_fit", { width: roomy ? dock.offsetWidth + WORDS_PX * scale : tucked, height: dock.offsetHeight });
 }
 
 async function refresh(): Promise<void> {
   const state = await invoke<State>("dock_state");
-  const before = new Map(agents.map((a) => [a.session, a.doing]));
   agents = state.agents;
+  scale = state.textScale;
   const root = document.documentElement;
   root.dataset.theme = state.theme || "default";
-  root.style.setProperty("--ma-text-scale", String(state.textScale));
+  root.style.setProperty("--ma-text-scale", String(scale));
   root.toggleAttribute("data-still", state.reduceMotion);
   document.body.classList.toggle("right", state.right);
-  const dock = renderDock(agents, Date.now(), open);
-  for (const row of dock.querySelectorAll<HTMLElement>(".agent")) {
-    const { session, doing } = row.dataset;
-    // Only what changed draws the eye, and only for a moment: a dock that always moves is a nuisance.
-    if (before.get(session!) !== doing && (doing === "asking" || doing === "done")) row.classList.add("news");
-  }
-  document.querySelector(".dock")?.remove();
-  document.body.append(dock);
+  dock.replaceChildren(...renderAgents(agents, Date.now(), open));
   await fit();
+  const what = news(agents);
+  if (what) document.body.dataset.news = what;
+  else delete document.body.dataset.news;
+}
+
+function whatOf(session: string): HTMLElement | null | undefined {
+  return [...dock.querySelectorAll<HTMLElement>(".agent")].find((a) => a.dataset.session === session)?.querySelector(".what");
 }
 
 async function open(session: string): Promise<void> {
   try {
     await invoke("dock_open", { session });
   } catch (error) {
-    const what = [...document.querySelectorAll<HTMLElement>(".agent")].find((r) => r.dataset.session === session)?.querySelector(".what");
+    const what = whatOf(session);
     if (!what) return;
     what.textContent = String(error);
     window.setTimeout(retell, NOTE_MS);
   }
 }
 
-/** The times move on while the dock is open. */
+/** The times move on while the page stays. */
 function retell(): void {
   for (const a of agents) {
-    const row = [...document.querySelectorAll<HTMLElement>(".agent")].find((r) => r.dataset.session === a.session);
-    if (row) row.querySelector(".what")!.textContent = describe(a, Date.now());
+    const what = whatOf(a.session);
+    if (what) what.textContent = describe(a, Date.now());
   }
 }
 
-document.documentElement.addEventListener("mouseenter", () => {
+dock.addEventListener("mouseenter", async () => {
   window.clearTimeout(leaving);
-  if (document.body.classList.contains("wide")) return;
-  retell();
-  document.body.classList.add("wide");
-  fit();
+  if (!roomy) {
+    retell();
+    roomy = true;
+    await fit(); // or they would slide out of a window that can't show them yet
+  }
+  document.body.classList.add("out");
 });
-document.documentElement.addEventListener("mouseleave", () => {
+dock.addEventListener("mouseleave", () => {
+  window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
-    document.body.classList.remove("wide");
-    fit();
+    document.body.classList.remove("out");
+    leaving = window.setTimeout(() => {
+      roomy = false;
+      fit();
+    }, SLIDE_MS);
   }, LEAVE_MS);
 });
-dragOrClick(document.body, (x, y) => { invoke("dock_drag", { x, y }); }, () => { invoke("dock_drop"); });
+dragOrClick(dock, (x, y) => { invoke("dock_drag", { x, y }); }, () => { invoke("dock_drop"); });
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 listen("ma://dock", refresh).then(refresh);

@@ -46,16 +46,41 @@ function name(a: Agent): string {
   return a.title && a.title !== a.project ? `${a.project} · ${a.title}` : a.project;
 }
 
-/** The dock's rows. Everything an agent wrote goes in as text, never as HTML. */
-export function renderDock(agents: Agent[], now: number, open: (session: string) => void): HTMLElement {
-  const dock = document.createElement("div");
-  dock.className = "dock";
-  dock.append(...agents.map((a) => {
+/** What goes on its bubble: the emoji its title starts with, else the project's initials. */
+export function face(a: Agent): string {
+  const emoji = a.title.trim().match(/^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*/u);
+  if (emoji) return emoji[0];
+  const words = a.project.match(/[\p{L}\p{N}]+/gu) ?? ["?"];
+  return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join("")).toUpperCase();
+}
+
+/** A project keeps its color. */
+function hue(project: string): number {
+  let hash = 0;
+  for (const c of project) hash = (hash * 31 + c.codePointAt(0)!) % 360;
+  return hash;
+}
+
+/** Whether someone waits for the user: with a question, or with something finished they haven't seen. */
+export function news(agents: Agent[]): "asking" | "done" | "" {
+  if (agents.some((a) => a.doing === "asking")) return "asking";
+  return agents.some((a) => a.doing === "done" && !a.seen) ? "done" : "";
+}
+
+/** A bubble for each agent. Everything an agent wrote goes in as text, never as HTML. */
+export function renderAgents(agents: Agent[], now: number, open: (session: string) => void): HTMLElement[] {
+  return agents.map((a, i) => {
     const row = document.createElement("button");
     row.className = "agent";
+    row.style.setProperty("--i", String(i));
+    row.style.setProperty("--hue", String(hue(a.project)));
     row.dataset.session = a.session;
     row.dataset.doing = a.doing;
     row.classList.toggle("seen", a.doing === "done" && a.seen);
+    const bubble = document.createElement("span");
+    bubble.className = "face";
+    bubble.textContent = face(a);
+    bubble.classList.toggle("emoji", /\p{Extended_Pictographic}/u.test(bubble.textContent));
     const mark = document.createElement("span");
     mark.className = "mark";
     mark.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${MARKS[a.doing]}</svg>`;
@@ -66,11 +91,10 @@ export function renderDock(agents: Agent[], now: number, open: (session: string)
     what.textContent = describe(a, now);
     words.append(who, what);
     row.setAttribute("aria-label", `${who.textContent}: ${what.textContent}`);
-    row.append(mark, words);
+    row.append(bubble, mark, words);
     row.addEventListener("click", () => open(a.session));
     return row;
-  }));
-  return dock;
+  });
 }
 
 /** Tell a drag from a click. `drag` gets the spot that is held, on every move. */

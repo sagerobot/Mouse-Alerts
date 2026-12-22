@@ -35,7 +35,6 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 ## Planned (not yet built)
 
 ### 1. More from the dock
-- **Quiet finishes**: a "finished, nothing needed" becomes a mark in the dock instead of a box.
 - **Sub-agents that are stuck** on an approval, shown on their agent's mark.
 - The same list on a phone.
 

@@ -1,5 +1,5 @@
 import { describe as suite, it, expect, vi } from "vitest";
-import { describe, dragOrClick, renderDock, type Agent } from "./dock-ui";
+import { describe, dragOrClick, face, news, renderAgents, type Agent } from "./dock-ui";
 
 const agent = (more: Partial<Agent> = {}): Agent =>
   ({ session: "s", project: "Mouse Alerts", title: "", doing: "working", since: 0, seen: false, ...more });
@@ -17,15 +17,31 @@ suite("describe", () => {
   });
 });
 
-suite("renderDock", () => {
+suite("face", () => {
+  it("is the title's emoji, else the project's initials", () => {
+    expect(face(agent({ title: "🗂️ REPOS: Build the dock" }))).toBe("🗂️");
+    expect(face(agent({ title: "Build the dock 🗂️" }))).toBe("MA");
+    expect(face(agent({ project: "gridworks" }))).toBe("GR");
+    expect(face(agent({ project: "critterra-design" }))).toBe("CD");
+    expect(face(agent({ project: "" }))).toBe("?");
+  });
+});
+
+suite("news", () => {
+  it("puts who needs the user before who is finished, and forgets what was seen", () => {
+    const [done, seen, asking] = [agent({ doing: "done" }), agent({ doing: "done", seen: true }), agent({ doing: "asking" })];
+    expect([news([done, asking]), news([agent(), done]), news([agent(), seen])]).toEqual(["asking", "done", ""]);
+  });
+});
+
+suite("renderAgents", () => {
   it("names sessions by project and title, and opens the one clicked", () => {
     const open = vi.fn();
-    const dock = renderDock([
+    const [first, second] = renderAgents([
       agent({ title: "Mouse Alerts" }),
       agent({ session: "b", title: "Fix the login", doing: "done", seen: true }),
     ], 0, open);
-    expect([...dock.querySelectorAll(".who")].map((w) => w.textContent)).toEqual(["Mouse Alerts", "Mouse Alerts · Fix the login"]);
-    const [first, second] = dock.querySelectorAll<HTMLElement>(".agent");
+    expect([first, second].map((a) => a.querySelector(".who")!.textContent)).toEqual(["Mouse Alerts", "Mouse Alerts · Fix the login"]);
     expect([first.className, second.className]).toEqual(["agent", "agent seen"]);
     second.click();
     expect(open.mock.calls).toEqual([["b"]]);
@@ -33,9 +49,9 @@ suite("renderDock", () => {
 
   it("shows what agents write as text", () => {
     const evil = "<img src=x onerror=alert(1)>";
-    const dock = renderDock([agent({ project: evil, title: evil, doing: "asking", about: evil })], 0, vi.fn());
-    expect(dock.querySelector("img")).toBeNull();
-    expect(dock.querySelector(".what")!.textContent).toContain(evil);
+    const [bubble] = renderAgents([agent({ project: evil, title: evil, doing: "asking", about: evil })], 0, vi.fn());
+    expect(bubble.querySelector("img")).toBeNull();
+    expect(bubble.querySelector(".what")!.textContent).toContain(evil);
   });
 });
 
