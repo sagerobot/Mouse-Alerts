@@ -58,12 +58,15 @@ describe("showMarkdown", () => {
       return "blob:x";
     });
     const openLink = vi.fn();
-    showMarkdown(el, `Look:\n\n<img src="C:/a b/1.png" alt="the &quot;box&quot;" width="420">\n**Next**\n\n![two](shots/my%20shot.png) ![gone](missing.png)\n\n![web](https://e.com/t.png) <img src='http://e.com/u.png'>`, { loadPicture, openLink });
+    const viewPicture = vi.fn();
+    showMarkdown(el, `Look:\n\n<img src="C:/a b/1.png" alt="the &quot;box&quot;" width="420">\n**Next**\n\n![two](shots/my%20shot.png) ![gone](missing.png)\n\n![web](https://e.com/t.png) <img src='http://e.com/u.png'>`, { loadPicture, openLink, viewPicture });
     await picturesLoaded(el);
     expect(loadPicture.mock.calls.map((c) => c[0])).toEqual(["C:/a b/1.png", "shots/my shot.png", "missing.png"]);
     const shown = [...el.querySelectorAll("img")];
     expect(shown.map((i) => i.alt)).toEqual(['the "box"', "two"]);
     expect(shown.every((i) => i.src.startsWith("blob:"))).toBe(true);
+    shown[1].click();
+    expect(viewPicture.mock.calls).toEqual([["shots/my shot.png"]]);
     expect(el.querySelector("strong")?.textContent).toBe("Next");
     expect(el.textContent).toContain("[picture: gone]");
     expect(el.textContent).not.toContain("<img");

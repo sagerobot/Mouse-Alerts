@@ -11,11 +11,12 @@ const file = (name: string, type = "image/png") => new File(["x"], name, { type 
 function setup(more: { initial?: Draft; attach?: (f: File) => Promise<Picture> } = {}) {
   const send = vi.fn(async (_t: string, _p: string[]) => {});
   const draft = vi.fn();
+  const viewPicture = vi.fn();
   const attach = more.attach ?? (async (f: File) => {
     if (!f.type.startsWith("image/")) throw new Error("no");
     return { path: `C:\\pics\\${f.name}`, thumb: "data:," };
   });
-  const box = renderBox(waiting, vi.fn(), undefined, undefined, undefined, { send, draft, attach, initial: more.initial });
+  const box = renderBox(waiting, vi.fn(), undefined, undefined, undefined, { send, draft, attach, viewPicture, initial: more.initial });
   document.body.replaceChildren(box);
   const chooser = () => box.querySelector<HTMLButtonElement>(".ma-attach")!;
   const drop = (...files: File[]) => {
@@ -30,7 +31,7 @@ function setup(more: { initial?: Draft; attach?: (f: File) => Promise<Picture> }
     return e;
   };
   const paste = (...files: File[]) => pasteAt(undefined, ...files);
-  return { box, pasteAt, send, draft, drop, paste, chooser, thumbs: () => box.querySelectorAll<HTMLElement>(".ma-thumb"),
+  return { box, viewPicture, pasteAt, send, draft, drop, paste, chooser, thumbs: () => box.querySelectorAll<HTMLElement>(".ma-thumb"),
     button: box.querySelector<HTMLButtonElement>('[data-action="reply"]')!, note: box.querySelector(".ma-reply-note")! };
 }
 
@@ -42,7 +43,9 @@ describe("attaching pictures", () => {
     await vi.waitFor(() => expect(s.thumbs().length).toBe(1));
     s.drop(file("b.png"), file("c.png"));
     await vi.waitFor(() => expect(s.thumbs().length).toBe(3));
-    s.thumbs()[1].click(); // removed again
+    s.thumbs()[1].querySelector<HTMLElement>("button")!.click();
+    expect(s.viewPicture.mock.calls).toEqual([["C:\\pics\\b.png"]]);
+    s.thumbs()[1].querySelector<HTMLElement>(".ma-thumb-remove")!.click();
     s.button.click();
     expect(s.send.mock.calls).toEqual([["", ["C:\\pics\\a.png", "C:\\pics\\c.png"]]]);
   });

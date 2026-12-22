@@ -296,15 +296,23 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
 
   const showPictures = () => {
     thumbs.replaceChildren(...pictures.map((picture) => {
-      const thumb = document.createElement("button");
+      const thumb = document.createElement("div");
       thumb.className = "ma-thumb";
-      thumb.title = "Remove this picture";
-      thumb.setAttribute("aria-label", "Remove this picture");
+      const view = document.createElement("button");
+      view.title = "See it bigger";
+      view.setAttribute("aria-label", "See this picture bigger");
+      view.addEventListener("click", () => reply.viewPicture?.(picture.path));
       const img = document.createElement("img");
       img.src = picture.thumb;
       img.alt = "";
-      thumb.append(img);
-      thumb.addEventListener("click", () => {
+      view.append(img);
+      const remove = document.createElement("button");
+      remove.className = "ma-thumb-remove";
+      remove.textContent = "×";
+      remove.title = "Remove this picture";
+      remove.setAttribute("aria-label", "Remove this picture");
+      thumb.append(view, remove);
+      remove.addEventListener("click", () => {
         if (sending) return;
         pictures = pictures.filter((p) => p !== picture);
         showPictures();

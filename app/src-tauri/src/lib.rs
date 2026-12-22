@@ -18,6 +18,7 @@ mod presenter;
 mod settings_window;
 mod turn_cache;
 mod updater;
+mod viewer;
 use presenter::{Pending, TauriPresenter};
 use settings_window::AppState;
 
@@ -321,6 +322,7 @@ pub fn run() {
 
     builder
         .manage(Pending::default())
+        .manage(viewer::Viewer::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -348,6 +350,9 @@ pub fn run() {
             presenter::open_link,
             presenter::load_picture,
             pictures::save_picture,
+            viewer::view_picture,
+            viewer::viewer_picture,
+            viewer::viewer_ready,
             presenter::warm_done,
             presenter::engage_alert,
             presenter::submit_answers,

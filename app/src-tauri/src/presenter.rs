@@ -46,6 +46,8 @@ struct ActiveBox {
     waiting: Option<Waiting>,
     /// The reply field is in use: it has the cursor, or text in it.
     drafting: bool,
+    /// One of its pictures is open in the picture window.
+    viewing: bool,
     decide: Option<oneshot::Sender<Verdict>>,
     shown: Option<oneshot::Sender<()>>,
 }
@@ -91,7 +93,7 @@ impl Pending {
         let (decide, decided) = oneshot::channel();
         let (shown_tx, shown) = oneshot::channel();
         *self.active.lock().unwrap() =
-            Some(ActiveBox { id, kind, waiting, drafting: false, decide: Some(decide), shown: Some(shown_tx) });
+            Some(ActiveBox { id, kind, waiting, drafting: false, viewing: false, decide: Some(decide), shown: Some(shown_tx) });
         (decided, shown)
     }
 
@@ -113,6 +115,22 @@ impl Pending {
 
     fn is_drafting(&self, id: u64) -> bool {
         self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id && a.drafting)
+    }
+
+    /// The folder alert `id` is about; empty when it isn't in the box.
+    pub fn project_dir(&self, id: u64) -> String {
+        self.waiting(id).map(|w| w.project_dir).unwrap_or_default()
+    }
+
+    /// The picture window now shows a picture from alert `id`, or has closed.
+    pub fn set_viewing(&self, id: Option<u64>) {
+        if let Some(a) = self.active.lock().unwrap().as_mut() {
+            a.viewing = id == Some(a.id);
+        }
+    }
+
+    fn is_viewing(&self, id: u64) -> bool {
+        self.active.lock().unwrap().as_ref().is_some_and(|a| a.id == id && a.viewing)
     }
 
     fn mark_shown(&self, id: u64) {
@@ -657,6 +675,10 @@ async fn watch_for_dismiss(app: &AppHandle, id: u64, req: &Request, suppress_in_
             away_since = None; // box not up yet; don't count time as "away"
             continue;
         }
+        if app.state::<Pending>().is_viewing(id) {
+            away_since = None; // looking at its picture
+            continue;
+        }
         let (Ok(pos), Ok(size)) = (win.outer_position(), win.outer_size()) else { continue };
         let rect = foreground::Rect {
             left: pos.x,
@@ -813,7 +835,7 @@ fn name_pictures(mut text: String, pictures: &[String]) -> String {
 /// The bytes of a picture that alert `id`'s message shows.
 #[tauri::command(async)]
 pub fn load_picture(app: AppHandle, id: u64, path: String) -> Result<tauri::ipc::Response, String> {
-    let project = app.state::<Pending>().waiting(id).map(|w| w.project_dir).unwrap_or_default();
+    let project = app.state::<Pending>().project_dir(id);
     crate::pictures::load(project.as_ref(), &path).map(tauri::ipc::Response::new).ok_or_else(|| "not a picture".into())
 }
 

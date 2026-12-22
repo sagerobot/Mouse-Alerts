@@ -18,6 +18,7 @@ export default defineConfig(async () => ({
         palette: "palette.html",
         ai: "ai.html",
         enhance: "enhance.html",
+        viewer: "viewer.html",
       },
     },
   },

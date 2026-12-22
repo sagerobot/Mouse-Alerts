@@ -73,6 +73,7 @@ function messageHandlers(id: number): MessageHandlers {
   return {
     openLink: (url) => { invoke("open_link", { url }); },
     loadPicture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("load_picture", { id, path })])),
+    viewPicture: (path) => { invoke("view_picture", { id, path }); },
     resized: () => { if (current?.payload.id === id) growToFit(current.box); },
   };
 }
