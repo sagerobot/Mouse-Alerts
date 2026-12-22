@@ -15,8 +15,10 @@
       </header>
       <details id="work" hidden><summary></summary><div class="work"></div></details>
       <div id="talk" tabindex="-1"></div>
+      <div id="guide"><button id="up" type="button" hidden></button><button id="seen" type="button" hidden>Mark all read</button><button id="down" type="button" hidden></button></div>
       <form id="write">
         <div id="asking" hidden><span></span><button type="button">Answer it</button></div>
+        <div id="still"></div>
         <div id="answers"></div>
         <div id="thumbs" hidden></div>
         <textarea rows="1" aria-label="Message"></textarea>
@@ -29,7 +31,6 @@
     <div class="edge" data-end="1"></div>
     <div class="edge side" data-end="-1"></div>
     <div class="edge side" data-end="1"></div>
-    <button id="big" hidden aria-label="Close the picture"><img alt="" /></button>
     <script type="module" src="/src/chat.ts"></script>
   </body>
 </html>

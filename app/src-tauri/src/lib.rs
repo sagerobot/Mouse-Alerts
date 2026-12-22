@@ -13,6 +13,7 @@ mod enhance;
 mod hook_setup;
 mod local_ai;
 mod mouse_hook;
+mod news;
 mod palette;
 mod peacock;
 mod pictures;
@@ -331,6 +332,7 @@ pub fn run() {
         .manage(viewer::Viewer::default())
         .manage(dock::Dock::default())
         .manage(chat::Chats::default())
+        .manage(news::News::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),
@@ -367,6 +369,9 @@ pub fn run() {
             dock::dock_open,
             dock::dock_type,
             dock::dock_terminal,
+            dock::dock_clicks,
+            news::dock_peeked,
+            news::chat_seen,
             chat::glimpse,
             chat::chat_session,
             chat::chat_pop,
@@ -375,6 +380,7 @@ pub fn run() {
             chat::chat_resized,
             chat::chat_read,
             chat::chat_picture,
+            chat::chat_view_picture,
             chat::chat_write,
             viewer::view_picture,
             viewer::viewer_opening,
@@ -542,6 +548,7 @@ pub fn run() {
             }
 
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
+            tauri::async_runtime::spawn(news::run(app.handle().clone()));
 
             // Spawn the named-pipe server.  It runs forever (`-> !`) in a background task.
             let handle = app.handle().clone();

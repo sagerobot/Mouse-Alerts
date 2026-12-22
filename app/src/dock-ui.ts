@@ -10,6 +10,8 @@ export type Agent = {
   since: number;
   /** The user closed what it said last. */
   seen: boolean;
+  /** How many of its messages the user hasn't seen. */
+  unread: number;
   /** What it finished with. */
   message?: string | null;
   /** What it is asking. */
@@ -67,6 +69,8 @@ export function news(agents: Agent[]): "asking" | "done" | "" {
   return agents.some((a) => a.doing === "done" && !a.seen) ? "done" : "";
 }
 
+const MOST_COUNTED = 99;
+
 /** A bubble for each agent. Everything an agent wrote goes in as text, never as HTML. */
 export function renderAgents(agents: Agent[], now: number, open: (session: string) => void): HTMLElement[] {
   return agents.map((a, i) => {
@@ -84,8 +88,9 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     const mark = document.createElement("span");
     mark.className = "mark";
     mark.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${MARKS[a.doing]}</svg>`;
-    row.setAttribute("aria-label", `${name(a)}: ${describe(a, now)}`);
-    row.append(bubble, mark);
+    const news = a.unread ? [element("span", "count", a.unread > MOST_COUNTED ? `${MOST_COUNTED}+` : String(a.unread))] : [];
+    row.setAttribute("aria-label", `${name(a)}: ${describe(a, now)}${a.unread ? `, ${a.unread} unread` : ""}`);
+    row.append(bubble, mark, ...news);
     row.addEventListener("click", () => open(a.session));
     return row;
   });

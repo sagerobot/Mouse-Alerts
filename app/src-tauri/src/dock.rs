@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -66,6 +66,8 @@ pub struct Dock {
     before: Mutex<Option<isize>>,
     /// The chat window is out, with the bubbles in it, so the dock isn't.
     popped: AtomicBool,
+    /// Counts the calls of [`dock_clicks`]: only the last one is still at work.
+    clicks: AtomicU64,
     changed: Notify,
 }
 
@@ -214,6 +216,27 @@ pub fn started(app: &AppHandle, session: &str) -> SystemTime {
     UNIX_EPOCH + Duration::from_micros(started.saturating_sub(UNIX) / 10)
 }
 
+/// The running sessions, while the dock is on.
+pub fn listed(app: &AppHandle) -> Vec<String> {
+    if !is_on(app) {
+        return Vec::new();
+    }
+    app.state::<Dock>().roster.lock().unwrap().agents.iter().map(|a| a.session.clone()).collect()
+}
+
+/// Show the first thing `session` said back to the user: `Peek` in `dock.ts`.
+pub fn peek(app: &AppHandle, session: &str, text: &str, message: u64) {
+    let dock = app.state::<Dock>();
+    let is_done = dock.roster.lock().unwrap().get(session).is_none_or(|a| a.doing == Doing::Done); // then the box shows it
+    if is_done || dock.popped.load(Ordering::Relaxed) {
+        return;
+    }
+    let shown: String = text.chars().take(MESSAGE_CHARS).collect();
+    let _ = app.emit_to(LABEL, "ma://peek", json!({
+        "session": session, "message": message.to_string(), "isWhole": shown.len() == text.len(), "text": shown,
+    }));
+}
+
 pub fn is_listed(app: &AppHandle, session: &str) -> bool {
     app.state::<Dock>().roster.lock().unwrap().get(session).is_some()
 }
@@ -228,7 +251,7 @@ impl Dock {
 
 #[tauri::command]
 pub fn dock_state(app: AppHandle) -> Value {
-    let dock = app.state::<Dock>();
+    let (dock, news) = (app.state::<Dock>(), app.state::<crate::news::News>());
     let asks = dock.asks.lock().unwrap();
     let agents: Vec<Value> = dock.roster.lock().unwrap().agents.iter().map(|a| {
         let ask = asks.iter().find(|ask| ask.session == a.session);
@@ -242,6 +265,7 @@ pub fn dock_state(app: AppHandle) -> Value {
             "seen": a.seen,
             "message": said,
             "about": ask.map(|a| &a.about),
+            "unread": news.count(&a.session),
         })
     }).collect();
     let st = app.state::<AppState>();
@@ -501,6 +525,39 @@ pub fn dock_type(app: AppHandle, on: bool, refocus: bool) {
     if let Some(window) = before.take().filter(|_| refocus) {
         foreground::focus_window(window);
     }
+}
+
+/// While the dock only shows a bit of itself, clicks go through the rest of its window. `only` is where it
+/// takes them, in CSS px; `None`: everywhere, as usual.
+#[tauri::command]
+pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>) {
+    const LOOK: Duration = Duration::from_millis(40);
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    let turn = app.state::<Dock>().clicks.fetch_add(1, Ordering::Relaxed) + 1;
+    let _ = win.set_ignore_cursor_events(only.is_some());
+    let Some(areas) = only.filter(|areas| !areas.is_empty()) else { return };
+    tauri::async_runtime::spawn(async move {
+        let mut inside = false;
+        loop {
+            tokio::time::sleep(LOOK).await;
+            if app.state::<Dock>().clicks.load(Ordering::Relaxed) != turn {
+                return;
+            }
+            let (Ok(cursor), Ok(at), Ok(scale)) = (app.cursor_position(), win.outer_position(), win.scale_factor()) else { continue };
+            let (x, y) = ((cursor.x - at.x as f64) / scale, (cursor.y - at.y as f64) / scale);
+            if inside == areas.iter().any(|a| a.holds(x, y)) {
+                continue;
+            }
+            inside = !inside;
+            // On the main thread, like the commands, so that a newer one always has the last word.
+            let (dock, window) = (app.clone(), win.clone());
+            let _ = app.run_on_main_thread(move || {
+                if dock.state::<Dock>().clicks.load(Ordering::Relaxed) == turn {
+                    let _ = window.set_ignore_cursor_events(!inside);
+                }
+            });
+        }
+    });
 }
 
 // ---- clicking an agent ----

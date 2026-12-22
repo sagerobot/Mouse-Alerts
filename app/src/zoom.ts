@@ -2,6 +2,19 @@
 export type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
 
+/** How a picture pops out, for `view_picture`: from the element that shows it, which may be scrolled half out of `scroller`. */
+export function popFrom(from: Element, scroller: Element | null) {
+  const { x, y, width, height } = from.getBoundingClientRect();
+  const picture = { x, y, width, height };
+  const root = document.documentElement.dataset;
+  return {
+    picture,
+    visible: scroller ? overlap(picture, scroller.getBoundingClientRect()) : picture,
+    accent: getComputedStyle(from).getPropertyValue("--cat"),
+    still: "still" in root || "reduceMotion" in root || matchMedia("(prefers-reduced-motion: reduce)").matches,
+  };
+}
+
 /** The smallest rect of shape `ratio` (width / height) that covers `area`, centered on it. */
 export function cover(area: Rect, ratio: number): Rect {
   const width = Math.max(area.width, area.height * ratio);

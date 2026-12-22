@@ -11,6 +11,7 @@ use server::reply::Reply;
 use server::transcript::{Homes, Transcript};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+use crate::news::News;
 use crate::presenter::Pending;
 use crate::settings_window::AppState;
 
@@ -18,6 +19,8 @@ const LABEL: &str = "chat";
 
 /// The dock only needs the gist of what an agent said.
 const SAID_CHARS: usize = 600;
+/// Without touching the mouse or keyboard for this long, the user may not be there to read.
+const AWAY: std::time::Duration = std::time::Duration::from_secs(120);
 
 #[derive(Default)]
 pub struct Chats {
@@ -39,7 +42,7 @@ fn homes() -> Option<Homes> {
 }
 
 /// Look at what `session` has done up to now.
-async fn read<T: Send + 'static>(
+pub async fn read<T: Send + 'static>(
     app: &AppHandle, session: String, look: impl FnOnce(&mut Transcript, &Homes) -> T + Send + 'static,
 ) -> Result<T, String> {
     let app = app.clone();
@@ -113,9 +116,7 @@ pub async fn make(app: &AppHandle) -> Result<bool, String> {
         .map_err(|e| e.to_string())?;
     let app = app.clone();
     win.on_window_event(move |event| match event {
-        WindowEvent::Focused(false) => {
-            let _ = app.emit_to(LABEL, "ma://chat-away", ());
-        }
+        WindowEvent::Focused(false) if !crate::viewer::is_over(&app, LABEL) => left(&app),
         WindowEvent::ScaleFactorChanged { .. } => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move { place(&app) }); // see `dock::create`
@@ -123,6 +124,11 @@ pub async fn make(app: &AppHandle) -> Result<bool, String> {
         _ => {}
     });
     Ok(true)
+}
+
+/// The user went to another window.
+pub fn left(app: &AppHandle) {
+    let _ = app.emit_to(LABEL, "ma://chat-away", ());
 }
 
 /// The size of the window on a monitor of size `whole`, in CSS px, with room for its shadow.
@@ -254,32 +260,54 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
     };
     *app.state::<Chats>().shown.lock().unwrap() = session.clone();
     let to = app.clone();
-    read(&app, session, move |t, _| {
+    let (this, more) = (session.clone(), app.clone());
+    let (is_new, answer) = read(&app, session, move |t, _| {
+        let news = more.state::<News>();
+        let is_new = news.take_in(&this, t);
         let work = t.glimpse(started);
         let (quick, quick_default) = work.said.as_deref()
             .map_or((None, false), |said| crate::presenter::quick_replies_to(&to, said));
         let (all, items) = t.conversation(since);
-        json!({
+        (is_new, json!({
             "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
             "quickReplies": quick, "quickDefault": quick_default, "guess": guess,
-        })
-    }).await
+            "unread": news.places(&this, t), "away": foreground::idle() > AWAY,
+        }))
+    }).await?;
+    if is_new {
+        crate::dock::changed(&app);
+    }
+    Ok(answer)
 }
 
 /// A picture of the conversation, or a file that a message in it shows.
 #[tauri::command]
 pub async fn chat_picture(app: AppHandle, session: String, name: String) -> Result<tauri::ipc::Response, String> {
+    picture(&app, session, name).await.map(tauri::ipc::Response::new)
+}
+
+async fn picture(app: &AppHandle, session: String, name: String) -> Result<Vec<u8>, String> {
     let find = move |t: &mut Transcript, homes: &Homes| {
         t.picture(&name, homes).or_else(|| crate::pictures::load(t.cwd().as_ref(), &name))
     };
-    read(&app, session, find).await?.map(tauri::ipc::Response::new).ok_or_else(|| "not a picture".into())
+    read(app, session, find).await?.ok_or_else(|| "not a picture".into())
+}
+
+/// Pop that picture out over the screen.
+#[tauri::command]
+pub async fn chat_view_picture(app: AppHandle, session: String, name: String, opening: crate::viewer::Opening) -> Result<(), String> {
+    let bytes = picture(&app, session, name).await?;
+    crate::viewer::pop_out(&app, LABEL, None, bytes, opening).await
 }
 
 /// Send `text` to `session`. An error means it was NOT sent.
 #[tauri::command]
 pub async fn chat_write(app: AppHandle, session: String, text: String, pictures: Vec<String>) -> Result<(), String> {
     let replies = app.state::<Pending>().replies.clone();
-    Ok(replies.write(&session, Reply { text, pictures }).await?)
+    let (written, from) = (text.clone(), crate::news::extent(&app, &session).await);
+    replies.write(&session, Reply { text, pictures }).await?;
+    crate::news::wrote(&app, &session, written, from);
+    Ok(())
 }
 
 #[cfg(test)]

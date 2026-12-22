@@ -26,6 +26,9 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Dock** (2026-12): every running Claude Code and OMP session at the screen edge, and what it is doing.
   Point at one for its current step, to-do list and sub-agents; click it for its whole chat, and write to it.
   The chat can be resized, and a right-click sends a quick message. Works over fullscreen video, not in games.
+- **Unread messages** (2026-12): counted on the bubble, marked in the chat, seen once they were on the screen.
+- **First answer beside the bubble** (2026-12): what an agent says right after you wrote to it.
+- **Welcome window** (2026-12) on the first start, to set up the agents.
 - **OMP** (2026-12): alerts when it's done, questions and approvals, all answerable from the box.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
 - Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.

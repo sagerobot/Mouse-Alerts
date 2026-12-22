@@ -46,6 +46,10 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **Point at a bubble** to see what it is doing right now, its to-do list and its helpers.
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send and it tucks itself away, or pin it to keep it open. Drag its edges to resize it.
 - **Right-click it** for a quick message, without opening the chat.
+- **Nothing goes by unseen.** A number on the bubble counts the messages you haven't seen, and the chat opens at the first one. A message counts as seen once it has been on your screen long enough to read.
+- **The first thing an agent says back** after you write to it shows up beside its bubble for a few seconds. It doesn't take the keyboard, and clicks around it go to what is under it.
+- **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
+- **Click a picture** in the chat to pop it out over the screen. Scroll to zoom, drag to move around.
 - It works over fullscreen video and stays out of fullscreen games. Drag the bubbles to another edge if you like, or turn them off under **Focus** in the settings.
 
 ![A quick message to one agent](docs/images/quick-message.webp)
@@ -96,7 +100,7 @@ OMP needs only one small extension ([`omp-extension/`](omp-extension/index.js)),
 
 1. Download the installer from the **[latest release](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** and run it. It isn't signed, so Windows may show a warning: choose **More info → Run anyway**.
 2. Start **Mouse Alerts** from the Start menu. It sits in the system tray and starts at login from then on.
-3. Left-click the tray icon → **General**, then set up the Claude Code, OMP and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each. For Claude Code it also adds the reply plugin in `~/.claude/skills/mouse-alerts`. For OMP it adds an extension in `~/.omp/agent/extensions/mouse-alerts`.
+3. The welcome window opens the first time. Set up your agents there, or later: left-click the tray icon → **General**, then set up the Claude Code, OMP and/or Codex integration. The app merges into `~/.claude/settings.json` and `~/.codex/hooks.json`, and keeps a backup of each. For Claude Code it also adds the reply plugin in `~/.claude/skills/mouse-alerts`. For OMP it adds an extension in `~/.omp/agent/extensions/mouse-alerts`.
 4. Right-click the tray icon → **Test box** to see one.
 
 ### Building it yourself

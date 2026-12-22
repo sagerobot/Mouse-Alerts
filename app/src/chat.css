@@ -81,6 +81,9 @@ time { display: block; margin-top: 3px; font-size: .78em; opacity: .5; }
 .missing { opacity: .5; font-style: italic; }
 
 #write { flex: none; padding: 8px 16px 12px; }
+#still { margin-bottom: 6px; font-size: .92em; }
+#still::before { content: "Still open: "; opacity: .65; }
+#still:empty { display: none; }
 #answers { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #answers:empty { display: none; }
 #asking { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 8px 8px 8px 13px; border: 1px solid #fab387; border-radius: 10px; }
@@ -98,6 +101,15 @@ textarea:disabled { border-style: dashed; background: none; }
 #note:not(:empty) { margin-top: 5px; font-size: .85em; opacity: .75; }
 #note.failed { color: var(--ma-danger); opacity: 1; }
 
-#big { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; border: 0; background: rgba(0, 0, 0, .8); cursor: zoom-out; }
-#big[hidden] { display: none; }
-#big img { max-width: 100%; max-height: calc(100vh - 40px); object-fit: contain; border-radius: 6px; }
+/* What the user hasn't seen yet. */
+.agent-said { position: relative; }
+.agent-said::after { content: ""; position: absolute; left: -11px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: #cba6f7; opacity: 0; transition: opacity 400ms; }
+.agent-said.unread::after { opacity: 1; }
+.first-new::before { content: "New"; display: flex; align-items: center; gap: 10px; margin: 18px 0 12px; color: #cba6f7; font-size: .82em; font-weight: 600; }
+.first-new::before { background: linear-gradient(currentColor 0 0) no-repeat 2.8em 50% / 100% 1px; }
+.first-new::after { top: calc(.5em + 42px * var(--s)); }
+#guide { position: relative; z-index: 1; flex: none; height: 0; display: flex; justify-content: center; align-items: flex-end; gap: 8px; pointer-events: none; }
+#guide button { flex: none; margin-bottom: 10px; padding: 5px 14px; border: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); border-radius: 99px; background: var(--ma-bg-solid); font-size: .88em; box-shadow: 0 3px 12px rgba(0, 0, 0, .45); cursor: pointer; pointer-events: auto; }
+#guide button[hidden] { display: none; }
+#guide button:hover { background: color-mix(in srgb, var(--ma-fg) 12%, var(--ma-bg-solid)); }
+#up { color: #cba6f7; }

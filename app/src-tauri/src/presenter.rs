@@ -210,11 +210,10 @@ impl Drop for BoxCleanup {
         self.app.state::<Pending>().close(self.id);
         let app = self.app.clone();
         let _ = self.app.run_on_main_thread(move || {
-            for label in ["box", crate::viewer::LABEL] {
-                if let Some(win) = app.get_webview_window(label) {
-                    let _ = win.hide();
-                }
+            if let Some(win) = app.get_webview_window("box") {
+                let _ = win.hide();
             }
+            crate::viewer::box_closed(&app);
         });
 
         // The captured handle is only valid while this box is up.
@@ -502,6 +501,7 @@ async fn alert(app: AppHandle, req: Request, class: Classification) -> Response 
             Outcome::Decided(_) if req.kind == RequestKind::Notification => {
                 queue.acknowledge(source);
                 crate::dock::seen(&app, source);
+                crate::news::saw_last(&app, source);
                 return Decision::Ask.into();
             }
             Outcome::Decided(Decision::Ask) | Outcome::Deferred if req.kind != RequestKind::Notification => {
@@ -981,6 +981,7 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
         (pending.waiting(id), pending.replies.clone())
     };
     let waiting = waiting.ok_or("That alert has already closed.")?;
+    let (written, from) = (text.clone(), crate::news::extent(&app, &waiting.session).await);
     // A session started before its add-on took pictures would drop them without a word.
     let reply = if waiting.can_attach {
         Reply { text, pictures }
@@ -988,6 +989,7 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
         Reply { text: name_pictures(text, &pictures), pictures: Vec::new() }
     };
     replies.send(&waiting.session, reply).await?;
+    crate::news::wrote(&app, &waiting.session, written, from);
     return_focus(&app);
     app.state::<Pending>().decide(id, Verdict::Replied);
     Ok(())

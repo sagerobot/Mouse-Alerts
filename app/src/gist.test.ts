@@ -34,7 +34,7 @@ describe("gist", () => {
   it("splits an either-or question", () => {
     expect(gist("Should I fix the bug first, or publish now?").answers).toEqual(["Fix the bug first", "Publish now"]);
     expect(gist("Should I merge, retry or drop them?").answers).toEqual(["Merge", "Retry", "Drop them"]);
-    expect(gist("Should it pick by itself, or should Shift+Q or Shift+E force the second one?")).toEqual({ headline: undefined, answers: [], asks: undefined });
+    expect(gist("Should it pick by itself, or should Shift+Q or Shift+E force the second one?")).toMatchObject({ headline: undefined, answers: [], asks: undefined });
   });
 
   it("tells a go-ahead from other questions, and both from none", () => {

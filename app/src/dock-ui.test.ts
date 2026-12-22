@@ -2,7 +2,7 @@ import { describe as suite, it, expect, vi } from "vitest";
 import { describe, dragOrClick, face, nearby, news, renderAgents, renderCard, type Agent, type Glimpse, type Todo } from "./dock-ui";
 
 const agent = (more: Partial<Agent> = {}): Agent =>
-  ({ session: "s", project: "Mouse Alerts", title: "", doing: "working", since: 0, seen: false, ...more });
+  ({ session: "s", project: "Mouse Alerts", title: "", doing: "working", since: 0, seen: false, unread: 0, ...more });
 
 suite("describe", () => {
   it("says what each agent is doing", () => {

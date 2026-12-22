@@ -240,3 +240,18 @@ fn finds_a_session_by_its_id_only() {
     assert_eq!(homes.find("cd-34"), Some((Agent::Claude, two)));
     assert_eq!((homes.find("12"), homes.find(""), homes.find("../C--P/cd-34")), (None, None, None));
 }
+
+#[test]
+fn an_answer_comes_after_the_message_it_is_to() {
+    let dir = Folder::new();
+    let file = dir.write("s.jsonl", &[omp(1, 0, asks("go on")), omp(2, 1, says("Old answer."))]);
+    let mut t = open(Agent::Omp, &file);
+    let from = t.extent();
+    // It was still talking when the same words were sent again.
+    add(&file, &[omp(3, 2, says("One more thing.")), omp(4, 3, asks("go on"))]);
+    t.update().unwrap();
+    assert!(t.answer_to("go on\n", from).is_none());
+    add(&file, &[omp(5, 4, says("Going on.")), omp(6, 5, says("Done."))]);
+    t.update().unwrap();
+    assert_eq!(t.answer_to("go on\n", from).unwrap().text, "Going on.");
+}

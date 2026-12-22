@@ -7,7 +7,7 @@ import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { windowSizeForBox } from "./layout";
 import { picturesLoaded, type MessageHandlers } from "./markdown";
 import { readPicture } from "./picture";
-import { overlap } from "./zoom";
+import { popFrom } from "./zoom";
 
 const root = document.getElementById("app")!;
 
@@ -74,18 +74,7 @@ function messageHandlers(id: number): MessageHandlers {
     openLink: (url) => { invoke("open_link", { url }); },
     loadPicture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("load_picture", { id, path })])),
     viewPicture: (path, from) => {
-      const { x, y, width, height } = from.getBoundingClientRect();
-      const picture = { x, y, width, height };
-      const said = from.closest(".ma-message")?.getBoundingClientRect(); // it may be scrolled half out of view
-      invoke("view_picture", {
-        id, path,
-        opening: {
-          picture,
-          visible: said ? overlap(picture, said) : picture,
-          accent: getComputedStyle(from).getPropertyValue("--cat"),
-          still: "reduceMotion" in document.documentElement.dataset || matchMedia("(prefers-reduced-motion: reduce)").matches,
-        },
-      });
+      invoke("view_picture", { id, path, opening: popFrom(from, from.closest(".ma-message")) });
     },
     resized: () => { if (current?.payload.id === id) growToFit(current.box); },
   };

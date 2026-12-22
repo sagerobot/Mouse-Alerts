@@ -1,5 +1,5 @@
-//! Pops a picture out of the alert box. The window is a clear sheet over the box's monitor, on which
-//! the page (`viewer.ts`) grows the picture from where it was clicked.
+//! Pops a picture out of the alert box or the chat. The window is a clear sheet over their monitor, on
+//! which the page (`viewer.ts`) grows the picture from where it was clicked.
 
 use std::sync::Mutex;
 
@@ -19,8 +19,14 @@ pub struct Rect {
     height: f64,
 }
 
-/// How to open: `Opening` in `viewer.ts`. The box's page sends it with positions in the box; the
-/// sheet's page gets it with positions on the sheet.
+impl Rect {
+    pub fn holds(&self, x: f64, y: f64) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
+/// How to open: `Opening` in `viewer.ts`. The page with the picture sends it with positions in its window;
+/// the sheet's page gets it with positions on the sheet.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Opening {
     picture: Rect,
@@ -39,7 +45,12 @@ struct Size {
 
 #[derive(Default)]
 struct Showing {
-    alert: u64,
+    /// The window it popped out of.
+    from: &'static str,
+    /// The alert it is from, in the box.
+    alert: Option<u64>,
+    /// From when it is asked for: making the window can already take the focus.
+    is_open: bool,
     bytes: Vec<u8>,
     opening: Opening,
     /// What the sheet covers, in physical px.
@@ -49,16 +60,19 @@ struct Showing {
 #[derive(Default)]
 pub struct Viewer(Mutex<Showing>);
 
-/// Pop the picture at `path`, from alert `id`, out of the box. The sheet appears once its page has the
-/// picture (`viewer_ready`).
+/// Pop the picture at `path`, from alert `id`, out of the box.
 #[tauri::command]
-pub async fn view_picture(app: AppHandle, id: u64, path: String, mut opening: Opening) -> Result<(), String> {
-    let pending = app.state::<Pending>();
-    let bytes = crate::pictures::load(pending.project_dir(id).as_ref(), &path).ok_or("not a picture")?;
+pub async fn view_picture(app: AppHandle, id: u64, path: String, opening: Opening) -> Result<(), String> {
+    let folder = app.state::<Pending>().project_dir(id);
+    let bytes = crate::pictures::load(folder.as_ref(), &path).ok_or("not a picture")?;
+    pop_out(&app, "box", Some(id), bytes, opening).await
+}
 
-    let gone = "the box is gone";
-    let boxed = app.get_webview_window("box").ok_or(gone)?;
-    let (Ok(at), Ok(Some(monitor))) = (boxed.inner_position(), boxed.current_monitor()) else { return Err(gone.into()) };
+/// Pop a picture out of the window `from`. The sheet appears once its page has the picture (`viewer_ready`).
+pub async fn pop_out(app: &AppHandle, from: &'static str, alert: Option<u64>, bytes: Vec<u8>, mut opening: Opening) -> Result<(), String> {
+    let gone = "its window is gone";
+    let win = app.get_webview_window(from).ok_or(gone)?;
+    let (Ok(at), Ok(Some(monitor))) = (win.inner_position(), win.current_monitor()) else { return Err(gone.into()) };
     // Not the taskbar: Windows treats a window over the whole monitor as a full-screen app.
     let (area, scale) = (*monitor.work_area(), monitor.scale_factor());
     let offset = ((at.x - area.position.x) as f64 / scale, (at.y - area.position.y) as f64 / scale);
@@ -67,12 +81,12 @@ pub async fn view_picture(app: AppHandle, id: u64, path: String, mut opening: Op
         rect.y += offset.1;
     }
     opening.screen = Size { width: area.size.width as f64 / scale, height: area.size.height as f64 / scale };
-    *app.state::<Viewer>().0.lock().unwrap() = Showing { alert: id, bytes, opening, area: (area.position, area.size) };
+    *app.state::<Viewer>().0.lock().unwrap() = Showing { from, alert, is_open: true, bytes, opening, area: (area.position, area.size) };
 
     if app.get_webview_window(LABEL).is_some() {
         return app.emit_to(LABEL, "ma://picture", ()).map_err(|e| e.to_string());
     }
-    let win = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("viewer.html".into()))
+    let win = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("viewer.html".into()))
         .title("Picture")
         .decorations(false)
         .transparent(true)
@@ -86,10 +100,25 @@ pub async fn view_picture(app: AppHandle, id: u64, path: String, mut opening: Op
     let app = app.clone();
     win.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
+            app.state::<Viewer>().0.lock().unwrap().is_open = false;
             app.state::<Pending>().set_viewing(None);
         }
     });
     Ok(())
+}
+
+/// Whether a picture of window `from` is popped out.
+pub fn is_over(app: &AppHandle, from: &str) -> bool {
+    let viewer = app.state::<Viewer>();
+    let showing = viewer.0.lock().unwrap();
+    showing.is_open && showing.from == from
+}
+
+/// The box went away, and its picture goes with it.
+pub fn box_closed(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(LABEL).filter(|_| is_over(app, "box")) {
+        let _ = win.hide();
+    }
 }
 
 #[tauri::command]
@@ -102,7 +131,7 @@ pub fn viewer_picture(viewer: tauri::State<'_, Viewer>) -> tauri::ipc::Response 
     tauri::ipc::Response::new(viewer.0.lock().unwrap().bytes.clone())
 }
 
-/// The page has the picture in place over the one in the box: show the sheet.
+/// The page has the picture in place over the one that was clicked: show the sheet.
 #[tauri::command]
 pub fn viewer_ready(app: AppHandle) {
     let Some(win) = app.get_webview_window(LABEL) else { return };
@@ -111,22 +140,31 @@ pub fn viewer_ready(app: AppHandle) {
         let showing = viewer.0.lock().unwrap();
         (showing.alert, showing.area)
     };
-    app.state::<Pending>().set_viewing(Some(alert));
+    app.state::<Pending>().set_viewing(alert);
     let _ = win.set_position(position); // first, because changing monitor can resize the window
     let _ = win.set_size(size);
     let _ = win.show();
     let _ = win.set_focus();
 }
 
-/// The picture is back in the box.
+/// The picture is back where it came from. `refocus`: and so is the user, rather than somewhere else.
 #[tauri::command]
 pub fn viewer_closed(app: AppHandle, refocus: bool) {
-    app.state::<Viewer>().0.lock().unwrap().bytes = Vec::new();
+    let from = {
+        let viewer = app.state::<Viewer>();
+        let mut showing = viewer.0.lock().unwrap();
+        showing.bytes = Vec::new();
+        showing.from
+    };
     app.state::<Pending>().set_viewing(None);
     if let Some(win) = app.get_webview_window(LABEL) {
         let _ = win.hide();
     }
-    if let Some(boxed) = app.get_webview_window("box").filter(|w| refocus && w.is_visible().unwrap_or(false)) {
-        let _ = boxed.set_focus();
+    if let Some(win) = app.get_webview_window(from).filter(|w| refocus && w.is_visible().unwrap_or(false)) {
+        let _ = win.set_focus();
+    }
+    app.state::<Viewer>().0.lock().unwrap().is_open = false;
+    if !refocus {
+        crate::chat::left(&app);
     }
 }

@@ -133,6 +133,19 @@ pub fn rect_is_fullscreen(window: Rect, monitor: Rect) -> bool {
         && window.bottom >= monitor.bottom
 }
 
+/// How long ago the user last touched the mouse or keyboard.
+#[cfg(windows)]
+pub fn idle() -> std::time::Duration {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let ms = unsafe { if GetLastInputInfo(&mut last).as_bool() { GetTickCount().wrapping_sub(last.dwTime) } else { 0 } };
+    std::time::Duration::from_millis(ms.into())
+}
+
+#[cfg(not(windows))]
+pub fn idle() -> std::time::Duration { std::time::Duration::ZERO }
+
 /// Current mouse position in virtual-screen pixels. Thread-safe (`GetCursorPos`).
 #[cfg(windows)]
 pub fn cursor_position() -> Option<(i32, i32)> {

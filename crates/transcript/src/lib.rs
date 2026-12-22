@@ -462,7 +462,29 @@ impl Transcript {
     /// The conversation as it stands, oldest first: `None` for what is the same as at `since`, unless
     /// all of it has to be read again.
     pub fn conversation(&self, since: u64) -> (bool, Vec<Option<&Item>>) {
-        let all = since < self.rewritten;
+        let all = self.is_rewritten(since);
+        (all, self.live().into_iter().map(|item| Some(item).filter(|item| all || item.version > since)).collect())
+    }
+
+    /// Whether what was there at `since` may no longer be, or be somewhere else.
+    pub fn is_rewritten(&self, since: u64) -> bool {
+        since < self.rewritten
+    }
+
+    /// How much there is, for [`Self::answer_to`].
+    pub fn extent(&self) -> usize {
+        self.items.len()
+    }
+
+    /// The first thing the agent said after it got the user's `text`, which was sent when the extent was `from`.
+    pub fn answer_to(&self, text: &str, from: usize) -> Option<&Item> {
+        let new = self.items.get(from..)?;
+        let asked = new.iter().position(|i| i.who == Who::User && i.text.contains(text.trim()))?;
+        new[asked + 1..].iter().find(|i| i.who == Who::Agent)
+    }
+
+    /// The conversation as it stands, oldest first.
+    pub fn live(&self) -> Vec<&Item> {
         let mut live: Vec<usize> = Vec::new();
         if self.agent == Agent::Omp {
             let mut next = self.entries.len().checked_sub(1);
@@ -474,7 +496,7 @@ impl Transcript {
         } else {
             live.extend(0..self.items.len());
         }
-        (all, live.into_iter().map(|i| Some(&self.items[i]).filter(|item| all || item.version > since)).collect())
+        live.into_iter().map(|i| &self.items[i]).collect()
     }
 
     /// The bytes of a picture in the conversation. `homes` is where OMP keeps them.

@@ -2,14 +2,17 @@ import "./theme.css";
 import "./chat.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { groups, merge, replies, show, unread, type ChatHandlers, type Item, type News } from "./chat-ui";
+import { groups, isRead, merge, replies, show, unread, type ChatHandlers, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { describe, doingNow, name, renderAgents, renderWork, type Agent } from "./dock-ui";
 import { readPicture, type Picture } from "./picture";
+import { popFrom } from "./zoom";
 
 type State = { agents: Agent[]; right: boolean; theme: string; textScale: number; reduceMotion: boolean };
 type Draft = { text: string; pictures: Picture[] };
 
 const LOOK_MS = 1000;
+/** How often to see what is on the screen. */
+const SEE_MS = 250;
 const SLIDE_MS = 230;
 /** A long conversation may come in after the window is out, rather than hold it up. */
 const WAIT_MS = 300;
@@ -20,7 +23,7 @@ const NEAR_END_PX = 80;
 const GUARD_MS = 600;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const [talk, work, note, thumbs, big] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs"), $("big")];
+const [talk, work, note, thumbs] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs")];
 const field = document.querySelector("textarea")!;
 
 let agents: Agent[] = [];
@@ -36,11 +39,7 @@ let draft: Draft = { text: "", pictures: [] };
 const handlers: ChatHandlers = {
   openLink: (url) => { invoke("open_link", { url }); },
   picture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })])),
-  enlarge: (url) => {
-    big.querySelector("img")!.src = url;
-    big.hidden = false;
-    big.focus();
-  },
+  enlarge: (name, from) => { invoke("chat_view_picture", { session, name, opening: popFrom(from, talk) }).catch(console.error); },
 };
 
 // ---- the agents ----
@@ -74,6 +73,7 @@ async function pick(which: string): Promise<void> {
   note.textContent = "";
   talk.replaceChildren();
   work.hidden = true;
+  arrive();
   showDraft();
   refresh();
   await look();
@@ -86,6 +86,8 @@ const isAtEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < N
 function draw(): void {
   const follow = isAtEnd();
   const all = groups(items);
+  const start = all.findIndex((group) => group[0] === line);
+  if (start >= 0) shown = Math.max(shown, all.length - start);
   show(list, all.slice(-shown), handlers);
   earlier.hidden = all.length <= shown;
   sent = unread(sent, items);
@@ -99,6 +101,68 @@ function draw(): void {
   if (follow) talk.scrollTop = talk.scrollHeight;
 }
 
+// ---- what the user hasn't seen ----
+
+let isArriving = false;
+let isAway = false;
+let news = new Set<Item>();
+/** Where the news begins, for as long as the chat is out: a line above it says so. */
+let line: Item | undefined;
+/** Seen here; the app may not know it yet. */
+const seen = new WeakSet<Item>();
+const looks = new WeakMap<Element, { start: number; end: number }>();
+const said = () => [...list.children] as Shown[];
+
+/** The chat came out, or shows another agent: begin at what is new. */
+function arrive(): void {
+  [isArriving, line, news] = [true, undefined, new Set()];
+}
+
+function showNews(): void {
+  for (const message of said()) {
+    const first = message.group![0];
+    message.classList.toggle("unread", news.has(first));
+    message.classList.toggle("first-new", first === line);
+  }
+  guide();
+}
+
+const goTo = (message: Element) => {
+  talk.scrollTop += message.getBoundingClientRect().top - talk.getBoundingClientRect().top - 12;
+  followed = isAtEnd();
+};
+
+/** The way to what is new, when it is out of sight. */
+function guide(): void {
+  const view = talk.getBoundingClientRect();
+  const above = said().filter((m) => m.classList.contains("unread") && m.getBoundingClientRect().top < view.top - 4).length;
+  const below = said().filter((m) => m.classList.contains("unread") && m.getBoundingClientRect().top >= view.bottom).length;
+  $("up").hidden = !above;
+  $("up").textContent = `↑ ${above} unread`;
+  $("seen").hidden = !news.size;
+  $("down").hidden = isAtEnd();
+  $("down").textContent = below ? `↓ ${below} new` : "↓ Latest";
+}
+
+function markSeen(which: Item[]): void {
+  if (!which.length) return;
+  for (const item of which) {
+    seen.add(item);
+    news.delete(item);
+  }
+  invoke("chat_seen", { session, version, places: which.map((item) => items.indexOf(item)) }).catch(console.error);
+  showNews();
+}
+
+$("up").addEventListener("click", () => { goTo(said().find((m) => m.classList.contains("unread"))!); });
+$("down").addEventListener("click", () => { talk.scrollTop = talk.scrollHeight; });
+$("seen").addEventListener("click", () => markSeen([...news]));
+window.setInterval(() => {
+  if (!news.size || isAway || !document.body.classList.contains("popped")) return;
+  const view = talk.getBoundingClientRect();
+  markSeen(said().filter((m) => news.has(m.group![0]) && isRead(m, view, SEE_MS, looks)).map((m) => m.group![0]));
+}, SEE_MS);
+
 const list = document.createElement("div");
 const waiting = document.createElement("div");
 const earlier = Object.assign(document.createElement("button"), { className: "earlier", textContent: "Show earlier messages", hidden: true });
@@ -110,7 +174,10 @@ earlier.addEventListener("click", () => {
 });
 // Pictures come in later, and push the end away from under someone who is reading there.
 let followed = true;
-talk.addEventListener("scroll", () => { followed = isAtEnd(); });
+talk.addEventListener("scroll", () => {
+  followed = isAtEnd();
+  guide();
+});
 const following = new ResizeObserver(() => { if (followed) talk.scrollTop = talk.scrollHeight; });
 following.observe(list);
 following.observe(talk);
@@ -120,19 +187,28 @@ async function look(): Promise<void> {
   if (!session || looking || !isOut) return;
   looking = true;
   const from = session;
-  const news = await invoke<News>("chat_read", { session, since: version }).catch(() => undefined);
+  const now = await invoke<News>("chat_read", { session, since: version }).catch(() => undefined);
   looking = false;
   if (from !== session) return look();
   if (!talk.contains(list)) talk.replaceChildren(earlier, list, waiting);
-  if (!news) return tell("This conversation can't be read any more.", true);
+  if (!now) return tell("This conversation can't be read any more.", true);
   const first = !version;
-  if (news.version !== version) {
-    items = merge(news.all ? [] : items, news);
-    version = news.version;
-    draw();
+  const isChanged = now.version !== version;
+  if (isChanged) {
+    items = merge(now.all ? [] : items, now);
+    version = now.version;
   }
+  isAway = now.away;
+  news = new Set(now.unread.map((at) => items[at]).filter((item) => !seen.has(item)));
+  const begins = isArriving ? items.find((item) => news.has(item)) : undefined;
+  line ??= begins;
+  if (isChanged || begins) draw();
   if (first) talk.scrollTop = talk.scrollHeight;
-  about(news);
+  showNews();
+  about(now);
+  isArriving = false;
+  const start = begins && said().find((m) => m.group![0] === begins);
+  if (start && start.getBoundingClientRect().top < talk.getBoundingClientRect().top) goTo(start);
 }
 
 function about(news: News): void {
@@ -156,16 +232,18 @@ function about(news: News): void {
   }
   $("asking").hidden = agent?.doing !== "asking";
   if (agent?.doing === "asking") $("asking").querySelector("span")!.textContent = describe(agent, Date.now());
-  offer(sent.length ? { answers: [], guess: "" } : replies(agent, items, news));
+  offer(sent.length ? NOTHING : replies(agent, items, news));
 }
 
+const NOTHING: Replies = { answers: [], guess: "", question: "" };
 let offered = "";
 let guess = "";
-function offer(now: { answers: string[]; guess: string }): void {
+function offer(now: Replies): void {
   const key = JSON.stringify(now);
   if (key === offered) return;
   offered = key;
   guess = now.guess;
+  $("still").textContent = now.question;
   const follow = isAtEnd();
   const all = [...now.answers, ...(guess ? [guess] : [])];
   $("answers").replaceChildren(...all.map((text) => {
@@ -229,7 +307,7 @@ async function send(quick?: string): Promise<void> {
     if (to === session) {
       draft = { text: kept, pictures: [] };
       field.value = kept;
-      offer({ answers: [], guess: "" });
+      offer(NOTHING);
       if (text) sent.push({ text, after: items.length });
       tell("");
       showDraft();
@@ -272,15 +350,7 @@ document.addEventListener("drop", (e) => {
 
 // ---- the rest ----
 
-big.addEventListener("click", () => {
-  big.hidden = true;
-  field.focus();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  if (big.hidden) tuck(true);
-  else big.hidden = true;
-});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") tuck(true); });
 // The box knows how to ask it: with its options, or what is dangerous about it.
 $("asking").querySelector("button")!.addEventListener("click", () => {
   invoke("dock_open", { session }).then(() => tuck(false), (error) => tell(String(error), true));
@@ -302,6 +372,7 @@ let tucking: number | undefined;
 async function pop(): Promise<void> {
   window.clearTimeout(tucking);
   isOut = true;
+  arrive();
   document.body.classList.add("out", "instant");
   await Promise.race([pick(await invoke<string>("chat_session")), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
   level(await invoke<number>("chat_pop"));
@@ -342,7 +413,6 @@ for (const edge of document.querySelectorAll<HTMLElement>(".edge")) {
 function tuck(refocus: boolean): void {
   if (!isOut) return;
   isOut = false;
-  big.hidden = true;
   document.body.classList.remove("popped", "out", "instant");
   tucking = window.setTimeout(() => { invoke("chat_tuck", { refocus }); }, SLIDE_MS);
 }

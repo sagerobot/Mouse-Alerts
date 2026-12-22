@@ -15,14 +15,14 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 [data-news] .curve { transform: none; }
 [data-news="asking"] { --news: #fab387; }
 [data-news="done"] { --news: #a6e3a1; }
-.out .curve { transform: scale(6, 1.3); opacity: 0; }
+:is(.out, .peeking) .curve { transform: scale(6, 1.3); opacity: 0; }
 
 .agent {
   position: relative; flex: none; width: 100%; height: calc(54px * var(--s)); padding: 0;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   transform: translateX(calc(var(--out) * 110%)); transition: transform 180ms ease-in;
 }
-.out .agent { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
+:is(.out .agent, .peeking .looking) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
 .face {
   position: absolute; left: calc(9px * var(--s)); top: calc(5px * var(--s)); width: calc(44px * var(--s)); height: calc(44px * var(--s));
   display: grid; place-items: center; border-radius: 50%; box-shadow: 0 2px 5px rgba(0, 0, 0, .45);
@@ -45,6 +45,11 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .agent[data-doing="asking"] { --mark: #fab387; }
 .agent[data-doing="done"] { --mark: #a6e3a1; }
 .agent[data-doing="stopped"] { --mark: #9399b2; }
+.count { /* messages not seen yet */
+  position: absolute; left: calc(36px * var(--s)); top: 0; min-width: calc(19px * var(--s)); height: calc(19px * var(--s)); box-sizing: border-box; padding: 0 calc(4px * var(--s));
+  border: 2px solid var(--ma-bg-solid); border-radius: 99px; background: #cba6f7; color: #11111b; font-size: calc(11px * var(--s)); line-height: calc(15px * var(--s)); font-weight: 700; text-align: center;
+}
+.right .count { left: auto; right: calc(36px * var(--s)); }
 .seen .fill { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .seen .on { stroke: currentColor; }
 
@@ -55,7 +60,7 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
   font-size: calc(12px * var(--s)); line-height: 1.4; visibility: hidden; opacity: 0; transition: opacity 120ms;
 }
 .right .card { left: auto; right: 100%; }
-.out .card.shown { visibility: visible; opacity: 1; }
+:is(.out, .peeking) .card.shown { visibility: visible; opacity: 1; }
 .card::before { /* its tail */
   content: ""; position: absolute; left: -5px; top: calc(var(--tail) - 5px); width: 8px; height: 8px; rotate: 45deg;
   background: inherit; border: inherit; border-top: 0; border-right: 0;
@@ -80,6 +85,10 @@ html body { padding: 0; } /* theme.css leaves room for the box's glow, and can l
 .helper { color: color-mix(in srgb, var(--ma-fg) 75%, transparent); }
 .helper b { font-weight: 600; color: var(--ma-fg); }
 .more { opacity: .55; }
+
+.peek { max-height: calc(210px * var(--s)); margin-top: 3px; overflow: hidden; font-size: calc(13px * var(--s)); }
+.peek.cut { mask-image: linear-gradient(#000 78%, transparent); }
+.peeking .card { cursor: pointer; }
 
 .jot { display: none; margin-top: 8px; }
 .jotting .jot { display: block; }

@@ -12,6 +12,8 @@ export type Gist = {
   answers: string[];
   /** It ends by asking for a go-ahead, or something else that "yes" or "no" answers. */
   asks?: "go-ahead" | "yes-no";
+  /** The question it ends with. */
+  question?: string;
 };
 
 /** Up to here a message mostly fits the box, where a headline would only repeat its first line. */
@@ -32,6 +34,7 @@ export function gist(message: string): Gist {
     headline: message.trim().length < SHORT ? undefined : headline(blocks),
     answers: [...new Set([...choices, ...either, ...quoted(blocks.slice(-3))])].slice(0, MAX_ANSWERS),
     asks: !choices.length && !either.length && asked ? asks(asked) : undefined,
+    question: asked,
   };
 }
 

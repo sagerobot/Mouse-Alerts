@@ -150,4 +150,5 @@ document.getElementById("close")!.addEventListener("click", () => close(true));
 window.addEventListener("keydown", (e) => { if (e.key === "Escape") close(true); });
 window.addEventListener("blur", () => close(false));
 
-listen("ma://picture", open).then(open);
+const start = () => open().catch(() => invoke("viewer_closed", { refocus: true })); // no picture after all
+listen("ma://picture", start).then(start);

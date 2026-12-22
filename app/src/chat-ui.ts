@@ -1,5 +1,5 @@
 import type { Agent, Glimpse } from "./dock-ui";
-import { answersFor } from "./gist";
+import { answersFor, gist } from "./gist";
 import { showMarkdown, type MessageHandlers } from "./markdown";
 
 /** One thing in a conversation: `Item` in `transcript`. */
@@ -27,13 +27,17 @@ export type News = {
   quickDefault: boolean;
   /** What the agent expects the user to say. */
   guess?: string | null;
+  /** The places in the conversation of what the user hasn't seen. */
+  unread: number[];
+  /** Nobody has touched the PC for a while. */
+  away: boolean;
 };
 
 export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
   /** Get a picture as a URL to show. */
   picture: (name: string) => Promise<string>;
-  /** Show a picture large. */
-  enlarge: (url: string) => void;
+  /** Show a picture large, starting from the element it is shown in. */
+  enlarge: (name: string, from: HTMLElement) => void;
 };
 
 /** The conversation with `news` in it. Unchanged items stay the same objects. */
@@ -52,14 +56,39 @@ export function groups(items: Item[]): Item[][] {
   return out;
 }
 
-/** One-click replies, as in the box, while it is the user's turn. */
-export function replies(agent: Agent | undefined, items: Item[], news: Omit<News, "items">): { answers: string[]; guess: string } {
-  const last = items.at(-1);
-  if (!agent || agent.doing === "working" || agent.doing === "asking" || !news.writable || !news.quickReplies || last?.who !== "agent") {
-    return { answers: [], guess: "" };
+/** `question`: what they answer, when the agent has said more since. */
+export type Replies = { answers: string[]; guess: string; question: string };
+
+/** What a message asks for, read once: the answers it offers and its question. */
+const asked = new WeakMap<Item, { answers: string[]; question: string }>();
+function asks(item: Item): { answers: string[]; question: string } {
+  let found = asked.get(item);
+  if (!found) {
+    const { answers, asks, question } = gist(item.text);
+    // Halfway through its work, an agent may wonder "Is it the cache?" without asking anyone.
+    found = { answers: answers.length || asks === "go-ahead" ? answersFor(item.text, [], true) : [], question: question ?? "" };
+    asked.set(item, found);
   }
-  const answers = answersFor(last.text, news.quickReplies, news.quickDefault);
-  return { answers, guess: news.guess && !answers.includes(news.guess) ? news.guess : "" };
+  return found;
+}
+
+/**
+ * One-click replies, as in the box, until the user has answered. An agent that asked something often goes
+ * on by itself, when a helper or a job reports back: the question is still open then.
+ */
+export function replies(agent: Agent | undefined, items: Item[], news: Omit<News, "items">): Replies {
+  if (!agent || agent.doing === "asking" || !news.writable || !news.quickReplies) return { answers: [], guess: "", question: "" };
+  const last = items.at(-1);
+  const isTurn = agent.doing !== "working" && last?.who === "agent";
+  const answers = isTurn ? answersFor(last.text, news.quickReplies, news.quickDefault) : [];
+  const guess = isTurn && news.guess && !answers.includes(news.guess) ? news.guess : "";
+  if (isTurn && gist(last.text).question) return { answers, guess, question: "" };
+  for (let i = items.length - 1; i >= 0 && items[i].who !== "user"; i--) {
+    if (items[i].who !== "agent") continue;
+    const open = asks(items[i]);
+    if (open.answers.length) return { answers: open.answers, guess, question: items[i] === last ? "" : open.question };
+  }
+  return { answers, guess, question: "" };
 }
 
 /** Messages the user sent from here that the agent has not read yet: drop those now in `items`. */
@@ -99,7 +128,7 @@ function pictures(names: string[], on: ChatHandlers): HTMLElement {
       on.picture(name).then((url) => { img.src = url; }, () => button.replaceWith(element("span", "missing", "[picture is gone]")));
     }, { rootMargin: "600px" });
     seen.observe(button);
-    button.addEventListener("click", () => { if (img.src) on.enlarge(img.src); });
+    button.addEventListener("click", () => { if (img.src) on.enlarge(name, img); });
     return button;
   }));
 }
@@ -125,22 +154,25 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
   }
   const said = element("div", "ma-md");
   showMarkdown(said, first.text, {
-    openLink: on.openLink, loadPicture: on.picture, viewPicture: (path) => { on.picture(path).then(on.enlarge, () => {}); },
+    openLink: on.openLink, loadPicture: on.picture, viewPicture: on.enlarge,
   });
   return element("div", "agent-said", said, time);
 }
 
+/** What `show` made, with the items in it. */
+export type Shown = HTMLElement & { group?: Item[] };
+
 /** Put `groups` in `target`, reusing what is there already so that open lists, selections and pictures
  *  stay as they are. */
 export function show(target: HTMLElement, list: Item[][], on: ChatHandlers): void {
-  let at = target.firstElementChild as (HTMLElement & { group?: Item[] }) | null;
+  let at = target.firstElementChild as Shown | null;
   for (const group of list) {
     const same = at?.group?.length === group.length && group.every((item, i) => at!.group![i] === item);
     if (same) {
       at = at!.nextElementSibling as typeof at;
       continue;
     }
-    const fresh: HTMLElement & { group?: Item[] } = renderGroup(group, on);
+    const fresh: Shown = renderGroup(group, on);
     fresh.group = group;
     if (at && at.group?.[0].at === group[0].at && at.group[0].who === group[0].who) { // it grew
       if (at.querySelector("details")?.open) fresh.querySelector("details")!.open = true;
@@ -156,4 +188,22 @@ export function show(target: HTMLElement, list: Item[][], on: ChatHandlers): voi
     at.remove();
     at = next;
   }
+}
+
+const READ_MS = 1000;
+const READ_CHAR_MS = 12;
+const READ_MOST_MS = 5000;
+
+/**
+ * Whether the user had the time to see `message`: both its first and its last line were in `view` for
+ * long enough, together or one after the other. Call it every `passed` ms.
+ */
+export function isRead(message: Shown, view: DOMRect, passed: number, kept: WeakMap<Element, { start: number; end: number }>): boolean {
+  const { top, bottom } = message.getBoundingClientRect();
+  const been = kept.get(message) ?? { start: 0, end: 0 };
+  if (top >= view.top - 4 && top < view.bottom) been.start += passed;
+  if (bottom <= view.bottom + 4 && bottom > view.top) been.end += passed;
+  kept.set(message, been);
+  const needed = Math.min(READ_MOST_MS, READ_MS + (message.group?.[0].text.length ?? 0) * READ_CHAR_MS);
+  return Math.min(been.start, been.end) >= needed;
 }
