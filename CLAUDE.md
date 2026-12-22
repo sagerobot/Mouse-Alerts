@@ -294,7 +294,7 @@ command that takes a session looks for that first. Kept in `%APPDATA%\mouse-aler
 ## The project drawer
 
 `drawer.rs` + `drawer.ts`: agents describe buttons and controls for a project in `<project>/.mouse-alerts/drawer.json`;
-the arrow beside the chat only shows for a project that has one. `app/src-tauri/drawer-guide.md` is the format, written
+a project without one has an empty drawer, where the user can ask for it. `app/src-tauri/drawer-guide.md` is the format, written
 for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer::rule` (in the add-ons, next to
 `CHOICES_RULE`) points to it. Change the guide together with the code; a test reads its example.
 

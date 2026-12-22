@@ -34,6 +34,9 @@ main { margin-right: var(--d, 0px); }
 [data-still] #drawer { transition: none; }
 
 #drawer h2 { margin: 0 0 10px; font-size: 1.05em; font-weight: 600; overflow-wrap: anywhere; }
+#drawer p { margin: 0 0 12px; line-height: 1.45; opacity: .8; }
+.make { padding: 8px 14px; border: 0; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+.make:disabled { opacity: .5; }
 .entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(112px * var(--s)), 1fr)); gap: 7px; }
 .entries h3 { margin: 9px 0 0; font-size: .88em; font-weight: 600; opacity: .65; }
 .wide { grid-column: 1 / -1; }

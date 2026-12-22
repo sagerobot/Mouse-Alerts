@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 import { projectDrawer, type Drawer } from "./drawer";
 
 const [aside, tab] = [document.createElement("aside"), document.createElement("button")];
-const on = { send: vi.fn(), write: vi.fn(), room: vi.fn(async () => {}), picture: vi.fn(async () => ""), enlarge: vi.fn() };
+const on = { send: vi.fn(), make: vi.fn(async () => true), canMake: vi.fn(() => true), write: vi.fn(), room: vi.fn(async () => {}), picture: vi.fn(async () => ""), enlarge: vi.fn() };
 let file: Drawer | null;
 const button = (text: string) => [...aside.querySelectorAll("button")].find((b) => b.textContent!.includes(text))!;
 const doings = () => invoke.mock.calls.filter(([what]) => what !== "drawer");
@@ -36,7 +36,24 @@ test("a request goes to the agent, and mistakes show", async () => {
   expect(aside.textContent).toContain("There is no type");
 });
 
-test("only a project with a drawer has the arrow, and each stays open or shut", async () => {
+test("a project without a drawer can ask for one, a chat without a project has none", async () => {
+  const tab = document.createElement("button");
+  const drawer = projectDrawer(aside, tab, on);
+  file = { project: "p", items: [], missing: true };
+  on.canMake.mockReturnValueOnce(false);
+  await drawer.look("mine");
+  expect(tab.hidden).toBe(true);
+  await drawer.look("s");
+  expect(tab.hidden).toBe(false);
+  button("Ask your agent").click();
+  await vi.waitFor(() => expect(aside.textContent).toContain("on it"));
+  expect(on.make).toHaveBeenCalledOnce();
+  file = { project: "p", items: [{ type: "ask", label: "Test it", text: "x" }] };
+  await drawer.look("s");
+  expect(button("Test it")).toBeTruthy();
+});
+
+test("a chat without a project has no arrow, and each drawer stays open or shut", async () => {
   const drawer = projectDrawer(aside, tab, on);
   file = null;
   await drawer.look("none");

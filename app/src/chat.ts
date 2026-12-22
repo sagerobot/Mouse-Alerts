@@ -379,7 +379,6 @@ $("more").addEventListener("click", () => {
       tuck(true);
     }),
   ];
-  if (writable && !drawer.has()) all.push(choice("Make a drawer", "buttons and controls for this project", makeDrawer));
   if (!isClaude) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
   if (agent.pc) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("pc_notes").catch((error) => tell(String(error), true)); }));
   if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
@@ -388,8 +387,8 @@ $("more").addEventListener("click", () => {
   openSheet(name(agent), ...all);
 });
 
-async function makeDrawer(): Promise<void> {
-  send(`Make a drawer for this project: buttons and controls beside this chat that I can use. Read ${await invoke<string>("drawer_guide")} for how, and check there that the project's icon is in the right place. `
+async function makeDrawer(): Promise<boolean> {
+  return send(`Make a drawer for this project: buttons and controls beside this chat that I can use. Read ${await invoke<string>("drawer_guide")} for how, and check there that the project's icon is in the right place. `
     + "Look at what there is to launch, open or adjust here, put the few most useful things in, and tell me what they do.");
 }
 
@@ -920,6 +919,11 @@ rightClickPastes();
 
 const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
   send,
+  make: makeDrawer,
+  canMake() {
+    const agent = agents.find((a) => a.session === session);
+    return !!agent && !agent.pc && !agent.room && !agent.resting;
+  },
   write(text) {
     field.value = draft.text = text;
     showDraft();

@@ -30,11 +30,15 @@ export type Entry = {
   at?: number;
   path?: string;
 };
-export type Drawer = { project: string; title?: string; error?: string; items: Entry[] };
+export type Drawer = { project: string; title?: string; error?: string; items: Entry[]; /** There is no file yet. */ missing?: boolean };
 
 export type DrawerHandlers = {
   /** To the agent whose chat is open. */
   send(text: string): void;
+  /** Ask that agent to make a drawer. False if it didn't get that. */
+  make(): Promise<boolean>;
+  /** Whether that chat is one of a project, with an agent that could make one. */
+  canMake(): boolean;
   /** Put this in the field, for the user to go on with. */
   write(text: string): void;
   /** Make room of so many px beside the chat. */
@@ -73,6 +77,8 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
   /** The one the user has to agree to first. */
   let sure = "";
   let isHeld = false;
+  /** The project whose agent was asked to make one. */
+  let asked = "";
   const wrong = new Map<string, string>();
   const pictures = new Map<string, Promise<string>>();
 
@@ -177,17 +183,28 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
     return whole;
   }
 
+  function empty(): HTMLElement[] {
+    if (asked === now!.project) return [element("p", "", "Your agent is on it. The buttons show up here when they are ready.")];
+    const make = button("make", async () => {
+      make.disabled = true;
+      if (await on.make()) asked = now?.project ?? "";
+      drawn = "";
+      draw();
+    }, "Ask your agent to fill it");
+    return [element("p", "", "This project's drawer is empty. Your agent can put buttons in it: to start your app, open a folder, change a setting, or send a request you often make."), make];
+  }
+
   function draw(): void {
     if (!now || isHeld) return;
-    const stamp = JSON.stringify([now, sure, [...wrong], Math.floor(Date.now() / 60_000)]);
+    const stamp = JSON.stringify([now, sure, asked, [...wrong], Math.floor(Date.now() / 60_000)]);
     if (stamp === drawn) return;
     drawn = stamp;
     const at = drawer.scrollTop;
     const { error } = now;
     const guide = () => invoke<string>("drawer_guide");
     drawer.replaceChildren(
-      element("h2", "", words(now.title) || "This project"),
-      ...(error ? [element("div", "wrong", error), button("ask-for", async () => on.send(`The drawer of this project doesn't work: ${error}. Fix it. ${await guide()} says how it should be.`), "Ask the agent to fix it")]
+      element("h2", "", words(now.title) || (now.missing ? "Drawer" : "This project")),
+      ...(now.missing ? empty() : error ? [element("div", "wrong", error), button("ask-for", async () => on.send(`The drawer of this project doesn't work: ${error}. Fix it. ${await guide()} says how it should be.`), "Ask the agent to fix it")]
         : [element("div", "entries", ...now.items.map(entry)),
           button("ask-for", async () => on.write(`Change this project's drawer (${await guide()} says how): `), "Ask for something else here…")]));
     drawer.scrollTop = at;
@@ -225,7 +242,8 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
     }
     const found = which ? await invoke<Drawer | null>("drawer", { session: which }).catch(() => null) : null;
     if (which !== session) return;
-    now = found;
+    now = found?.missing && !on.canMake() ? null : found;
+    if (now && !now.missing && asked === now.project) asked = "";
     draw();
     await settle();
   }
@@ -238,5 +256,5 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
   });
   window.addEventListener("pointerup", () => { isHeld = false; });
 
-  return { look, has: () => !!now };
+  return { look };
 }

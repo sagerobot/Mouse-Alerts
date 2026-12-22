@@ -224,11 +224,14 @@ async fn project_of(app: &AppHandle, session: &str) -> Option<PathBuf> {
     tauri::async_runtime::spawn_blocking(move || home_of(Path::new(&folder))).await.ok().flatten()
 }
 
-/// The drawer of the project of `session`: `Drawer` in `drawer.ts`. Null when it has none.
+/// The drawer of the project of `session`: `Drawer` in `drawer.ts`. Null when there is no project.
 #[tauri::command]
 pub async fn drawer(app: AppHandle, session: String) -> Value {
-    let Some(project) = project_of(&app, &session).await else { return Value::Null };
+    let Some(folder) = crate::icons::folder_of(&app, &session).await else { return Value::Null };
     let look = move || {
+        let Some(project) = home_of(Path::new(&folder)) else {
+            return json!({ "project": crate::icons::root(Path::new(&folder)), "items": [], "missing": true });
+        };
         let mut drawer = items(&project).unwrap_or_else(|error| json!({ "items": [], "error": error }));
         let agreed = agreed().remove(&*project.to_string_lossy()).unwrap_or_default();
         let runs = app.state::<Drawers>().runs.lock().unwrap().clone();

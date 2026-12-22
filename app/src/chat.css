@@ -130,11 +130,11 @@ textarea { scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) tr
 textarea:focus { outline: 2px solid var(--cat); outline-offset: -1px; }
 textarea::placeholder { color: var(--ma-fg); opacity: .55; }
 textarea:disabled { border-style: dashed; background: none; }
-.entry { position: relative; }
-.entry textarea { padding-right: 46px; }
-[data-voice] .entry textarea:has(+ .mic) { padding-right: 80px; }
-.entry > button { position: absolute; right: 7px; bottom: 6px; margin: 0; }
-.entry > .mic { right: 41px; margin: 0; }
+.writing { position: relative; }
+.writing textarea { padding-right: 46px; }
+[data-voice] .writing textarea:has(+ .mic) { padding-right: 80px; }
+.writing > button { position: absolute; right: 7px; bottom: 6px; margin: 0; }
+.writing > .mic { right: 41px; margin: 0; }
 .attach { box-sizing: border-box; width: 30px; height: 30px; padding: 6px; border: 0; border-radius: 50%; background: none; color: inherit; opacity: .7; cursor: pointer; }
 .attach:hover { opacity: 1; background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
 .attach svg { display: block; width: 100%; height: 100%; }
