@@ -10,7 +10,8 @@ import { halfAt, inOrder, type Half, type Halves } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
 import { fanOut, renderStacks, stayInside } from "./stack";
-import { feel, onGrip, pause, pulledOut, REACH_PX, roomFor, showSwells, swells, type Area } from "./swell";
+import { feel, middleOf, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves, showSwells, swells, talks, type Area } from "./swell";
+import { lookPicker } from "./look-picker";
 import { rightClickPastes } from "./paste";
 
 type State = Look & { agents: Agent[]; place: Place | null; halves: Halves };
@@ -62,9 +63,11 @@ const status = document.createElement("div");
 status.setAttribute("role", "status");
 const remove = Object.assign(document.createElement("button"), { type: "button", textContent: "Remove bubble" });
 const end = Object.assign(document.createElement("button"), { type: "button" });
+const restyle = Object.assign(document.createElement("button"), { type: "button", textContent: "Name and color" });
+const looks = Object.assign(document.createElement("div"), { className: "looks" });
 const jotTools = Object.assign(document.createElement("div"), { className: "jot-tools" });
-jotTools.append(remove, end);
-jot.append(field, micButton(field, (text, failed) => { if (jotting) say(text, failed); }), status, jotTools);
+jotTools.append(restyle, remove, end);
+jot.append(field, micButton(field, (text, failed) => { if (jotting) say(text, failed); }), status, jotTools, looks);
 /** The messages the user hasn't seen, and under them the to-do list and helpers. */
 const list = Object.assign(document.createElement("div"), { className: "notes" });
 const allRead = Object.assign(document.createElement("button"), { className: "all-read", type: "button", textContent: "Mark all read", hidden: true });
@@ -168,6 +171,7 @@ async function refresh(): Promise<void> {
   scale = state.textScale;
   halves = state.halves ?? "edge";
   applyLook(state);
+  setCurves(state.curves);
   applyPlace(state.place);
   const fanned = dock.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;
   for (const old of dock.querySelectorAll(".stack, .tools")) old.remove();
@@ -177,6 +181,7 @@ async function refresh(): Promise<void> {
   arrange();
   dock.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
   showCard();
+  if (isPeeking()) comeFromSwell();
   await fit();
   showSwells(agents, dock, {
     isCorner: isIn("corner"), isFlat: isIn("flat"), isRight: isIn("right"), isLow: isIn("bottom"), length: isIn("flat") ? dock.offsetWidth : dock.offsetHeight,
@@ -408,7 +413,8 @@ function markRead(ids: string[]): void {
 /** Where the window takes clicks meanwhile: the card, the bubble, and the edge that brings out the others. */
 function aim(): void {
   const all = dock.getBoundingClientRect();
-  const [low, right, thin] = [isIn("bottom"), isIn("right"), isIn("corner") ? EDGE_CORNER_PX : EDGE_PX];
+  const swelling = roomFor(agents);
+  const [low, right, thin] = [isIn("bottom"), isIn("right"), isIn("corner") ? (swelling ? CURVE_CORNER_PX : EDGE_CORNER_PX) : Math.max(swelling, EDGE_PX)];
   const edge = isIn("corner") ? new DOMRect(right ? innerWidth - thin : 0, low ? innerHeight - thin : 0, thin, thin)
     : isIn("flat") ? new DOMRect(all.x, low ? innerHeight - thin : 0, all.width, thin)
     : new DOMRect(right ? innerWidth - thin : 0, all.y, thin, all.height);
@@ -451,11 +457,34 @@ async function peekAlone(which: Peek): Promise<void> {
   if (peek !== which) return;
   document.body.classList.remove("out");
   fanOut(dock, null);
-  document.body.classList.add("peeking");
   lookAt(which.session);
+  comeFromSwell();
+  document.body.classList.add("peeking");
+  talks(which.session);
   showCard();
   endPeekIn(readingTime(which.messages));
   window.setTimeout(() => { if (peek === which && isPeeking()) aim(); }, GUARD_MS);
+}
+
+/** The bubble that talks comes out of its swell, and goes back into it. */
+function comeFromSwell(): void {
+  const stack = dock.querySelector<HTMLElement>(".stack:has(.looking)");
+  const from = looking && middleOf(looking);
+  if (!stack || !from || document.querySelector("[data-still]")) return;
+  const all = dock.getBoundingClientRect();
+  const [x, y] = [from[0] - all.x - stack.offsetLeft - stack.offsetWidth / 2, from[1] - all.y - stack.offsetTop - stack.offsetHeight / 2];
+  stack.style.transition = "none";
+  stack.style.setProperty("--away", `translate(${x}px, ${y}px) scale(.2)`);
+  stack.classList.add("from-swell");
+  void stack.offsetWidth; // it starts from there
+  stack.style.transition = "";
+}
+/** All bubbles come from the edge again. */
+function comeFromEdge(): void {
+  for (const stack of dock.querySelectorAll<HTMLElement>(".from-swell")) {
+    stack.classList.remove("from-swell");
+    stack.style.removeProperty("--away");
+  }
 }
 
 function endPeekIn(ms: number): void {
@@ -473,6 +502,7 @@ function endPeekIn(ms: number): void {
 function endPeek(): void {
   window.clearTimeout(ending);
   peek = undefined;
+  talks(undefined);
   if (!isPeeking()) return;
   document.body.classList.remove("peeking");
   clicks(null);
@@ -515,6 +545,7 @@ async function startJotting(session: string): Promise<void> {
   jotting = true;
   document.body.classList.add("jotting");
   field.value = drafts.get(session) ?? "";
+  looks.replaceChildren();
   end.textContent = "End session";
   const agent = agents.find((a) => a.session === session);
   end.hidden = !!agent?.resting || !!agent?.room;
@@ -555,6 +586,16 @@ async function send(): Promise<void> {
   }
 }
 
+restyle.addEventListener("click", () => {
+  const agent = agents.find((a) => a.session === looking);
+  if (looks.childElementCount || !agent) looks.replaceChildren();
+  else {
+    looks.append(lookPicker(agent, (error) => say(error, true)));
+    looks.querySelector("input")!.focus();
+  }
+  showCard();
+});
+looks.addEventListener("keydown", (e) => { if (e.key === "Escape") stopJotting(true); });
 remove.addEventListener("click", () => {
   invoke("dock_hide", { session: looking });
   stopJotting(true);
@@ -612,6 +653,7 @@ async function comeOut(): Promise<void> {
     roomy = true;
     await fit(); // or they would slide out of a window that can't show them yet
   }
+  comeFromEdge();
   document.body.classList.add("out");
 }
 dock.addEventListener("mouseleave", leave);
@@ -630,6 +672,7 @@ function tuckIn(): void {
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
     roomy = false;
+    comeFromEdge();
     fit();
   }, SLIDE_MS);
 }

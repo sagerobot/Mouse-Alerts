@@ -1,0 +1,112 @@
+destructive_patterns = [
+    "rm ",
+    "rmdir",
+    "rd ",
+    "del ",
+    "erase ",
+    "ri ",
+    "remove-item",
+    "clear-content",
+    "truncate",
+    "shred ",
+    "-delete ",
+    "format-volume",
+    "mkfs",
+    "dd if=",
+]
+git_patterns = [
+    "push --force",
+    "push -f",
+    "reset --hard",
+    "git clean",
+    "branch -d",
+    "push --delete",
+    "tag -d",
+]
+system_patterns = [
+    "npm install",
+    "npm i ",
+    "pnpm install",
+    "pnpm add",
+    "yarn add",
+    "bun add",
+    "bun install",
+    "pip install",
+    "uv add",
+    "cargo install",
+    "winget install",
+    "choco install",
+    "scoop install",
+    "install-module",
+    "curl ",
+    "curl.exe",
+    "wget ",
+    "invoke-webrequest",
+    "iwr ",
+    "invoke-restmethod",
+    "irm ",
+    "invoke-expression",
+    "iex ",
+    "sudo ",
+    "reg add",
+    "reg delete",
+    "sc delete",
+    "sc stop",
+    "new-service",
+    "setx ",
+]
+secret_patterns = [
+    ".env",
+    ".credentials",
+    "id_rsa",
+    ".pem",
+    ".key",
+    "secrets",
+]
+path_tools = [
+    "Write",
+    "Edit",
+    "NotebookEdit",
+]
+suppress_in_vscode = false
+theme = "brutal"
+reduce_motion = false
+text_scale = 1.25
+sound_enabled = true
+sound_only_when_away = true
+launch_at_login = false
+pause_on_alert = false
+exit_fullscreen_on_alert = false
+game_mode = true
+keep_spotify_playing = true
+answer_from_box = true
+dock = true
+agent_choices = true
+suppress_on_background_tasks = true
+subagent_alerts = false
+codex_cloud_enabled = false
+theme_faithful = false
+sound_volume = 0.3
+sound_chime = "chime"
+
+[quick_reply]
+enabled = true
+button = "mb5"
+default = ["my reply"]
+rule = []
+
+[quick_reply.ai]
+enabled = false
+base_url = "http://localhost:1234/v1"
+model = ""
+api_key = ""
+
+[quick_reply.judge]
+base_url = ""
+model = ""
+api_key = ""
+
+[quick_reply.enhance]
+enabled = false
+max_questions = 4
+

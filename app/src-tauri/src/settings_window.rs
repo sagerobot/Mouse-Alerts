@@ -79,6 +79,10 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
         "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
+        "curve_style" => { if let Ok(s) = serde_json::from_value(value.clone()) { cfg.curves.style = s; } }
+        "curve_shape" => { if let Ok(s) = serde_json::from_value(value.clone()) { cfg.curves.shape = s; } }
+        "curve_size"  => { if let Some(n) = value.as_f64() { cfg.curves.size = n; } }
+        "curve_pull"  => { if let Some(n) = value.as_f64() { cfg.curves.pull = n; } }
         "turns"            => { if let Some(b) = value.as_bool() { cfg.turns.on = b; } }
         "light_on_battery" => { if let Some(b) = value.as_bool() { cfg.turns.light_on_battery = b; } }
         "most_jobs"        => { if let Some(n) = value.as_str().and_then(|s| s.parse().ok()) { cfg.turns.most_jobs = n; } }
@@ -136,6 +140,10 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "dockMessages": cfg.dock_messages,
         "pcAgent": cfg.pc_agent,
         "dockHalves": cfg.dock_halves,
+        "curveStyle": cfg.curves.style,
+        "curveShape": cfg.curves.shape,
+        "curveSize": cfg.curves.size,
+        "curvePull": cfg.curves.pull,
         "agentChoices": cfg.agent_choices,
         "turns": cfg.turns.on,
         "lightOnBattery": cfg.turns.light_on_battery,
@@ -201,7 +209,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") {
+    if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" || key == "turns" {

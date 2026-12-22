@@ -23,6 +23,7 @@ import { fanOut, groups as spots, renderStacks, stayInside } from "./stack";
 import { projectDrawer } from "./drawer";
 import { rightClickPastes } from "./paste";
 import { Stay } from "./stay";
+import { lookPicker } from "./look-picker";
 
 type State = Look & { agents: Agent[]; place: DockPlace | null };
 type Draft = { text: string; pictures: Picture[] };
@@ -102,7 +103,21 @@ async function refresh(): Promise<void> {
   nav.replaceChildren(...renderStacks(agents, bubbles, fanned, session), tools);
   nav.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
   document.body.style.setProperty("--count", String(spots(agents).length));
+  uncover();
 }
+
+/** The bubbles go before what is at the ends of their strip. */
+function uncover(): void {
+  const { classList } = document.body;
+  classList.remove("tight", "tighter");
+  const isCovered = () => {
+    const all = [...$("agents").children].map((e) => e.getBoundingClientRect());
+    return [$("meters"), $("media")].map((e) => e.getBoundingClientRect())
+      .some((r) => r.width && all.some((b) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top));
+  };
+  for (const how of ["tight", "tighter"]) if (isCovered()) classList.add(how);
+}
+window.addEventListener("resize", uncover);
 $("agents").addEventListener("mouseover", (e) => fanOut($("agents"), (e.target as Element).closest(".agent")));
 $("agents").addEventListener("mouseleave", () => fanOut($("agents"), null));
 
@@ -357,6 +372,7 @@ $("more").addEventListener("click", () => {
   const busy = agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "";
   const isClaude = last.agent === "claude";
   const all = [
+    choice("Name and color…", "only this chat", chooseLook),
     choice("Change icon…", "for all chats of this project", chooseIcon),
     choice("Remove bubble", agent.pc ? "the settings bring it back" : "it goes on; you find it under earlier chats", async () => {
       await invoke("dock_hide", { session });
@@ -403,6 +419,14 @@ async function restart(inTerminal: boolean): Promise<void> {
 function openInTerminal(): void {
   invoke("open_in_terminal", { session, folder: last?.folder ?? "", agent: last?.agent ?? "omp" })
     .catch((error) => tell(String(error), true));
+}
+
+function chooseLook(): void {
+  const agent = agents.find((a) => a.session === session);
+  if (!agent) return;
+  const picker = lookPicker(agent, (error) => tell(error, true));
+  openSheet("Name and color", picker);
+  picker.querySelector("input")!.focus();
 }
 
 function chooseIcon(): void {
@@ -599,6 +623,8 @@ function about(news: News): void {
   const past = pasts.find((p) => p.session === session);
   if (!agent && !past && !pasts.length) loadPasts(); // for its title
   $("name").textContent = agent ? name(agent) : past ? `${folderName(past.cwd)} · ${titleOf(past)}` : folderName(news.folder ?? "");
+  $("name").classList.toggle("tinted", agent?.tint != null);
+  if (agent?.tint != null) $("name").style.setProperty("--tint-hue", String(agent.tint));
   $("doing").textContent = agent ? doingNow(agent, news.work, Date.now()) : "Not running";
   $("doing").dataset.doing = agent?.doing ?? "";
   $("terminal").hidden = !agent || !!news.background;

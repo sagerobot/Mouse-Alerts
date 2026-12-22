@@ -6,7 +6,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 **[Download](https://github.com/sagerobot/Mouse-Alerts/releases/latest)** · **[Try it on the page](https://sagerobot.onrender.com/practical/mouse-alerts/)** (the real boxes, in your browser)
 
-![The bubbles at the edge of the screen, one agent's to-do list, and an approval box, all over a movie](docs/images/overview.webp)
+![A curve for each chat at the edge of the screen, one agent telling what it did, and an approval box, all over a movie](docs/images/overview.webp)
 
 ---
 
@@ -43,12 +43,12 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ![One agent's whole chat, popped out of the dock](docs/images/chat.webp)
 
-- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve for each chat that has something for you, each in its own color; the bubble has a ring of the same color. A chat that only said something breathes slowly. One that finished is bigger, one that needs you bigger still, and if you left its box it breathes more often and sends out a ripple. Bring the mouse near and the closest one reaches out to it, to show how many messages wait and whether the agent needs you (!) or is finished (✓). Click it to open that chat.
+- **Push the mouse to the left edge** and a bubble slides out for each session: working, needs you, finished or stopped. The rest of the time nothing shows, except a small curve for each chat that has something for you, each in its own color; the bubble has a ring of the same color. When an agent says something, its bubble comes out of its curve and goes back into it. A chat that only said something breathes slowly. One that finished is bigger, one that needs you bigger still, and if you left its box it breathes more often and sends out a ripple. Bring the mouse near and the closest one reaches out to it, to show how many messages wait and whether the agent needs you (!) or is finished (✓). Click it to open that chat. How the curves move, their shape, their size and how strongly the mouse pulls are in the settings under **Bubbles and chat**, with a sample to try.
 - **Point at a bubble** to see what it is doing right now. The half by the screen edge shows its to-do list and what each helper is up to; the other half shows its messages. Hold **Shift** for both. In the settings you can keep the to-do list on the left half, or turn the halves off.
 - **The line above the message field** in the chat shows how far the agent is and who is helping. Click it for the whole plan, and for each helper its task, its current step and what it reported.
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send, and it tucks itself away once your mouse leaves, or pin it to keep it open. Drag its edges to resize it. Open a step to see the exact command, its output, or the lines it changed.
 - **Approve and answer right there.** While the bubbles or the chat are out, no box pops up at your mouse. An arrow points at the bubble that needs you instead. If you leave without looking at it, the box comes after a few seconds.
-- **Right-click it** for a quick message, without opening the chat, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
+- **Right-click it** for a quick message, without opening the chat, to give that chat a name and a color, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
 - **My PC** is an agent without a project, always first in the row. Ask it anything, have it find a file, look into your other chats or pass one of them a message. It can open a new chat in any of your projects, and knows how Mouse Alerts works. It may look at everything, but asks before it changes, runs or sends anything. It keeps a small notes file about how you like things. Needs OMP; you can take it out in the settings under **Bubbles and chat**.
 - **Several agents in one project** lie on top of each other in one spot. Point at it and they spread out, each with two letters of what it is about. The one that needs you is on top.
 - **Catch me up:** with more than 10 unread messages in a chat, this button shows beside **Mark all read**. It asks the agent for a short summary of what you missed, and marks it all read.
@@ -63,12 +63,12 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **Nothing goes by unseen.** A number on the bubble counts the messages you haven't seen, and the chat opens at the first one. A message counts as seen once it has been on your screen long enough to read.
 - **What agents say as they work** pops up beside their bubble for a few seconds, starting with their answer to you. Point at a message to mark it as read, or at a bubble to list all you haven't seen. It doesn't take the keyboard, and clicks around it go to what is under it. You can turn the progress updates off under **Focus**.
 - **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
-- **Pause what you're watching** from the corner of the chat: it shows what is playing, with a pause button.
+- **Pause what you're watching** from the corner of the chat: it shows the logo of what is playing, like YouTube or Spotify, with a pause button.
 - **The chat keeps the keyboard** when another program comes in front by itself, for example when an agent opens a page in your browser. It still goes away when you click somewhere else.
 - **Click a picture** in the chat to pop it out over the screen. The chat stays out behind it. Scroll to zoom, drag to move around.
 - It works over fullscreen video and stays out of fullscreen games. Drag the small bar next to the bubbles to move them to another edge, or into a corner, where they fan out. You can turn them off in the settings.
 
-![A quick message to one agent](docs/images/quick-message.webp)
+![A quick message to one agent, with a name and a color for its chat](docs/images/quick-message.webp)
 
 ### OMP without a terminal
 

@@ -40,9 +40,13 @@ pub async fn show_welcome(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(LABEL) {
         return win.set_focus().map_err(|e| e.to_string());
     }
+    // As tall as it likes, but a small laptop has less: its title bar and the taskbar need room as well.
+    const TALL: f64 = 700.0;
+    const TITLE_BAR: f64 = 40.0;
+    let room = app.primary_monitor().ok().flatten().map_or(TALL, |m| m.work_area().size.height as f64 / m.scale_factor() - TITLE_BAR);
     WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("welcome.html".into()))
         .title("Welcome to Mouse Alerts")
-        .inner_size(600.0, 700.0)
+        .inner_size(600.0, TALL.min(room))
         .resizable(false)
         .maximizable(false)
         .center()

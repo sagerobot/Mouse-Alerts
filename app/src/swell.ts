@@ -36,23 +36,46 @@ const ARC_APART_PX = 14;
 const ARC_ALL_PX = 28;
 const ARC_BASE_PX = 8;
 
+/** How the user wants them: `Curves` in `classify`. */
+export type Curves = { style: "still" | "calm" | "normal" | "lively"; shape: "soft" | "round" | "sharp"; size: number; pull: number };
+/** How much further and faster they breathe, how soon a spring comes to rest, and the push that something new gives. */
+const STYLES = {
+  still: { more: 0, takes: 1, every: 1, damp: 30, rest: 26, push: 0 },
+  calm: { more: .6, takes: 1.3, every: 1.6, damp: 28, rest: 24, push: 25 },
+  normal: { more: 1, takes: 1, every: 1, damp: 20, rest: 15, push: 55 },
+  lively: { more: 1.7, takes: .8, every: .55, damp: 11, rest: 8, push: 95 },
+};
+/** The foot of one, from its middle (0) to where it ends (1), and how broad the part is that the mouse pulls out. */
+const SHAPES = {
+  soft: { foot: (u: number) => (1 - u * u) ** 2, broad: 1 },
+  round: { foot: (u: number) => (1 - u ** 4) ** 1.5, broad: 1.5 },
+  sharp: { foot: (u: number) => (1 - u) ** 2 * (1 + .6 * u), broad: .6 },
+};
+let curves: Curves = { style: "normal", shape: "soft", size: 1, pull: 1 };
+export function setCurves(to: Curves | undefined): void {
+  if (to) curves = to;
+}
+const sized = (level: Level) => ({ wide: LEVELS[level].wide * curves.size, more: LEVELS[level].more * curves.size * STYLES[curves.style].more });
+const timed = (level: Level) => ({ takes: LEVELS[level].takes * STYLES[curves.style].takes, every: LEVELS[level].every * STYLES[curves.style].every });
+
 /** How wide the edge has to feel the mouse for these. */
 export const roomFor = (agents: Agent[]): number => {
-  const { wide, more } = LEVELS[Math.max(0, ...agents.map(levelOf))];
+  const { wide, more } = sized(Math.max(0, ...agents.map(levelOf)) as Level);
   return wide && Math.ceil(wide + more + RIPPLE_PX);
 };
 /** How far the window reaches from the edge, for what the mouse pulls out. */
 export const REACH_PX = 100;
 
-const HUES = [205, 330, 45, 155, 268, 12, 85, 182];
+export const HUES = [205, 330, 45, 155, 268, 12, 85, 182];
 const KEPT = "tints";
 
-/** A color for each chat, which it keeps for as long as it is open. No two have the same while there are enough. */
-export function tints(sessions: string[], known: Record<string, number>): Record<string, number> {
+/** A color for each chat, which it keeps for as long as it is open. No two have the same while there are enough; `taken` are
+ *  those the user gave to others. */
+export function tints(sessions: string[], known: Record<string, number>, taken: number[] = []): Record<string, number> {
   const out = Object.fromEntries(sessions.filter((s) => s in known).map((s) => [s, known[s]]));
   for (const s of sessions) {
     if (s in out) continue;
-    const used = Object.values(out);
+    const used = [...Object.values(out), ...taken];
     const times = (hue: number) => used.filter((u) => u === hue).length;
     out[s] = HUES.reduce((best, hue) => (times(hue) < times(best) ? hue : best));
   }
@@ -61,10 +84,14 @@ export function tints(sessions: string[], known: Record<string, number>): Record
 
 let colors: Record<string, number> | undefined;
 function colorsOf(agents: Agent[]): Record<string, number> {
-  const before = colors ?? JSON.parse(localStorage.getItem(KEPT) ?? "{}") as Record<string, number>;
-  colors = tints(agents.map((a) => a.session), before);
-  if (JSON.stringify(colors) !== JSON.stringify(before)) localStorage.setItem(KEPT, JSON.stringify(colors));
-  return colors;
+  const own = agents.filter((a) => a.tint != null);
+  const others = agents.filter((a) => a.tint == null).map((a) => a.session);
+  if (others.length) {
+    const before = colors ?? JSON.parse(localStorage.getItem(KEPT) ?? "{}") as Record<string, number>;
+    colors = tints(others, before, own.map((a) => a.tint!));
+    if (JSON.stringify(colors) !== JSON.stringify(before)) localStorage.setItem(KEPT, JSON.stringify(colors));
+  }
+  return { ...(others.length && colors), ...Object.fromEntries(own.map((a) => [a.session, a.tint!])) };
 }
 
 export type Swell = { session: string; level: Level; asks: boolean; unread: number; at: number; wide: number };
@@ -76,7 +103,7 @@ export function layOut(agents: Agent[], length: number, isCorner: boolean): Swel
   const shown = waiting.filter((s) => picked.has(s));
   const [most, all] = isCorner ? [ARC_APART_PX, ARC_ALL_PX] : [APART_PX, Math.max(0, length - 2 * HALF_PX)];
   const apart = Math.min(most, all / Math.max(1, shown.length - 1));
-  return shown.map((s, i) => ({ ...s, at: (i - (shown.length - 1) / 2) * apart, wide: LEVELS[s.level].wide }));
+  return shown.map((s, i) => ({ ...s, at: (i - (shown.length - 1) / 2) * apart, wide: sized(s.level).wide }));
 }
 
 /** The mouse pulls from this far, in px from the edge. */
@@ -91,20 +118,24 @@ const BEAM = 1.5;
 export function pulls(at: number[], along: number, out: number, isCorner: boolean): number[] {
   const apart = at.length > 1 ? at[1] - at[0] : isCorner ? ARC_APART_PX : APART_PX * 1.3;
   const near = Math.min(1, Math.max(0, (PULL_FROM_PX - out) / (PULL_FROM_PX - PULL_FULL_PX)));
-  return at.map((a) => PULL_PX * near * near * (3 - 2 * near) * Math.max(0, 1 - ((along - a) / apart / BEAM) ** 2) ** 3);
+  return at.map((a) => PULL_PX * curves.pull * near * near * (3 - 2 * near) * Math.max(0, 1 - ((along - a) / apart / BEAM) ** 2) ** 3);
 }
 
 // ---- drawing them ----
 
 export const swells = Object.assign(document.createElement("canvas"), { className: "swells" });
 
-type Edge = { isCorner: boolean; isFlat: boolean; isRight: boolean; isLow: boolean; length: number };
+type Edge = { isCorner: boolean; isFlat: boolean; isRight: boolean; isLow: boolean; length: number;
+  /** In the settings, where no bubbles come out over them. */
+  isSample?: boolean };
 type Fluid = Swell & {
   hue: number;
   /** How far the mouse pulls it, how far it has come and how fast; and how far its tip leans to one side. */
   target: number; pull: number; speed: number; tip: number;
-  /** 0 to 1: how much of it is there yet. */
-  grown: number; isLeaving: boolean;
+  /** Where it belongs along the edge. */
+  home: number;
+  /** How far it sticks out by now, and how fast that changes. */
+  size: number; growth: number; isLeaving: boolean;
   breath: number; next: number;
 };
 
@@ -140,9 +171,9 @@ function place([x, y]: [number, number]): [number, number] {
 function surface(f: Fluid, along: number, wide: number, stretch: number): number {
   const half = (edge.isCorner ? ARC_HALF_PX : HALF_PX) * stretch;
   const u = Math.min(1, Math.abs(along - f.at) / half);
-  const foot = (1 - u * u) ** 2;
-  const peak = 1 + ((along - f.at - f.tip) / (edge.isCorner ? 12 : 21)) ** 2;
-  return (wide * foot + f.pull * foot ** .5 * peak ** -1.5) * f.grown;
+  const { foot, broad } = SHAPES[curves.shape];
+  const peak = 1 + ((along - f.at - f.tip) / (edge.isCorner ? 12 : 21) / broad) ** 2;
+  return Math.min(REACH_PX - 2, wide * foot(u) + f.pull * (1 - u * u) * peak ** -1.5);
 }
 
 function shape(f: Fluid, wide: number, stretch = 1): Path2D {
@@ -156,8 +187,8 @@ function shape(f: Fluid, wide: number, stretch = 1): Path2D {
 }
 
 /** Pulled out this far, one shows what waits in it, and a click opens it. */
-const OPENS_PX = 28;
-const furthest = () => [...fluids.values()].filter((f) => !f.isLeaving && f.pull > OPENS_PX).sort((a, b) => b.pull - a.pull).at(0);
+const opensAt = () => Math.max(12, Math.min(28, PULL_PX * curves.pull * .44));
+const furthest = () => [...fluids.values()].filter((f) => !f.isLeaving && f.pull > opensAt()).sort((a, b) => b.pull - a.pull).at(0);
 
 /** The chat that is pulled out now. */
 export const pulledOut = () => (isOut() ? undefined : furthest()?.session);
@@ -174,7 +205,7 @@ function grip(): Area[] {
     let row: Area | undefined;
     for (let x = 0; x < width(); x += CELL_PX) {
       const [along, out] = place([x + CELL_PX / 2, y + CELL_PX / 2]);
-      if (out >= surface(f, along, f.wide, 1)) row = undefined;
+      if (out >= surface(f, along, f.size, 1)) row = undefined;
       else if (row) row.width += CELL_PX;
       else rows.push(row = { x: box.x + x, y: box.y + y, width: CELL_PX, height: CELL_PX });
     }
@@ -185,7 +216,7 @@ function grip(): Area[] {
 const INK = "#11131a";
 /** What waits in the one that is pulled out: whether it needs the user or is finished, and how many messages are new. */
 function label(pen: CanvasRenderingContext2D, f: Fluid): void {
-  const shows = Math.min(1, Math.max(0, (f.pull - OPENS_PX) / 12)) * f.grown;
+  const shows = Math.min(1, Math.max(0, (f.pull - opensAt()) / 12));
   if (!shows) return;
   const parts = [f.level > 1 ? (f.asks ? "!" : "✓") : "", f.unread ? (f.unread > 99 ? "99+" : String(f.unread)) : ""].filter(Boolean);
   pen.globalAlpha = shows;
@@ -220,14 +251,16 @@ function draw(now: number): void {
   // The narrow lie over the wide, and what the mouse pulls out over all.
   const all = [...fluids.values()].sort((a, b) => a.pull - b.pull || b.wide - a.wide);
   for (const f of all) {
-    const { more, takes } = LEVELS[f.level];
-    const t = f.breath && Math.min(1, (now - f.breath) / takes);
-    const wide = f.wide + more * Math.sin(Math.PI * t) ** 2;
+    const { more } = sized(f.level);
+    const t = f.breath && Math.min(1, (now - f.breath) / timed(f.level).takes);
+    const size = Math.max(0, f.size);
+    if (size < .1 && f.pull < .1) continue;
+    const wide = size + more * Math.min(1, size / f.wide) * Math.sin(Math.PI * t) ** 2;
     pen.fillStyle = `hsl(${f.hue} 85% 66%)`;
     if (f.level === 4 && t > .25) {
       const gone = (t - .25) / .75;
       pen.globalAlpha = .5 * (1 - gone);
-      pen.fill(shape(f, f.wide + (more + RIPPLE_PX) * gone, 1 + .4 * gone));
+      pen.fill(shape(f, size + (more + RIPPLE_PX) * gone, 1 + .4 * gone));
     }
     pen.globalAlpha = .88;
     pen.fill(shape(f, wide));
@@ -238,17 +271,37 @@ function draw(now: number): void {
 
 // ---- moving them ----
 
-/** A spring that goes a little too far, as a fluid would. */
-const [STIFF, DAMP] = [280, 20];
-const GROW_MS = 350;
+/** Springs that go a little too far, as a fluid would: to the mouse, and to the size it should have. */
+const STIFF = 280;
+const GROW_STIFF = 160;
+/** What is new shows by itself first, and breathes after this. */
+const GROW_MS = 600;
 /** Between frames, while they only breathe: that is slow, and goes on all day. */
 const BREATH_FRAME_MS = 60;
 
 const isStill = () => !!document.querySelector("[data-still]");
-const isOut = () => document.body.matches(".out, .peeking");
+const isBreathing = () => curves.style !== "still" && !isStill();
+/** The bubbles are there instead. */
+const isOut = () => !edge.isSample && document.body.matches(".out");
+
+/** The chat that talks beside its bubble: that came out of its swell, which is gone meanwhile. */
+let talking: string | undefined;
+export function talks(session: string | undefined): void {
+  if (talking === (talking = session)) return;
+  if (fluids.size) wake();
+}
+
+/** The middle of the swell of `session`, in the window. */
+export function middleOf(session: string): [number, number] | undefined {
+  const f = fluids.get(session);
+  if (!f || f.isLeaving) return undefined;
+  const [box, [x, y]] = [swells.getBoundingClientRect(), spot(f.home, f.wide / 2)];
+  return [box.x + x, box.y + y];
+}
 
 /** Take each to where it should be `secs` later. False once nothing moves. */
 function move(secs: number): boolean {
+  const { damp, rest } = STYLES[curves.style];
   const [still, all] = [isStill(), [...fluids.values()].filter((f) => !f.isLeaving).sort((a, b) => a.at - b.at)];
   const at = mouse && !isOut() ? place(mouse) : undefined;
   const pulled = at && pulls(all.map((f) => f.at), at[0], at[1], edge.isCorner);
@@ -257,17 +310,24 @@ function move(secs: number): boolean {
   for (const f of fluids.values()) {
     if (f.isLeaving) f.target = 0;
     const lean = at && f.target ? Math.max(-1, Math.min(1, (at[0] - f.at) / 30)) * (edge.isCorner ? 6 : 16) : f.tip;
-    if (still) [f.pull, f.speed, f.tip, f.grown] = [f.target, 0, lean, f.isLeaving ? 0 : 1];
+    const size = f.isLeaving || f.session === talking ? 0 : f.wide;
+    if (still) [f.pull, f.speed, f.tip, f.size, f.growth, f.at] = [f.target, 0, lean, size, 0, f.home];
     else {
-      f.speed += (STIFF * (f.target - f.pull) - DAMP * f.speed) * secs;
+      f.speed += (STIFF * (f.target - f.pull) - damp * f.speed) * secs;
       f.pull = Math.max(0, f.pull + f.speed * secs);
       f.tip += (lean - f.tip) * Math.min(1, 14 * secs);
-      f.grown = Math.min(1, Math.max(0, f.grown + (f.isLeaving ? -1 : 1) * secs * 1000 / GROW_MS));
+      f.growth += (GROW_STIFF * (size - f.size) - (size ? rest : 25) * f.growth) * secs;
+      f.size += f.growth * secs;
+      f.at += (f.home - f.at) * Math.min(1, 9 * secs);
+      if (Math.abs(size - f.size) < .05 && Math.abs(f.growth) < .5) [f.size, f.growth] = [size, 0];
+      else moves = true;
+      if (Math.abs(f.home - f.at) < .1) f.at = f.home;
+      else moves = true;
       if (Math.abs(f.target - f.pull) < .1 && Math.abs(f.speed) < 1) [f.pull, f.speed] = [f.target, 0];
       else moves = true;
-      if (Math.abs(lean - f.tip) > .2 || f.grown < 1) moves = true;
+      if (Math.abs(lean - f.tip) > .2) moves = true;
     }
-    if (f.isLeaving && !f.grown) fluids.delete(f.session);
+    if (f.isLeaving && !f.size && !f.pull) fluids.delete(f.session);
   }
   return moves;
 }
@@ -296,9 +356,9 @@ function step(): void {
   let breathes = false;
   let next = Infinity;
   for (const f of fluids.values()) {
-    const { takes, every } = LEVELS[f.level];
+    const { takes, every } = timed(f.level);
     if (f.breath && now - f.breath >= takes) f.breath = 0;
-    if (!f.breath && now >= f.next && !isStill() && !isOut() && !document.hidden) f.breath = now;
+    if (!f.breath && now >= f.next && isBreathing() && !isOut() && !document.hidden) f.breath = now;
     // On a shared beat, or many of them together would never rest.
     if (now >= f.next) f.next = (Math.floor(now / every) + 1) * every;
     breathes ||= !!f.breath;
@@ -311,7 +371,7 @@ function step(): void {
   }
   if (moves) wake();
   else if (breathes) later = window.setTimeout(step, BREATH_FRAME_MS);
-  else if (fluids.size && !isStill()) later = window.setTimeout(step, next - now + 1);
+  else if (fluids.size && isBreathing()) later = window.setTimeout(step, next - now + 1);
 }
 
 function wake(): void {
@@ -345,8 +405,10 @@ export function showSwells(agents: Agent[], dock: HTMLElement, where: Edge): voi
   for (const s of now) {
     const known = fluids.get(s.session);
     const isNews = known?.level !== s.level;
+    const isMore = known && (s.level > known.level || s.unread > known.unread);
     fluids.set(s.session, {
-      target: 0, pull: 0, speed: 0, tip: 0, grown: 0, breath: 0, next: 0, ...known, ...s, hue: hues[s.session], isLeaving: false,
+      target: 0, pull: 0, speed: 0, tip: 0, size: 0, breath: 0, next: 0, ...known, ...s, hue: hues[s.session], isLeaving: false,
+      home: s.at, at: known?.at ?? s.at, growth: (known?.growth ?? 0) + (isMore ? STYLES[curves.style].push * curves.size : 0),
       ...(isNews && { breath: 0, next: performance.now() + GROW_MS }),
     });
   }

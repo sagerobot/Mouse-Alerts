@@ -144,3 +144,7 @@
 [data-theme="classic"] .sp-hero[aria-checked="true"] { background: linear-gradient(135deg, color-mix(in srgb, var(--sp-ok) 14%, var(--sp-card)), var(--sp-card) 72%); box-shadow: 0 0 18px color-mix(in srgb, var(--sp-ok) 20%, transparent); }
 [data-theme="classic"] .sp-switch[aria-checked="true"]::after, [data-theme="classic"] .sp-hero .sp-switch::after { background: #fff; }
 [data-theme="classic"] .sp-nav { border: 1px solid var(--sp-card-border); border-radius: 14px; background: var(--sp-card); }
+
+/* The bottom edge of a small screen, with curves to try. */
+#settings .sp-curves { position: relative; height: 112px; margin: 0 -13px; overflow: hidden; border-radius: var(--r-m) var(--r-m) 0 0; background: var(--well); }
+#settings .sp-curves .swells { position: absolute; inset: auto auto 0 0; translate: none; opacity: 1; }

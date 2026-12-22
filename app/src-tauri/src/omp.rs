@@ -687,7 +687,11 @@ pub async fn past_chats(app: AppHandle) -> Result<Vec<Value>, String> {
         Ok(homes.past(MOST).into_iter().map(|past| {
             let exists = *there.entry(past.cwd.clone()).or_insert_with(|| Path::new(&past.cwd).is_dir());
             let is_open = crate::dock::is_listed(&app, &past.session);
+            let name = crate::looks::name_of(&app, &past.session);
             let mut past = json!(past);
+            if let Some(name) = name {
+                past["title"] = json!(name);
+            }
             past["exists"] = json!(exists);
             past["open"] = json!(is_open);
             past

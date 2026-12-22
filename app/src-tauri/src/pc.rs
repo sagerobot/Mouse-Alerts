@@ -74,7 +74,8 @@ fn is_on(app: &AppHandle) -> bool {
     app.state::<AppState>().config.lock().unwrap().pc_agent && crate::settings_window::has_omp_addon(app)
 }
 
-fn current(app: &AppHandle) -> Option<String> {
+/// Its chat, while it runs.
+pub fn current(app: &AppHandle) -> Option<String> {
     app.state::<Pc>().0.lock().unwrap().clone()
 }
 

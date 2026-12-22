@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Agent } from "./dock-ui";
-import { layOut, levelOf, pulls, roomFor, tints } from "./swell";
+import { layOut, levelOf, pulls, roomFor, setCurves, tints } from "./swell";
 
 const agent = (session: string, more: Partial<Agent> = {}): Agent => ({ session, project: "p", title: "", doing: "working", since: 0, seen: false, unread: 0, ...more });
 const [asking, done] = [{ doing: "asking" }, { doing: "done" }] as const;
@@ -54,5 +54,15 @@ describe("the swells", () => {
     expect(Object.keys(later).sort()).toEqual(["a", "c", "d"]);
     expect(new Set(Object.values(later)).size).toBe(3);
     expect(Object.values(tints([..."abcdefghij"], {}))).toHaveLength(10);
+    expect(Object.values(tints(["a"], {}, [first.a]))).not.toEqual([first.a]); // the user gave that one to another
+  });
+
+  it("are as big and as eager as the user wants", () => {
+    const [room, pull] = [roomFor([agent("a", asking)]), pulls([0], 0, 20, false)[0]];
+    setCurves({ style: "still", shape: "round", size: 1.8, pull: 0 });
+    expect(roomFor([agent("a", asking)])).toBeGreaterThan(room);
+    expect(pulls([0], 0, 20, false)).toEqual([0]);
+    setCurves({ style: "normal", shape: "soft", size: 1, pull: 1 });
+    expect(pulls([0], 0, 20, false)).toEqual([pull]);
   });
 });

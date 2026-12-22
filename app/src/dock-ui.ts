@@ -1,10 +1,14 @@
 import { opening, outcome } from "./gist";
+import type { Curves } from "./swell";
 
 export type Agent = {
   session: string;
   project: string;
   /** What the session is called; may be empty, or the same as the project. */
   title: string;
+  /** What the user calls it, and the color they gave it: a hue. */
+  name?: string | null;
+  tint?: number | null;
   doing: "working" | "asking" | "done" | "stopped";
   /** When it started doing that, in ms since 1970. */
   since: number;
@@ -61,15 +65,18 @@ export function describe(a: Agent, now: number): string {
   }
 }
 
+const called = (a: Agent) => a.name || a.title;
+
 export function name(a: Agent): string {
-  return a.title && a.title !== a.project ? `${a.project} · ${a.title}` : a.project;
+  const title = called(a);
+  return title && title !== a.project ? `${a.project} · ${title}` : a.project;
 }
 
 const EMOJI = /^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*/u;
 
-/** What goes on its bubble: the emoji its title starts with, else the project's initials. */
+/** What goes on its bubble: the emoji its name starts with, else the project's initials. */
 export function face(a: Agent): string {
-  const emoji = a.title.trim().match(EMOJI);
+  const emoji = called(a).trim().match(EMOJI);
   if (emoji) return emoji[0];
   const words = a.project.match(/[\p{L}\p{N}]+/gu) ?? ["?"];
   return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join("")).toUpperCase();
@@ -115,7 +122,7 @@ function faceOf(a: Agent, icon: Icon | undefined): HTMLElement {
   const img = Object.assign(document.createElement("img"), { src: icon.url, alt: "", draggable: false });
   if (icon.crop) img.style.setProperty("object-view-box", icon.crop);
   // Two chats of one project share its picture; the emoji of the title tells them apart.
-  const emoji = a.title.trim().match(EMOJI);
+  const emoji = called(a).trim().match(EMOJI);
   return element("span", "face picture-face", img, ...(emoji ? [element("span", "tag", emoji[0])] : []));
 }
 
@@ -125,16 +132,20 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     const row = document.createElement("button");
     row.className = "agent";
     row.style.setProperty("--i", String(i));
-    row.style.setProperty("--hue", String(hue(a.project)));
+    row.style.setProperty("--hue", String(a.tint ?? hue(a.project)));
+    if (a.tint != null) {
+      row.classList.add("tinted");
+      row.style.setProperty("--tint-hue", String(a.tint));
+    }
     row.dataset.session = a.session;
     row.dataset.doing = a.doing;
     row.classList.toggle("resting", !!a.resting);
     row.classList.toggle("seen", a.doing === "done" && a.seen);
     const bubble = faceOf(a, icons.get(a.session));
-    const called = calling(a, now);
-    if (called !== undefined) {
+    const calls = calling(a, now);
+    if (calls !== undefined) {
       row.classList.add("calling");
-      row.style.setProperty("--called", `${-called}ms`); // drawn again halfway, it goes on where it was
+      row.style.setProperty("--called", `${-calls}ms`); // drawn again halfway, it goes on where it was
     }
     const mark = document.createElement("span");
     mark.className = "mark";
@@ -175,7 +186,7 @@ export type Place = { shape: "side" | "top" | "bottom" | "corner"; right: boolea
 const SPIN_MS = 1200;
 
 /** How everything looks, from `dock_state`. */
-export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean };
+export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean; curves?: Curves };
 
 export function applyLook(look: Look): void {
   const root = document.documentElement;

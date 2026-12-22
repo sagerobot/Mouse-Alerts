@@ -202,7 +202,11 @@ free. Finished turns still pop a box; the user wants to be told.
   They are drawn on a canvas, only while something moves, and breaths at 25 frames a second: CSS animations of the same
   cost a whole processor core. For this the window is 100 px wide while there are swells, but only a strip at the edge and the one pulled out (`grip`; a click opens
   its chat) take the mouse;
-  `dock_clicks` lets the rest through and tells the page where the mouse is (`ma://near`).
+  `dock_clicks` lets the rest through and tells the page where the mouse is (`ma://near`). While a message pops up, only the
+  swell of its agent gives way: the bubble comes out of it and goes back in. `Config.curves` holds how they look and move;
+  the settings page draws a sample with the same code (`isSample`).
+- **Name and color** (`looks.rs`, `look-picker.ts`): the user's own for one chat, by session, in `looks.json`. The agent's title stays
+  what it was; the page shows `name` and `tint` instead where they are set.
 - **What agents do** comes from `ModMessage::Status`: Claude Code's `session.state` / `session.end` hooks
   (`mouse-alerts-hook.exe --status`), and the OMP extension's `report`. `at` orders them, since each has its
   own connection. "Finished" comes from the notification itself. Codex tells us nothing, so it isn't listed.
@@ -237,6 +241,7 @@ free. Finished turns still pop a box; the user wants to be told.
 - **The chat is the dock popped out**, not a window of its own: no title bar or taskbar button. Its page draws
   the same bubbles in the same place (`chat_pop` returns the offset), so the swap doesn't show, and the panel
   grows out of the strip behind them. It goes back after sending, on Esc and when the user goes to another window, unless pinned.
+  On a small screen the bubbles go before the meters and the media button (`uncover`).
   When a program comes in front by itself (an agent opens a page), the chat takes the keyboard back: `stay.ts`, `foreground::take_back`.
   Dragging an edge resizes it around the dock (`chat_resize`); the size is kept in `chat_size`.
 - **Where it is** (`classify::DockPlace`): a side, the top, the bottom, or a corner, where the bubbles fan out

@@ -92,7 +92,7 @@ h1 { margin: 0; font-size: 1.05em; font-weight: 600; white-space: nowrap; overfl
 #settings { flex: 1; min-height: 0; container-type: size; }
 
 /* What it works through and who helps: a line above the field, that opens upward. */
-#work { container-type: inline-size; flex: none; display: flex; flex-direction: column-reverse; max-height: 58%; margin: 6px 16px 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 4%, var(--ma-bg-solid)); }
+#work { container-type: inline-size; flex: none; display: flex; flex-direction: column-reverse; max-height: min(58%, max(90px, 100% - 280px)); margin: 6px 16px 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 4%, var(--ma-bg-solid)); }
 #work::details-content { display: flex; flex-direction: column; min-height: 0; }
 #work:not([open])::details-content { display: none; }
 #work summary { flex: none; display: block; padding: 7px 11px; cursor: pointer; list-style: none; }
@@ -181,6 +181,9 @@ textarea:disabled { border-style: dashed; background: none; }
 .right #sheet { right: calc(var(--w) + 12px); }
 #sheet h2 { margin-top: 10px; }
 #sheet input { width: calc(100% - 20px); margin: 4px 10px 8px; }
+#sheet .look-picker { padding: 4px 10px 10px; }
+#sheet .look-picker input { width: 100%; margin: 0; }
+#name.tinted { color: color-mix(in srgb, hsl(var(--tint-hue) 85% 66%) 80%, var(--ma-fg)); }
 .emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); padding: 0 6px; }
 .emojis button { padding: 5px 0; border: 0; border-radius: var(--r-s); background: none; font-size: 1.5em; cursor: pointer; }
 .emojis button:hover { background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
@@ -241,3 +244,5 @@ pre.ask-detail, .detail pre, .output { padding: 8px 10px; border-radius: var(--r
 .paused { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: .92em; }
 .go-on { padding: 4px 14px; border: 0; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; cursor: pointer; }
 .by { margin-bottom: 2px; color: hsl(var(--hue) 60% 68%); font-size: .88em; font-weight: 600; }
+/* No room for these beside the bubbles: a small screen, or many agents. */
+:is(.tight, .tighter) :is(#load, #media .logo), .tighter :is(#meters, #media) { display: none; }

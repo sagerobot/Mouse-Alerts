@@ -10,6 +10,8 @@ export type Movie = {
   hop: () => void;
   /** The color of the seal on the message, and of the keys lighting up. */
   carry: (color: string) => void;
+  /** Wind it this many seconds on, or back: the web page does with its scroll wheel. */
+  skim: (seconds: number) => void;
 };
 
 /** How close the picture is, and where in it the mouse (`at`) and the keys it runs on (`keys`) are, 0 to 1. */
@@ -458,5 +460,9 @@ export function movie(canvas: HTMLCanvasElement, view?: View): Movie {
     },
     hop() { hopAt = t; },
     carry(color) { seal = color; },
+    skim(seconds) {
+      t += seconds;
+      if (!frame) draw();
+    },
   };
 }

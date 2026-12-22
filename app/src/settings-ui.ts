@@ -63,8 +63,13 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
   { id: "bubbles", title: "Bubbles and chat", hint: "Your agents at the screen edge", icon: "bubbles", color: "sp-c-accent", body:
       group("", row("Messages as they work", toggle("dock_messages"), "Off: only answers to what you wrote pop up beside a bubble.") +
         row("My PC", toggle("pc_agent"), "An agent for anything: questions, finding files, what your other chats do. It asks before it changes or runs something. Needs OMP.")) +
-      group("When you point at one", row("To-do list on", select("dock_halves", [["edge", "The half by the screen edge"], ["left", "The left half"], ["both", "No halves, show all"]]), "The other half shows its messages. Hold Shift to see both.")) +
-      group("How they work", `<ul class="sp-tips"><li><b>Point</b> at one to see what it is doing</li><li><b>Click</b> it for the whole chat</li><li><b>Right-click</b> to send a quick message</li><li><b>Drag</b> the small bar beside them to another edge or a corner</li></ul>`),
+      group("The curves at the edge", `<div class="sp-curves" data-curves-mount title="Move the mouse over it"></div>` +
+        row("Movement", select("curve_style", [["still", "Still"], ["calm", "Calm"], ["normal", "Normal"], ["lively", "Lively"]]), "How they breathe, and how much they wobble.") +
+        row("Shape", select("curve_shape", [["soft", "Soft"], ["round", "Round"], ["sharp", "Pointed"]])) +
+        row("Size", slider("curve_size", 0.6, 1.8)) +
+        row("Pull of the mouse", slider("curve_pull", 0, 1.3), "How far one comes out to it. Click that one to open its chat.")) +
+      group("When you point at one", row("To-do list on", select("dock_halves", [["edge", "Edge half"], ["left", "Left half"], ["both", "All of it"]]), "The other half shows its messages. Hold Shift to see both.")) +
+      group("How they work", `<ul class="sp-tips"><li><b>Point</b> at one to see what it is doing</li><li><b>Click</b> it for the whole chat</li><li><b>Right-click</b> to send a quick message, or change its name and color</li><li><b>Drag</b> the small bar beside them to another edge or a corner</li></ul>`),
   },
   { id: "alerts", title: "Alerts and sound", hint: "When the box shows", icon: "bell", color: "sp-c-ask", body:
       group("The box", row("Answer questions in it", toggle("answer_from_box"), "Off: it shows them, and you answer in the terminal.") +

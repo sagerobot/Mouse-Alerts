@@ -138,6 +138,8 @@ pub struct Config {
     #[serde(default)]
     pub quick_reply: QuickReplyConfig,
     #[serde(default)]
+    pub curves: Curves,
+    #[serde(default)]
     pub turns: Turns,
 }
 
@@ -205,6 +207,31 @@ pub enum DockHalves {
     /// No halves: all of it shows everything.
     Both,
 }
+
+/// How the curves look that say at the edge of the screen who waits for the user: `swell.ts`.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct Curves {
+    pub style: CurveStyle,
+    pub shape: CurveShape,
+    pub size: f64,
+    /// How strongly the mouse pulls at them.
+    pub pull: f64,
+}
+
+impl Default for Curves {
+    fn default() -> Self {
+        Self { style: CurveStyle::Normal, shape: CurveShape::Soft, size: 1.0, pull: 1.0 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CurveStyle { Still, Calm, Normal, Lively }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CurveShape { Soft, Round, Sharp }
 
 /// Where on a monitor the dock is.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -398,6 +425,7 @@ impl Default for Config {
             sound_volume: default_sound_volume(),
             sound_chime: default_sound_chime(),
             quick_reply: QuickReplyConfig::default(),
+            curves: Curves::default(),
             turns: Turns::default(),
         }
     }
@@ -561,6 +589,18 @@ pub fn classify(tool: &str, detail: &str, project_dir: &str, cfg: &Config) -> Cl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As that version wrote it, with some settings changed.
+    #[test]
+    fn settings_of_0_2_0_stay() {
+        let cfg = Config::from_toml(include_str!("../tests/v0.2.0.toml")).unwrap();
+        assert_eq!((cfg.theme.as_str(), cfg.text_scale, cfg.sound_volume), ("brutal", 1.25, 0.3));
+        assert_eq!((cfg.game_mode, cfg.launch_at_login, cfg.pause_on_alert, cfg.dock), (true, false, false, true));
+        assert_eq!(cfg.quick_reply.default, ["my reply"]);
+        assert_eq!((cfg.curves.clone(), cfg.bubble_scale), (Curves::default(), 1.0)); // new since
+        let again = Config::from_toml(&cfg.to_toml().unwrap()).unwrap();
+        assert_eq!((again.theme, again.curves), (cfg.theme, cfg.curves));
+    }
 
     fn cfg() -> Config { Config::default() }
     const PROJ: &str = r"C:\Users\me\Git Repos\Mouse Alerts";

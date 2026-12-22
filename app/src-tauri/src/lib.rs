@@ -13,6 +13,7 @@ mod files;
 mod hook_setup;
 pub mod host;
 mod icons;
+mod looks;
 mod media;
 mod news;
 mod omp;
@@ -326,6 +327,7 @@ pub fn run() {
         .manage(news::News::default())
         .manage(omp::Omps::default())
         .manage(icons::Icons::default())
+        .manage(looks::Looks::default())
         .manage(usage::Usage::default())
         .manage(load::Meter::default())
         .manage(jobs::Jobs::default())
@@ -381,6 +383,7 @@ pub fn run() {
             icons::agent_icon,
             icons::folder_icon,
             icons::set_agent_icon,
+            looks::set_chat_look,
             icons::save_icon,
             usage::usage,
             load::pc_load,

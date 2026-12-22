@@ -1,0 +1,9 @@
+.look-picker { display: flex; flex-direction: column; gap: 9px; }
+.look-picker input { box-sizing: border-box; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; }
+.look-picker input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.look-picker input::placeholder { color: var(--ma-fg); opacity: .55; }
+.look-picker .tints { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0; opacity: 1; }
+.tints button { flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: hsl(var(--tint-hue) 85% 66%); color: inherit; font: inherit; cursor: pointer; }
+.tints .auto { width: auto; padding: 0 10px; border: 1px solid var(--line); border-radius: 99px; background: none; }
+.tints button:hover { scale: 1.12; }
+.tints [aria-checked="true"] { outline: 2px solid var(--ma-fg); outline-offset: 2px; }

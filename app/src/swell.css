@@ -4,7 +4,7 @@
 .flat.bottom .swells { top: auto; bottom: 0; }
 .corner .swells { top: 0; translate: none; }
 .corner.bottom .swells { top: auto; bottom: 0; }
-:is(.out, .peeking) .swells { opacity: 0; } /* they give way to the bubbles */
+.out .swells { opacity: 0; } /* they give way to the bubbles */
 
 /* Out of the edge, the bubble has the color of its swell. */
-.waits .face { outline: calc(2px * var(--b)) solid hsl(var(--tint-hue) 85% 66%); outline-offset: calc(2px * var(--b)); }
+:is(.waits, .tinted) .face { outline: calc(2px * var(--b)) solid hsl(var(--tint-hue) 85% 66%); outline-offset: calc(2px * var(--b)); }

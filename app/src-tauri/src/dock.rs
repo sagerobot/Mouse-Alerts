@@ -456,6 +456,7 @@ pub fn dock_state(app: AppHandle) -> Value {
     let rooms = crate::room::bubbles(&app, &agents);
     agents.extend(rooms);
     crate::pc::put_first(&app, &mut agents);
+    crate::looks::add_to(&app, &mut agents);
     let st = app.state::<AppState>();
     let cfg = st.config.lock().unwrap();
     json!({
@@ -468,6 +469,7 @@ pub fn dock_state(app: AppHandle) -> Value {
         "voice": crate::voice::is_on(&cfg),
         "reduceMotion": cfg.reduce_motion,
         "halves": cfg.dock_halves,
+        "curves": cfg.curves,
     })
 }
 

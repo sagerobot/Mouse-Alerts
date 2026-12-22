@@ -11,6 +11,8 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .stack { position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); transform: var(--away); transition: transform 180ms ease-in; }
 :is(.out .stack, .peeking .stack:has(.looking)) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
 .stack .agent { position: absolute; left: 0; top: 0; }
+.from-swell { opacity: 0; transition: transform 200ms ease-in, opacity 90ms 110ms; }
+.peeking .from-swell:has(.looking) { opacity: 1; transition: transform 380ms cubic-bezier(.2, 1.35, .4, 1), opacity 80ms; }
 .many { --dir: 1; }
 .many .agent { transform: translate(calc(var(--layer) * 4px * var(--b) * var(--lean, 1)), calc(var(--layer) * -5px * var(--b))); transition: transform 220ms cubic-bezier(.2, 1.2, .4, 1); }
 .many .under .face { filter: brightness(.72); }
@@ -70,6 +72,11 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 }
 .right .card { left: auto; right: 100%; }
 :is(.out, .peeking) .card.shown { visibility: visible; opacity: 1; }
+.peeking .card.shown { animation: talk 260ms cubic-bezier(.2, 1.2, .4, 1) 120ms both; transform-origin: 0 var(--tail); }
+.peeking.right .card.shown { transform-origin: 100% var(--tail); }
+.peeking.flat .card.shown { transform-origin: var(--tail) 0; }
+.peeking.flat.bottom .card.shown { transform-origin: var(--tail) 100%; }
+@keyframes talk { from { scale: .6; opacity: 0; } }
 .card::before { /* its tail */
   content: ""; position: absolute; left: -5px; top: calc(var(--tail) - 5px); width: 8px; height: 8px; rotate: 45deg;
   background: inherit; border: inherit; border-top: 0; border-right: 0; clip-path: polygon(0 0, 100% 100%, 0 100%);
@@ -126,7 +133,10 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .jot div:not(:empty) { margin-top: 5px; opacity: .75; }
 .jot .failed { color: var(--ma-danger); opacity: 1; }
 
-[data-still] :is(.stack, .stack::before, .agent, .face, .card) { transition: none !important; }
+.jot div.looks, .jot .looks div { margin-top: 0; opacity: 1; }
+.jot div.looks:not(:empty) { margin-top: 12px; }
+
+[data-still] :is(.stack, .stack::before, .agent, .face, .card) { transition: none !important; animation: none !important; }
 
 /* The project's own icon fills the shape; a light plate behind it, so that dark ones show. */
 .face { background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); letter-spacing: -.02em; }

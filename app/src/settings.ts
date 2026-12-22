@@ -8,6 +8,8 @@ import { buildHookSetup, type HookStatus } from "./hook-setup";
 import { listen } from "@tauri-apps/api/event";
 import { playChime } from "./sound";
 import { navigateTo, goBack } from "./panel-nav";
+import { feel, pause, setCurves, showSwells, swells, type Curves } from "./swell";
+import type { Agent } from "./dock-ui";
 
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number; bubbleScale: number; buttonScale: number;
@@ -20,6 +22,7 @@ type Settings = {
   dockMessages: boolean;
   pcAgent: boolean;
   dockHalves: string;
+  curveStyle: Curves["style"]; curveShape: Curves["shape"]; curveSize: number; curvePull: number;
   suppressOnBackgroundTasks: boolean;
   subagentAlerts: boolean;
   codexCloudEnabled: boolean;
@@ -40,6 +43,7 @@ const CAMEL: Record<string, keyof Settings> = {
   dock_messages: "dockMessages",
   pc_agent: "pcAgent",
   dock_halves: "dockHalves",
+  curve_style: "curveStyle", curve_shape: "curveShape", curve_size: "curveSize", curve_pull: "curvePull",
   suppress_on_background_tasks: "suppressOnBackgroundTasks",
   subagent_alerts: "subagentAlerts",
   codex_cloud_enabled: "codexCloudEnabled",
@@ -72,7 +76,31 @@ function reflect(s: Settings) {
   });
   panel.dataset.paused = String(s.paused);
   syncPaused();
+  drawSample();
 }
+
+// ---- a sample of the curves ----
+
+const sample = panel.querySelector<HTMLElement>("[data-curves-mount]")!;
+sample.append(swells);
+/** One chat for each of what they tell: something was said, it is finished, it asks and was left. */
+const SAMPLE: Agent[] = [
+  { doing: "working" as const, unread: 2, tint: 155 }, { doing: "done" as const, unread: 1, tint: 45 }, { doing: "asking" as const, unread: 0, ignored: true, tint: 330 },
+].map((a, i) => ({ session: `sample ${i}`, project: "", title: "", since: 0, seen: false, ...a }));
+
+function drawSample() {
+  const value = (key: string) => panel.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-setting="${key}"]`)!.value;
+  if (!sample.clientWidth || !value("curve_style")) return; // out of sight, or the settings aren't here yet
+  setCurves({ style: value("curve_style") as Curves["style"], shape: value("curve_shape") as Curves["shape"], size: Number(value("curve_size")), pull: Number(value("curve_pull")) });
+  showSwells(SAMPLE, sample, { isCorner: false, isFlat: true, isRight: false, isLow: true, length: sample.clientWidth, isSample: true });
+}
+sample.addEventListener("mousemove", (e) => feel([e.clientX, e.clientY]));
+sample.addEventListener("mouseleave", () => feel(null));
+new IntersectionObserver(([seen]) => {
+  pause(!seen.isIntersecting);
+  if (seen.isIntersecting) drawSample();
+}).observe(sample);
+new ResizeObserver(drawSample).observe(sample);
 
 function showValue(slider: HTMLInputElement) {
   panel.querySelector(`.sp-val[data-for="${slider.dataset.setting}"]`)!.textContent = `${Math.round(Number(slider.value) * 100)}%`;
@@ -342,11 +370,13 @@ panel.addEventListener("input", async (e) => {
   const slider = (e.target as HTMLElement).closest<HTMLInputElement>(".sp-slider");
   if (!slider) return;
   showValue(slider);
+  if (slider.dataset.setting!.startsWith("curve_")) drawSample();
   await setSetting(slider.dataset.setting!, Number(slider.value));
 });
 
 panel.addEventListener("change", async (e) => {
   const select = (e.target as HTMLElement).closest<HTMLSelectElement>(".sp-select");
+  if (select?.dataset.setting!.startsWith("curve_")) drawSample();
   if (select) { await setSetting(select.dataset.setting!, select.value); return; }
   // Editing a trigger/response text field: persist on change (fires on blur/Enter).
   if ((e.target as HTMLElement).closest(".qr-editor")) { await saveQr(); }

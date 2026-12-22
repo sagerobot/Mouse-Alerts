@@ -61,7 +61,7 @@ body { padding: 40px; box-sizing: border-box; }
   border: var(--ma-border-w) solid var(--ambient); border-radius: var(--ma-radius);
   box-shadow: 0 6px 24px rgba(0,0,0,.45); user-select: none;
   transform-origin: center;
-  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s ease-in-out infinite;
+  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse 1.9s steps(12) infinite; /* in steps: each one redraws the whole window */
 }
 .ma-box.ma-wide { width: 560px; }
 .ma-box.ma-calm:not(.ma-danger) { animation: none; }
@@ -314,8 +314,8 @@ body { padding: 40px; box-sizing: border-box; }
     linear-gradient(var(--ma-bg-solid), var(--ma-bg-solid)) padding-box,
     conic-gradient(from var(--ma-angle), var(--ma-danger), var(--ma-danger-2), var(--ma-danger), var(--ma-danger-2), var(--ma-danger)) border-box;
   animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both,
-             ma-pulse-danger 1.15s ease-in-out infinite,
-             ma-rotate 1.15s linear infinite;
+             ma-pulse-danger 1.15s steps(8) infinite,
+             ma-rotate 1.15s steps(16) infinite;
 }
 @keyframes ma-rotate { to { --ma-angle: 360deg; } }
 @keyframes ma-pulse-danger {
@@ -353,7 +353,7 @@ body { padding: 40px; box-sizing: border-box; }
 }
 [data-theme="default"] .ma-box:not(.ma-danger) {
   border: 1px solid color-mix(in srgb, var(--ambient) 45%, var(--line));
-  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse-soft 1.9s ease-in-out infinite;
+  animation: ma-pop 320ms cubic-bezier(.22,1.2,.36,1) both, ma-pulse-soft 1.9s steps(12) infinite;
 }
 @keyframes ma-pulse-soft {
   0%,100% { box-shadow: 0 0 6px color-mix(in srgb, var(--ambient) 25%, transparent), 0 6px 22px rgba(0,0,0,.5); }
