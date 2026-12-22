@@ -235,8 +235,8 @@ const KEEP_TURN: Duration = Duration::from_secs(180);
 /// Smaller jobs may pass one that doesn't fit yet, but not forever.
 const NO_PASSING: Duration = Duration::from_secs(300);
 
-/// Never a job's own, even when they start during one.
-const SERVERS: [&str; 4] = ["conhost.exe", "rust-analyzer.exe", "gopls.exe", "clangd.exe"];
+/// Never a job's own, even when they start during one. Claude Code's add-on keeps one of our hook running.
+const SERVERS: [&str; 5] = ["mouse-alerts-hook.exe", "conhost.exe", "rust-analyzer.exe", "gopls.exe", "clangd.exe"];
 
 impl Job {
     /// What to count on for it.
@@ -666,6 +666,17 @@ mod tests {
         let again = ask(&mut b, &BIG, "a", "python train.py --more", 50);
         let job = b.get(again).unwrap();
         assert!(job.is_heavy && job.state == State::Waiting && job.expects.ram == 10 * GB, "{job:?}");
+    }
+
+    #[test]
+    fn our_own_helper_does_not_keep_a_job_going() {
+        let mut b = Board::default();
+        ask(&mut b, &BIG, "a", "cargo build", 0);
+        b.admit(&BIG, &limits(Push::AllOut), &idle(&BIG), at(0), clock(0));
+        let listens = Process { name: "mouse-alerts-hook.exe".into(), ..process(11, 7, 2, 0.0, GB / 100) };
+        b.observe(&[process(10, 7, 1, 2.0, GB), listens.clone()], &HashSet::from([7]), at(2), 1.0);
+        b.observe(&[listens], &HashSet::from([7]), at(20), 1.0);
+        assert!(b.jobs.is_empty());
     }
 
     #[test]
