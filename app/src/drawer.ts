@@ -37,8 +37,8 @@ export type DrawerHandlers = {
   send(text: string): void;
   /** Ask that agent to make a drawer. False if it didn't get that. */
   make(): Promise<boolean>;
-  /** Whether that chat is one of a project, with an agent that could make one. */
-  canMake(): boolean;
+  /** What a drawer of that chat is for. Null: nothing here could make one. */
+  about(): "project" | "pc" | null;
   /** Put this in the field, for the user to go on with. */
   write(text: string): void;
   /** Make room of so many px beside the chat. */
@@ -191,7 +191,8 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
       drawn = "";
       draw();
     }, "Ask your agent to fill it");
-    return [element("p", "", "This project's drawer is empty. Your agent can put buttons in it: to start your app, open a folder, change a setting, or send a request you often make."), make];
+    return [element("p", "", on.about() === "pc" ? "This drawer is empty. My PC can put buttons in it for your whole PC: to start a program, open a folder, or send a request you often make."
+      : "This project's drawer is empty. Your agent can put buttons in it: to start your app, open a folder, change a setting, or send a request you often make."), make];
   }
 
   function draw(): void {
@@ -206,7 +207,7 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
       element("h2", "", words(now.title) || (now.missing ? "Drawer" : "This project")),
       ...(now.missing ? empty() : error ? [element("div", "wrong", error), button("ask-for", async () => on.send(`The drawer of this project doesn't work: ${error}. Fix it. ${await guide()} says how it should be.`), "Ask the agent to fix it")]
         : [element("div", "entries", ...now.items.map(entry)),
-          button("ask-for", async () => on.write(`Change this project's drawer (${await guide()} says how): `), "Ask for something else here…")]));
+          button("ask-for", async () => on.write(`Change ${on.about() === "pc" ? "your" : "this project's"} drawer (${await guide()} says how): `), "Ask for something else here…")]));
     drawer.scrollTop = at;
   }
 
@@ -215,7 +216,7 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
     tab.hidden = !now;
     const open = isOpen();
     tab.setAttribute("aria-expanded", String(open));
-    tab.title = open ? "Close the drawer" : "Buttons and controls for this project";
+    tab.title = open ? "Close the drawer" : "Buttons and controls";
     const scale = parseFloat(document.documentElement.style.getPropertyValue("--ma-text-scale")) || 1;
     const wanted = open ? Math.round((document.body.classList.contains("flat") ? TALL_PX : WIDE_PX) * scale) : 0;
     if (wanted === room) return;
@@ -242,7 +243,7 @@ export function projectDrawer(drawer: HTMLElement, tab: HTMLElement, on: DrawerH
     }
     const found = which ? await invoke<Drawer | null>("drawer", { session: which }).catch(() => null) : null;
     if (which !== session) return;
-    now = found?.missing && !on.canMake() ? null : found;
+    now = found?.missing && !on.about() ? null : found;
     if (now && !now.missing && asked === now.project) asked = "";
     draw();
     await settle();

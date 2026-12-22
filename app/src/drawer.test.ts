@@ -5,7 +5,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 import { projectDrawer, type Drawer } from "./drawer";
 
 const [aside, tab] = [document.createElement("aside"), document.createElement("button")];
-const on = { send: vi.fn(), make: vi.fn(async () => true), canMake: vi.fn(() => true), write: vi.fn(), room: vi.fn(async () => {}), picture: vi.fn(async () => ""), enlarge: vi.fn() };
+const on = { send: vi.fn(), make: vi.fn(async () => true), about: vi.fn((): "project" | "pc" | null => "project"), write: vi.fn(), room: vi.fn(async () => {}), picture: vi.fn(async () => ""), enlarge: vi.fn() };
 let file: Drawer | null;
 const button = (text: string) => [...aside.querySelectorAll("button")].find((b) => b.textContent!.includes(text))!;
 const doings = () => invoke.mock.calls.filter(([what]) => what !== "drawer");
@@ -40,7 +40,7 @@ test("a project without a drawer can ask for one, a chat without a project has n
   const tab = document.createElement("button");
   const drawer = projectDrawer(aside, tab, on);
   file = { project: "p", items: [], missing: true };
-  on.canMake.mockReturnValueOnce(false);
+  on.about.mockReturnValueOnce(null);
   await drawer.look("mine");
   expect(tab.hidden).toBe(true);
   await drawer.look("s");

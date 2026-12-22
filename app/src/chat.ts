@@ -388,6 +388,10 @@ $("more").addEventListener("click", () => {
 });
 
 async function makeDrawer(): Promise<boolean> {
+  if (agents.find((a) => a.session === session)?.pc) {
+    return send(`Make a drawer for this chat: buttons beside it for things on my whole PC. ${await invoke<string>("drawer_guide")} says how; the file goes in your own folder. `
+      + "Ask me first what I'd like in it, with a few ideas.");
+  }
   return send(`Make a drawer for this project: buttons and controls beside this chat that I can use. Read ${await invoke<string>("drawer_guide")} for how, and check there that the project's icon is in the right place. `
     + "Look at what there is to launch, open or adjust here, put the few most useful things in, and tell me what they do.");
 }
@@ -920,9 +924,9 @@ rightClickPastes();
 const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
   send,
   make: makeDrawer,
-  canMake() {
+  about() {
     const agent = agents.find((a) => a.session === session);
-    return !!agent && !agent.pc && !agent.room && !agent.resting;
+    return !agent || agent.room ? null : agent.pc ? "pc" : agent.resting ? null : "project";
   },
   write(text) {
     field.value = draft.text = text;
