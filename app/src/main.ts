@@ -1,10 +1,11 @@
 import "./theme.css";
-import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
+import { renderBox, primaryButton, applySummary, fadeSummary, guardClicks, retarget, summaryEventMatches, type Draft, type Payload, type RetargetEvent, type SummaryEvent } from "./render";
 import { playChime } from "./sound";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
 import { windowSizeForBox } from "./layout";
+import { readPicture } from "./picture";
 
 const root = document.getElementById("app")!;
 
@@ -39,7 +40,7 @@ listen<SummaryEvent>("ma://alert-summary", (e) => {
 });
 
 listen<RetargetEvent>("ma://retarget", (e) => {
-  if (!current || !retarget(current.box, current.payload, e.payload)) return;
+  if (!current || !retarget(current.box, current.payload, e.payload, openLink)) return;
   const { box } = current;
   showEndOfMessage(box);
   growToFit(box);
@@ -65,15 +66,25 @@ function showEndOfMessage(box: HTMLElement) {
 }
 
 // The unsent reply, and which alert it belongs to: an approval can take the box over for a moment.
-let draft: { alert?: number; text: string } = { text: "" };
+let draft: Draft & { alert?: number } = { text: "", pictures: [] };
+
+const openLink = (url: string) => { invoke("open_link", { url }); };
+
+async function attach(file: File) {
+  const { bytes, thumb } = await readPicture(file);
+  return { path: await invoke<string>("save_picture", bytes), thumb };
+}
+
+// Dropping a file on the page must never open it in place of the box.
+for (const event of ["dragover", "drop"]) document.addEventListener(event, (e) => e.preventDefault());
 
 listen<Payload>("ma://show", async (e) => {
   const { id, alert } = e.payload;
-  const setDraft = (text: string, active: boolean) => {
-    draft = { alert, text };
+  const setDraft = (unsent: Draft, active: boolean) => {
+    draft = { alert, ...unsent };
     invoke("set_drafting", { id, drafting: active });
   };
-  const unsent = e.payload.canReply && draft.alert === alert ? draft.text : "";
+  const unsent = e.payload.canReply && draft.alert === alert && (draft.text || draft.pictures.length) ? draft : undefined;
   if (unsent) setDraft(unsent, true);
   const box = renderBox(
     e.payload,
@@ -81,7 +92,14 @@ listen<Payload>("ma://show", async (e) => {
     () => invoke("engage_alert"),
     (answers) => invoke("submit_answers", { id, answers }),
     () => invoke("toggle_media"),
-    { send: (text) => invoke("submit_reply", { id, text }), draft: setDraft, initial: unsent },
+    {
+      send: (text, pictures) => invoke("submit_reply", { id, text, pictures }),
+      draft: setDraft,
+      initial: unsent,
+      attach: e.payload.canAttach ? attach : undefined,
+      resized: () => { if (current?.box === box) growToFit(box); },
+      openLink,
+    },
   );
   const allowClicks = guardClicks(box);
   clearTimeout(summaryTimer);

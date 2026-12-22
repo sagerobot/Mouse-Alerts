@@ -1,0 +1,56 @@
+import { describe, it, expect, vi } from "vitest";
+import { showMarkdown } from "./markdown";
+
+function show(source: string, openLink?: (url: string) => void) {
+  const el = document.createElement("div");
+  showMarkdown(el, source, openLink);
+  return el;
+}
+
+describe("showMarkdown", () => {
+  it("formats what agents write", () => {
+    const el = show("## Done\n\nIt **works** in `a<b>.ts`,\nsee *this*.\n\n- **Pick one:** x\n  - nested\n- [x] tested\n\n3. three\n\n| a | b |\n|---|--:|\n| 1 | **2** |\n\n> quoted\n\n```js\nif (a < b) {\n  go();\n}\n```");
+    expect(el.querySelector("h4")?.textContent).toBe("Done");
+    expect(el.querySelector("p strong")?.textContent).toBe("works");
+    expect(el.querySelector("p code")?.textContent).toBe("a<b>.ts");
+    expect(el.querySelector("p br")).not.toBeNull();
+    expect(el.querySelector("li strong")?.textContent).toBe("Pick one:");
+    expect(el.querySelector("li ul li")?.textContent).toBe("nested");
+    expect(el.querySelector(".ma-md-task")?.textContent?.replace(/\s+/g, " ").trim()).toBe("☑ tested");
+    expect(el.querySelector("ol")?.getAttribute("start")).toBe("3");
+    expect([...el.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["1", "2"]);
+    expect(el.querySelector("blockquote")?.textContent).toBe("quoted");
+    expect(el.querySelector("pre")?.textContent).toBe("if (a < b) {\n  go();\n}");
+    expect(el.textContent).not.toContain("**");
+  });
+
+  it("never turns an agent's HTML into elements", () => {
+    const el = show("<img src=x onerror=alert(1)> and <b>bold</b>\n\n<script>alert(1)</script>\n\n&lt;i&gt; &amp;amp; ![p](https://e.com/x.png)");
+    expect(el.querySelector("img, b, script, i, iframe")).toBeNull();
+    expect(el.textContent).toContain("<img src=x onerror=alert(1)> and <b>bold</b>");
+    expect(el.textContent).toContain("<script>alert(1)</script>");
+    expect(el.textContent).toContain("<i> &amp; [picture: p]");
+  });
+
+  it("opens web links, and only those", () => {
+    const open = vi.fn();
+    const el = show("[site](https://e.com/a) [bad](javascript:alert(1)) [file](src/a.ts) https://f.com", open);
+    const links = [...el.querySelectorAll<HTMLElement>(".ma-md-link")];
+    links.forEach((l) => l.click());
+    expect(open.mock.calls).toEqual([["https://e.com/a"], ["https://f.com"]]);
+    expect(el.querySelector("a")).toBeNull();
+    expect(el.textContent).toBe("site bad file https://f.com");
+  });
+
+  it("drops OMP's block fences and drawings, but not inside code", () => {
+    const el = show(":::note Watch out\nHot.\n:::\n\n```\n:::kept\n```\n\n```mermaid\na-->b\n```");
+    expect(el.querySelector("strong")?.textContent).toBe("Watch out");
+    expect(el.querySelector("pre")?.textContent).toBe(":::kept");
+    expect(el.textContent).not.toContain("a-->b");
+    expect(el.querySelector("p")?.textContent).not.toContain(":::");
+  });
+
+  it("copes with unfinished Markdown", () => {
+    for (const source of ["", "**", "```", "| a |", "- ", "[x](", "\n\n\n"]) expect(() => show(source)).not.toThrow();
+  });
+});

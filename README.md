@@ -17,7 +17,7 @@ When you vibe-code with an agent on a second monitor and watch something on your
 - **Four danger categories** (all editable): destructive file ops, risky git/remote actions, system/install/network commands, and secrets / writes outside the project folder.
 - **Knows which project is asking.** The box shows the project name, so when you have two repos open it tells you where to go.
 - **Shows every approval by default.** The box pops for every prompt so you never miss one. (Optional: set `suppress_in_vscode = true` to stay silent while you're looking at that project's own VS Code window or OMP terminal tab.)
-- **Reply from the box.** When the agent finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. (Claude Code and OMP.)
+- **Reply from the box.** When the agent finishes and is waiting for you, the box shows what it said and a field to answer in. Press Enter and it carries on, without you leaving your video. You can attach pictures too. (Claude Code and OMP.)
 - **Leaves you alone about sub-agents.** Only the agent you're talking to pops a box. When it is just waiting for its helpers, nothing pops until they're all done.
 - **Queues, never collides.** If two projects need approval at once, the boxes show one at a time, approvals before "waiting for you" notices. An agent that finishes ten turns while you're away leaves one notice, not ten.
 - **Your click answers the box you clicked.** A box ignores clicks for a moment after it appears under your cursor, and the second half of a double-click can't approve the next request.
@@ -55,7 +55,9 @@ The decision flows back through the hook to the agent
 
 Your click **is** the decision — the terminal prompt does not also appear. The terminal only takes over in the two deliberate fallback cases: when the box is suppressed (you're in that project's window) or when something is wrong (fail-safe).
 
-For replies, the app also installs a small Claude Code plugin ([`claude-mod/`](claude-mod/hooks/register.js), about 50 lines). When a turn ends it waits for what you type in the box and submits it to that session as your prompt. If you answer in the terminal instead, it closes the box. Claude Code marks these prompts in the terminal as coming from the mouse-alerts plugin.
+For replies, the app also installs a small Claude Code plugin ([`claude-mod/`](claude-mod/hooks/register.js), under 100 lines). When a turn ends it waits for what you type in the box and submits it to that session as your prompt. If you answer in the terminal instead, it closes the box. Claude Code marks these prompts in the terminal as coming from the mouse-alerts plugin.
+
+Pictures you attach are saved in `%APPDATA%\mouse-alerts\pictures` and deleted after a week. OMP gets the picture in your message. A Claude Code plugin can't do that, so Claude is told where the file is and opens it; the plugin lets it open those files without asking you.
 
 OMP needs only one small extension ([`omp-extension/`](omp-extension/index.js)), which sends its alerts and carries your answers back. OMP's own prompt stays open as well; answer in either place.
 
@@ -104,7 +106,7 @@ Once installed, just use Claude Code normally. When it needs approval:
 - **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
 - **Question** — when Claude Code or OMP asks you something, the box shows it with its options. Click one, tick several, or type your own answer; the answer goes straight back to the agent. Or choose **In terminal** to answer there.
 
-- **Waiting for you** — what Claude said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
+- **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. To add pictures, paste them, drop them on the box, or click the picture button. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
 
 ![Replying to Claude from the box](docs/images/reply.webp)
 

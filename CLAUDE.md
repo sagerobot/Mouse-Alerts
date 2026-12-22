@@ -140,7 +140,7 @@ in `background_tasks`, so the suppression above covers it.
 
 The `Stop` hook still raises the alert and still never waits. The mod only carries the answer:
 
-1. `session.start` sets `MOUSE_ALERTS_REPLY=1`; the hook exe inherits it and sends `can_reply`
+1. `session.start` sets `MOUSE_ALERTS_REPLY=2` (`1`: an older mod, no pictures); the hook exe inherits it and sends `can_reply`
    (not for `claude -p`, which never takes another prompt).
 2. `turn.complete` (main agent, not aborted) runs `mouse-alerts-hook.exe --await-reply <session>`,
    which holds a pipe connection until that session's alert ends. `server::reply::ReplyDesk` matches
@@ -156,6 +156,15 @@ box, and an approval only takes it over once the user has left the field; the dr
 
 After editing `claude-mod/`: `claude plugin validate claude-mod`. The daemon refreshes an installed
 copy at startup.
+
+**Pictures:** the page shrinks each one (`picture.ts`), `save_picture` stores it in
+`%APPDATA%\mouse-alerts\pictures` (kept 7 days), and the reply carries the paths. A mod can't attach
+an image to a prompt, so Claude is told the path, and a `tool.check` hook allows `Read` for exactly
+those files. OMP gets them as image content. `can_attach` hides the button for a session whose add-on
+is older. The box window has `dragDropEnabled: false`, or Tauri swallows drops before the page.
+
+**Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
+`innerHTML`: this page can approve commands.
 
 ## OMP
 

@@ -13,6 +13,7 @@ mod local_ai;
 mod mouse_hook;
 mod palette;
 mod peacock;
+mod pictures;
 mod presenter;
 mod settings_window;
 mod turn_cache;
@@ -263,8 +264,8 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
         serde_json::json!({ "kind":"notification","project":"dotfiles","tool":"",
             "summary":"Claude is waiting for you","detail":"",
             "dangerous":false,"reasons":[],"category":"wait","peacockColor":"#8b5cf6",
-            "canReply":true,"quickReplies":["sounds good","approved"],
-            "message":"The new shell prompt is in place and the tests pass.\n\nShall I remove the old one?" }),
+            "canReply":true,"canAttach":true,"quickReplies":["sounds good","approved"],
+            "message":"The new shell prompt is in place and the **tests pass**.\n\n- Colors match your theme\n- `git` status shows on the right\n\nShall I remove the old one?" }),
     ];
     let i = IDX.fetch_add(1, Ordering::Relaxed) % samples.len();
     let mut sample = samples[i].clone();
@@ -372,6 +373,8 @@ pub fn run() {
             presenter::set_drafting,
             presenter::box_ready,
             presenter::box_grow,
+            presenter::open_link,
+            pictures::save_picture,
             presenter::warm_done,
             presenter::engage_alert,
             presenter::submit_answers,
@@ -427,6 +430,7 @@ pub fn run() {
         ])
         .setup(move |app| {
             settings_window::refresh_addons();
+            pictures::clean_up();
 
             // Register the daemon to launch at login.
             use tauri_plugin_autostart::ManagerExt;

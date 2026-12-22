@@ -3,6 +3,16 @@
 // you type in the alert box back into the session, and closes the box if you answer here instead.
 const HOOK = "__MOUSE_ALERTS_HOOK__";
 
+/** Pictures sent with a reply. A mod can't put one in the prompt, so Claude opens the file. */
+const pictures = new Set();
+const samePath = path => String(path).replaceAll("/", "\\").toLowerCase();
+
+function promptFor({ reply, pictures: attached = [] }) {
+  for (const path of attached) pictures.add(samePath(path));
+  const files = attached.map(path => `I attached a picture. Open it with the Read tool: ${path}`);
+  return [reply, ...files].filter(Boolean).join("\n\n");
+}
+
 async function carryReply($) {
   const session = await $.session.id();
   for (;;) {
@@ -15,9 +25,10 @@ async function carryReply($) {
       return; // Mouse Alerts isn't running, or this session is closing
     }
     if (answer.again) continue;
-    if (!answer.reply) return;
-    const sent = await $.prompt.submit({ text: answer.reply, asUser: true });
-    if (sent?.drop) $.ui.log(`Mouse Alerts couldn't send your reply: ${answer.reply}`);
+    const text = promptFor(answer);
+    if (!text) return;
+    const sent = await $.prompt.submit({ text, asUser: true });
+    if (sent?.drop) $.ui.log(`Mouse Alerts couldn't send your reply: ${text}`);
     return;
   }
 }
@@ -32,9 +43,9 @@ async function closeBox($) {
 }
 
 export function register(on) {
-  // Tells the Stop hook, which inherits it, that this session can take a reply.
+  // Tells the Stop hook, which inherits it, that this session can take a reply (2: with pictures).
   on("session.start", async ($, e, next) => {
-    await $.env.set("MOUSE_ALERTS_REPLY", "1");
+    await $.env.set("MOUSE_ALERTS_REPLY", "2");
     return next(e);
   });
 
@@ -44,6 +55,12 @@ export function register(on) {
     await closeBox($);
     return next(e);
   }).catch(($, e, next) => next(e)); // whatever goes wrong here, your prompt still goes through
+
+  // You attached these yourself, so don't make Claude ask you whether it may look.
+  on("tool.check", { tool: "Read" }, async ($, e, next) => {
+    const decided = await next(e);
+    return decided.decision === "ask" && pictures.has(samePath(e.input.file_path)) ? { decision: "allow" } : decided;
+  });
 
   // Claude Code leaves the question's hook, and so its box, waiting when you answer in the terminal.
   on("tool.call", { tool: "AskUserQuestion" }, async ($, e, next) => {

@@ -29,7 +29,8 @@ describe("replying", () => {
     ...base, kind: "notification", summary: "Claude is waiting for you", detail: "",
     canReply: true, message: "Shall I <b>merge</b> it?", quickReplies: ["sounds good"],
   };
-  const setup = (send: (t: string) => Promise<void>, initial?: string) => {
+  const setup = (send: (t: string, pictures: string[]) => Promise<void>, text?: string) => {
+    const initial = text === undefined ? undefined : { text, pictures: [] };
     const onDecision = vi.fn();
     const draft = vi.fn();
     const el = renderBox(waiting, onDecision, undefined, undefined, undefined, { send, draft, initial });
@@ -55,20 +56,20 @@ describe("replying", () => {
     b.press({});
     b.press({});
     b.sendButton.click();
-    expect(send.mock.calls).toEqual([["yes, but keep the tests"]]);
+    expect(send.mock.calls).toEqual([["yes, but keep the tests", []]]);
     expect(b.onDecision).not.toHaveBeenCalled();
-    expect(b.draft).toHaveBeenLastCalledWith("yes, but keep the tests", true);
+    expect(b.draft).toHaveBeenLastCalledWith({ text: "yes, but keep the tests", pictures: [] }, true);
   });
 
   it("holds the box open while the field is in use, and lets go when it is left empty", () => {
     const b = setup(async () => {});
     b.field.dispatchEvent(new Event("focus"));
-    expect(b.draft).toHaveBeenLastCalledWith("", true);
+    expect(b.draft).toHaveBeenLastCalledWith({ text: "", pictures: [] }, true);
     b.field.dispatchEvent(new Event("blur"));
-    expect(b.draft).toHaveBeenLastCalledWith("", false);
+    expect(b.draft).toHaveBeenLastCalledWith({ text: "", pictures: [] }, false);
     b.type("half a thought");
     b.field.dispatchEvent(new Event("blur"));
-    expect(b.draft).toHaveBeenLastCalledWith("half a thought", true);
+    expect(b.draft).toHaveBeenLastCalledWith({ text: "half a thought", pictures: [] }, true);
   });
 
   it("keeps the text and says so when it could not be delivered", async () => {
@@ -85,7 +86,7 @@ describe("replying", () => {
     const send = vi.fn(async () => {});
     const { el } = setup(send);
     (el.querySelector(".ma-quick") as HTMLButtonElement).click();
-    expect(send.mock.calls).toEqual([["sounds good"]]);
+    expect(send.mock.calls).toEqual([["sounds good", []]]);
     expect(el.querySelector(".ma-message")?.textContent).toBe("Shall I <b>merge</b> it?");
     expect(primaryButton(el)?.textContent).toBe("OK");
   });

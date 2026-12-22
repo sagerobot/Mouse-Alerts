@@ -23,7 +23,15 @@ const FIND_SESSION: Duration = Duration::from_secs(3);
 struct State {
     /// How many alerts are queued or showing, per session.
     alerts: HashMap<String, u32>,
-    waiting: HashMap<String, oneshot::Sender<String>>,
+    waiting: HashMap<String, oneshot::Sender<Reply>>,
+}
+
+/// What the user sends back.
+#[derive(Debug, Default)]
+pub struct Reply {
+    pub text: String,
+    /// Paths of the attached pictures.
+    pub pictures: Vec<String>,
 }
 
 #[derive(Default)]
@@ -43,7 +51,10 @@ impl ReplyDesk {
         let (tx, mut rx) = oneshot::channel();
         // Dropping an earlier sender ends that wait: only a session's newest one counts.
         self.state.lock().unwrap().waiting.insert(session.to_string(), tx);
-        let answer = |r: Result<String, _>| ReplyAnswer { reply: r.ok(), again: false };
+        let answer = |r: Result<Reply, _>| match r {
+            Ok(Reply { text, pictures }) => ReplyAnswer { reply: Some(text), pictures, again: false },
+            Err(_) => ReplyAnswer::default(),
+        };
         if let Ok(r) = timeout(GRACE, &mut rx).await {
             return answer(r);
         }
@@ -52,19 +63,19 @@ impl ReplyDesk {
         }
         match timeout(HOLD, rx).await {
             Ok(r) => answer(r),
-            Err(_) => ReplyAnswer { reply: None, again: true },
+            Err(_) => ReplyAnswer { again: true, ..Default::default() },
         }
     }
 
-    /// Hand `text` to `session`. An error means it was NOT delivered.
-    pub async fn send(&self, session: &str, mut text: String) -> Result<(), &'static str> {
+    /// Hand `reply` to `session`. An error means it was NOT delivered.
+    pub async fn send(&self, session: &str, mut reply: Reply) -> Result<(), &'static str> {
         let deadline = Instant::now() + FIND_SESSION;
         loop {
             let waiting = self.state.lock().unwrap().waiting.remove(session);
             if let Some(tx) = waiting {
-                match tx.send(text) {
+                match tx.send(reply) {
                     Ok(()) => return Ok(()),
-                    Err(back) => text = back, // that wait is gone; a new one may be on its way
+                    Err(back) => reply = back, // that wait is gone; a new one may be on its way
                 }
             }
             if Instant::now() >= deadline {
@@ -97,6 +108,10 @@ impl Drop for OpenAlert {
 mod tests {
     use super::*;
 
+    fn text(text: &str) -> Reply {
+        Reply { text: text.into(), ..Default::default() }
+    }
+
     fn wait_for(desk: &Arc<ReplyDesk>, session: &'static str) -> tokio::task::JoinHandle<ReplyAnswer> {
         let desk = desk.clone();
         tokio::spawn(async move { desk.wait(session).await })
@@ -109,8 +124,9 @@ mod tests {
         let b = desk.alert("b");
         let (to_a, to_b) = (wait_for(&desk, "a"), wait_for(&desk, "b"));
         tokio::time::sleep(Duration::from_secs(60)).await;
-        desk.send("a", "yes".into()).await.unwrap();
-        assert_eq!(to_a.await.unwrap().reply.as_deref(), Some("yes"));
+        desk.send("a", Reply { text: "yes".into(), pictures: vec!["cat.png".into()] }).await.unwrap();
+        let answer = to_a.await.unwrap();
+        assert_eq!((answer.reply.as_deref(), answer.pictures), (Some("yes"), vec!["cat.png".to_string()]));
         assert!(!to_b.is_finished());
         drop(b); // dismissed
         assert_eq!(to_b.await.unwrap(), ReplyAnswer::default());
@@ -121,7 +137,7 @@ mod tests {
         let desk = Arc::new(ReplyDesk::default());
         let _open = desk.alert("a");
         let desk2 = desk.clone();
-        let sent = tokio::spawn(async move { desk2.send("a", "go".into()).await });
+        let sent = tokio::spawn(async move { desk2.send("a", text("go")).await });
         tokio::time::sleep(Duration::from_secs(1)).await;
         assert_eq!(desk.wait("a").await.reply.as_deref(), Some("go"));
         assert!(sent.await.unwrap().is_ok());
@@ -135,7 +151,7 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(1)).await;
         wait.abort(); // the terminal was closed
         let _ = wait.await;
-        assert!(desk.send("a", "hello?".into()).await.is_err());
+        assert!(desk.send("a", text("hello?")).await.is_err());
     }
 
     #[tokio::test(start_paused = true)]
@@ -146,7 +162,7 @@ mod tests {
         assert!(desk.wait("a").await.again);
         let second = wait_for(&desk, "a");
         tokio::time::sleep(Duration::from_secs(1)).await;
-        desk.send("a", "late".into()).await.unwrap();
+        desk.send("a", text("late")).await.unwrap();
         assert_eq!(second.await.unwrap().reply.as_deref(), Some("late"));
     }
 }

@@ -1,5 +1,8 @@
 import { expect, test } from "vitest";
-import { answerText, readForm } from "../../omp-extension/index.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { answerText, readForm, withPictures } from "../../omp-extension/index.js";
 
 const labels = (question) => question.options.map((o) => o.label);
 
@@ -55,4 +58,15 @@ test("the answer names its question only when there are several", () => {
   const questions = [{ question: "Store\nsmall print" }, { question: "Days" }];
   expect(answerText(questions, ["SQLite", "30"])).toBe("Store: SQLite\nDays: 30");
   expect(answerText(questions.slice(0, 1), ["SQLite"])).toBe("SQLite");
+});
+
+test("pictures go into the message itself", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ma-"));
+  const path = join(dir, "1.jpg");
+  writeFileSync(path, "abc");
+  const picture = { type: "image", data: "YWJj", mimeType: "image/jpeg" };
+  expect(withPictures("look", [path])).toEqual([{ type: "text", text: "look" }, picture]);
+  expect(withPictures("", [path])).toEqual([picture]);
+  rmSync(dir, { recursive: true });
+  expect(() => withPictures("", [path])).toThrow(); // reported to the user by the caller
 });

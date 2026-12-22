@@ -1,3 +1,5 @@
+import { showMarkdown } from "./markdown";
+import type { Picture } from "./picture";
 import { questionForm, sendWith, SEND_HINT, type Question } from "./question";
 
 export type Payload = {
@@ -31,6 +33,8 @@ export type Payload = {
   alert?: number;
   /** The session can take a reply typed here. */
   canReply?: boolean;
+  /** And pictures with it. */
+  canAttach?: boolean;
   /** The end of what the agent said; only sent along with `canReply`. */
   message?: string | null;
   quickReplies?: string[];
@@ -38,12 +42,21 @@ export type Payload = {
 
 export type ReplyHandlers = {
   /** Rejects with a message to show when the reply was not delivered. */
-  send: (text: string) => Promise<void>;
-  /** Called when the field is entered, edited or left. `active`: it has the cursor or text in it. */
-  draft?: (text: string, active: boolean) => void;
+  send: (text: string, pictures: string[]) => Promise<void>;
+  /** Called when the reply is started, edited or left. `active`: don't close the box on the user. */
+  draft?: (draft: Draft, active: boolean) => void;
   /** What was already written before an approval took the box over. */
-  initial?: string;
+  initial?: Draft;
+  /** Save a picture for the agent. Rejects when it isn't one. Absent: this session takes none. */
+  attach?: (file: File) => Promise<Picture>;
+  /** The box may have become taller. */
+  resized?: () => void;
+  /** Open a web page from the message. */
+  openLink?: (url: string) => void;
 };
+
+/** An unsent reply. */
+export type Draft = { text: string; pictures: Picture[] };
 
 export function basename(p: string): string {
   const t = p.replace(/[\\/]+$/, "");
@@ -89,6 +102,7 @@ const ICONS: Record<string, string> = {
   web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/>',
   ask: '<path d="M9.1 9a3 3 0 1 1 4.5 2.6c-.9.5-1.6 1.2-1.6 2.4"/><line x1="12" y1="18" x2="12" y2="18.01"/>',
   wait: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  picture: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5L6 20"/>',
   tool: '<circle cx="12" cy="12" r="3"/>',
   media: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
 };
@@ -176,8 +190,8 @@ export function renderBox(
 
   if (p.kind === "notification" && p.message) {
     const said = document.createElement("div");
-    said.className = "ma-message";
-    said.textContent = p.message;
+    said.className = "ma-message ma-md";
+    showMarkdown(said, p.message, reply?.openLink);
     box.appendChild(said);
   }
 
@@ -200,7 +214,7 @@ export function renderBox(
   if (p.kind === "notification" || p.kind === "question") {
     const answer = p.kind === "question" && p.questions?.length
       ? questionForm(box, p.questions, p.answerable && onAnswer
-        ? { send: onAnswer, started: () => reply?.draft?.("", true) } : undefined)
+        ? { send: onAnswer, started: () => reply?.draft?.({ text: "", pictures: [] }, true) } : undefined)
       : p.canReply && reply ? replyForm(box, p.quickReplies ?? [], reply) : null;
     const ok = button("ask", p.kind !== "question" ? "OK" : answer ? "In terminal" : "Answer in terminal");
     ok.addEventListener("click", async () => {
@@ -250,9 +264,9 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
   const field = document.createElement("textarea");
   field.className = "ma-reply";
   field.rows = 2;
-  field.placeholder = "Type a reply…";
+  field.placeholder = reply.attach ? "Type a reply, or paste a picture…" : "Type a reply…";
   field.setAttribute("aria-label", "Reply");
-  field.value = reply.initial ?? "";
+  field.value = reply.initial?.text ?? "";
   const note = document.createElement("div");
   note.className = "ma-reply-note";
   note.setAttribute("role", "status");
@@ -261,22 +275,115 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
   send.dataset.action = "reply";
   const chips = document.createElement("div");
   chips.className = "ma-replies";
+  const compose = document.createElement("div");
+  compose.className = "ma-compose";
+  compose.append(field);
+  const thumbs = document.createElement("div");
+  thumbs.className = "ma-thumbs";
 
+  let pictures = reply.initial?.pictures ?? [];
   let sending = false;
-  const update = () => { send.disabled = sending || !field.value.trim(); };
+  let focused = false;
+  let choosing = false; // the file window is open, so ours isn't in front
+  let reading = 0; // pictures on their way in
+  const update = () => { send.disabled = sending || reading > 0 || !(field.value.trim() || pictures.length); };
+  const drafted = () => reply.draft?.({ text: field.value, pictures },
+    focused || choosing || reading > 0 || pictures.length > 0 || !!field.value.trim());
   const submit = async (text: string) => {
-    if (sending || !text.trim()) return;
+    if (sending || reading > 0 || !(text.trim() || pictures.length)) return;
     sending = true;
     field.readOnly = true;
     update();
-    if (await sendWith(note, () => reply.send(text))) return;
+    if (await sendWith(note, () => reply.send(text, pictures.map((p) => p.path)))) return;
     sending = false;
     field.readOnly = false;
     update();
   };
-  field.addEventListener("input", () => { update(); reply.draft?.(field.value, true); });
-  field.addEventListener("focus", () => reply.draft?.(field.value, true));
-  field.addEventListener("blur", () => reply.draft?.(field.value, !!field.value.trim()));
+
+  const showPictures = () => {
+    thumbs.replaceChildren(...pictures.map((picture) => {
+      const thumb = document.createElement("button");
+      thumb.className = "ma-thumb";
+      thumb.title = "Remove this picture";
+      thumb.setAttribute("aria-label", "Remove this picture");
+      const img = document.createElement("img");
+      img.src = picture.thumb;
+      img.alt = "";
+      thumb.append(img);
+      thumb.addEventListener("click", () => {
+        if (sending) return;
+        pictures = pictures.filter((p) => p !== picture);
+        showPictures();
+      });
+      return thumb;
+    }));
+    thumbs.hidden = pictures.length === 0;
+    update();
+    drafted();
+    reply.resized?.();
+  };
+  const add = async (files: File[]) => {
+    if (!reply.attach || sending) return;
+    note.classList.remove("ma-reply-failed");
+    note.textContent = SEND_HINT;
+    for (const file of files) {
+      reading++;
+      update();
+      drafted();
+      try {
+        const picture = await reply.attach(file);
+        pictures = [...pictures, picture];
+      } catch {
+        note.classList.add("ma-reply-failed");
+        note.textContent = `Couldn't attach ${file.name || "that"}. Is it a picture?`;
+      }
+      reading--;
+      showPictures();
+    }
+  };
+  if (reply.attach) {
+    const chooser = document.createElement("input");
+    chooser.type = "file";
+    chooser.accept = "image/*";
+    chooser.multiple = true;
+    const closed = () => {
+      choosing = false;
+      void add([...(chooser.files ?? [])]);
+      chooser.value = "";
+      drafted();
+    };
+    chooser.addEventListener("change", closed);
+    chooser.addEventListener("cancel", closed);
+    const attach = document.createElement("button");
+    attach.className = "ma-attach";
+    attach.title = "Attach a picture";
+    attach.setAttribute("aria-label", "Attach a picture");
+    attach.innerHTML = svgIcon("picture");
+    attach.addEventListener("click", () => {
+      choosing = true;
+      drafted();
+      chooser.click();
+    });
+    compose.append(attach);
+    field.addEventListener("paste", (e) => {
+      const files = [...(e.clipboardData?.files ?? [])];
+      if (!files.length) return;
+      e.preventDefault();
+      void add(files);
+    });
+    box.addEventListener("dragover", () => box.classList.add("ma-dropping"));
+    box.addEventListener("dragleave", (e) => {
+      if (!box.contains(e.relatedTarget as Node | null)) box.classList.remove("ma-dropping");
+    });
+    box.addEventListener("drop", (e) => {
+      box.classList.remove("ma-dropping");
+      void add([...(e.dataTransfer?.files ?? [])]);
+    });
+  }
+
+  field.addEventListener("input", () => { update(); drafted(); });
+  field.addEventListener("focus", () => { focused = true; drafted(); });
+  field.addEventListener("blur", () => { focused = false; drafted(); });
   field.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
     e.preventDefault();
@@ -291,8 +398,10 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
     chip.addEventListener("click", () => submit(text));
     chips.appendChild(chip);
   }
+  box.append(compose, thumbs, ...(quick.length ? [chips] : []), note);
+  thumbs.hidden = true;
+  if (pictures.length) showPictures();
   update();
-  box.append(field, ...(quick.length ? [chips] : []), note);
   return send;
 }
 
@@ -327,13 +436,13 @@ export type RetargetEvent = { source: string; turn: number; message?: string | n
 
 /** The visible notification's session finished another turn: show what it says now, and wait for
  *  that turn's summary. Returns false when the box isn't about that session. */
-export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent): boolean {
+export function retarget(box: HTMLElement, p: Payload, e: RetargetEvent, openLink?: (url: string) => void): boolean {
   if (p.kind !== "notification" || p.source !== e.source) return false;
   p.turn = e.turn;
   const said = box.querySelector<HTMLElement>(".ma-message");
   if (said && e.message) {
     said.style.minHeight = `${said.offsetHeight}px`; // a shorter message must not move the buttons
-    said.textContent = e.message;
+    showMarkdown(said, e.message, openLink);
   }
   const slot = box.querySelector<HTMLElement>(".ma-summary");
   if (slot) {

@@ -14,6 +14,7 @@
     "windows": [
       {
         "label": "box",
+        "dragDropEnabled": false,
         "width": 420,
         "height": 198,
         "decorations": false,

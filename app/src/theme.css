@@ -169,7 +169,54 @@ body { padding: 40px; box-sizing: border-box; }
 }
 .ma-message:has(+ .ma-questions) { max-height: calc(var(--ma-screen, 900px) * .2); }
 
+/* The agent's Markdown. */
+.ma-md { white-space: normal; }
+.ma-md > :first-child { margin-top: 0; }
+.ma-md > :last-child { margin-bottom: 0; }
+.ma-md p, .ma-md ul, .ma-md ol, .ma-md pre, .ma-md blockquote, .ma-md-table { margin: 0 0 10px; }
+.ma-md h3, .ma-md h4, .ma-md h5, .ma-md h6 { margin: 14px 0 6px; line-height: 1.3; font-size: 1.08em; }
+.ma-md h3 { font-size: 1.25em; }
+.ma-md h4 { font-size: 1.15em; }
+.ma-md ul, .ma-md ol { padding-left: 22px; }
+.ma-md li { margin-bottom: 4px; }
+.ma-md li > ul, .ma-md li > ol { margin: 4px 0 0; }
+.ma-md li > p { margin-bottom: 6px; }
+.ma-md .ma-md-task { list-style: none; margin-left: -20px; }
+.ma-md strong { font-weight: 700; }
+.ma-md code { font-family: var(--ma-mono); font-size: .9em; background: rgba(0,0,0,.3); padding: 1px 5px; border-radius: 4px; }
+.ma-md pre { background: rgba(0,0,0,.3); padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
+.ma-md pre code { background: none; padding: 0; white-space: pre; overflow-wrap: normal; }
+.ma-md blockquote { padding-left: 10px; border-left: 3px solid color-mix(in srgb, var(--cat) 60%, transparent); opacity: .9; }
+.ma-md hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--ma-fg) 25%, transparent); margin: 12px 0; }
+.ma-md-table { overflow-x: auto; }
+.ma-md table { border-collapse: collapse; }
+.ma-md th, .ma-md td { border: 1px solid color-mix(in srgb, var(--ma-fg) 22%, transparent); padding: 4px 9px; text-align: left; overflow-wrap: normal; }
+.ma-md th { background: color-mix(in srgb, var(--ma-fg) 8%, transparent); }
+.ma-md-aside { opacity: .65; font-style: italic; }
+.ma-md-link { display: inline; border: 0; padding: 0; background: none; font: inherit; text-align: left; color: var(--cat); text-decoration: underline; cursor: pointer; user-select: text; }
+
 /* ---- reply (a notification whose session can take one) ---- */
+.ma-compose { position: relative; }
+.ma-compose:has(.ma-attach) .ma-reply { padding-right: 46px; }
+.ma-attach {
+  position: absolute; top: 6px; right: 20px; width: 34px; height: 34px; padding: 7px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--ma-fg); opacity: .7; cursor: pointer;
+}
+.ma-attach:hover { opacity: 1; background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
+.ma-attach svg { display: block; width: 20px; height: 20px; }
+.ma-thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 14px 0; }
+.ma-thumbs[hidden] { display: none; }
+.ma-thumb {
+  position: relative; width: 64px; height: 64px; padding: 0; overflow: hidden; cursor: pointer; background: rgba(0,0,0,.3);
+  border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: 8px;
+}
+.ma-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ma-thumb::after {
+  content: "×"; position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(0,0,0,.75); color: #fff; font: 14px/17px var(--ma-font);
+}
+.ma-dropping .ma-reply { outline: 2px dashed var(--cat); }
+
 .ma-reply {
   display: block; box-sizing: border-box; width: calc(100% - 28px); margin: 0 14px; padding: 8px 10px;
   resize: none; font: inherit; font-size: calc(14px * var(--ma-text-scale)); line-height: 1.35;

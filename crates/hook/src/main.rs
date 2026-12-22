@@ -166,9 +166,9 @@ fn await_reply(session_id: String) {
 }
 
 /// Whether a reply typed in the box can reach this session: our mod announces itself through the
-/// first variable, and a one-shot `claude -p` run ends without ever taking another prompt.
+/// first variable (`2` if it takes pictures too), and a one-shot `claude -p` run ends without ever taking another prompt.
 fn can_reply(mod_flag: Option<&str>, entrypoint: Option<&str>) -> bool {
-    mod_flag == Some("1") && entrypoint != Some("sdk-cli")
+    matches!(mod_flag, Some("1" | "2")) && entrypoint != Some("sdk-cli")
 }
 
 /// Append a one-line diagnostic to `%TEMP%\mouse-alerts-hook.log` (best-effort, never fails
@@ -375,11 +375,10 @@ fn main() {
     // a Stop hook that writes decision JSON could prevent Claude from stopping.
     if v["hook_event_name"].as_str() == Some("Stop") {
         let mut req = stop_notification(&v, provider);
+        let mod_flag = std::env::var("MOUSE_ALERTS_REPLY").ok();
         req.can_reply = !req.session_id.is_empty()
-            && can_reply(
-                std::env::var("MOUSE_ALERTS_REPLY").ok().as_deref(),
-                std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref(),
-            );
+            && can_reply(mod_flag.as_deref(), std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref());
+        req.can_attach = req.can_reply && mod_flag.as_deref() == Some("2");
         log_invocation(&format!("event=Stop project={} -> notify", req.project));
         notify_daemon(&req);
         return;
@@ -462,6 +461,7 @@ mod tests {
         assert!(can_reply(Some("1"), Some("claude-vscode")));
         assert!(!can_reply(Some("1"), Some("sdk-cli"))); // claude -p
         assert!(!can_reply(None, Some("cli")));
+        assert!(can_reply(Some("2"), Some("cli")));
     }
 
     #[test]

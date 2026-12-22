@@ -2,8 +2,8 @@
 // it updates. Shows a box at the mouse when OMP is done, asks a question or needs an approval, and
 // carries the answer back. Everything goes to the Mouse Alerts app on this PC, over a named pipe.
 import { connect } from "node:net";
-import { existsSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, extname, join } from "node:path";
 
 const PIPE = "\\\\.\\pipe\\mouse-alerts";
 /** Two agents can knock in the instant before the app has its next pipe instance up. */
@@ -270,6 +270,20 @@ export function answerText(questions, answers) {
 	return answers.map((answer, i) => `${questions[i].question.split("\n")[0]}: ${answer}`).join("\n");
 }
 
+const PICTURE_TYPES = { ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+
+/** A message with the pictures at `paths` in it. */
+export function withPictures(text, paths) {
+	return [
+		...(text ? [{ type: "text", text }] : []),
+		...paths.map(path => ({
+			type: "image",
+			data: readFileSync(path).toString("base64"),
+			mimeType: PICTURE_TYPES[extname(path)],
+		})),
+	];
+}
+
 export default function mouseAlerts(pi) {
 	// Tells the hook exe, which inherits it, to ignore an older hand-made bridge in the same session.
 	process.env.MOUSE_ALERTS_OMP = "1";
@@ -294,9 +308,12 @@ export default function mouseAlerts(pi) {
 		};
 	};
 
-	const say = (ctx, text) => {
-		Promise.resolve(pi.sendUserMessage(text)).catch(() =>
-			ctx.ui.notify(`Mouse Alerts couldn't send your answer: ${text}`, "error"));
+	const say = async (ctx, text, pictures = []) => {
+		try {
+			await pi.sendUserMessage(pictures.length ? withPictures(text, pictures) : text);
+		} catch {
+			ctx.ui.notify(`Mouse Alerts couldn't send your answer: ${text}`, "error");
+		}
 	};
 
 	const awaitReply = ctx => {
@@ -309,7 +326,7 @@ export default function mouseAlerts(pi) {
 				if (waiting !== wait) return;
 				if (answer?.again) return ask();
 				waiting = undefined;
-				if (answer?.reply) say(ctx, answer.reply);
+				if (answer?.reply || answer?.pictures) say(ctx, answer.reply, answer.pictures);
 			});
 		};
 		ask();
@@ -346,6 +363,7 @@ export default function mouseAlerts(pi) {
 				? `OMP stopped with an error: ${last.errorMessage ?? "unknown"}` : last ? textOf(last) : "",
 			recent_messages: recentMessages(event.messages),
 			can_reply: true,
+			can_attach: true,
 		});
 		awaitReply(ctx);
 	});

@@ -48,6 +48,9 @@ pub struct Request {
     /// True when the session runs one of our add-ons, so a reply typed in the box can reach it.
     #[serde(default)]
     pub can_reply: bool,
+    /// True when that add-on also passes on pictures.
+    #[serde(default)]
+    pub can_attach: bool,
     /// Text in the title of the terminal this session runs in, when the agent sets one. It tells us
     /// whether the user is already looking at the session.
     #[serde(default)]
@@ -70,6 +73,9 @@ pub enum ModMessage {
 pub struct ReplyAnswer {
     /// What the user typed; `None` when the alert ended without a reply (or there wasn't one).
     pub reply: Option<String>,
+    /// Files on this PC: the pictures they attached.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
     /// The alert is still open but this wait has run its length: ask again.
     pub again: bool,
 }

@@ -2,7 +2,7 @@ use classify::{Classification, category};
 use protocol::{Decision, ReplyAnswer, Request, RequestKind, Response};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
-use server::reply::ReplyDesk;
+use server::reply::{Reply, ReplyDesk};
 use server::Presenter;
 use std::future::Future;
 use std::pin::Pin;
@@ -421,13 +421,24 @@ fn alert_source(req: &Request) -> &str {
 
 /// What to show above the reply field: the end of what the agent said, which is where it asks.
 fn reply_message(req: &Request) -> Option<&str> {
-    const MAX_CHARS: usize = 4000;
+    const MAX_CHARS: usize = 20_000;
     let text = req.last_message.trim();
     if !req.can_reply || text.is_empty() {
         return None;
     }
     let start = text.char_indices().rev().nth(MAX_CHARS - 1).map_or(0, |(i, _)| i);
-    Some(&text[start..])
+    // Start at a paragraph, so the formatting isn't cut in half.
+    let text = &text[start..];
+    let paragraph = if start == 0 { 0 } else { text.find("\n\n").map_or(0, |i| i + 2) };
+    Some(&text[paragraph..])
+}
+
+/// Open a link from the agent's message in the browser.
+#[tauri::command]
+pub fn open_link(url: String) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = open::that_detached(url);
+    }
 }
 
 /// The user is writing a reply in alert `id` right now, so nothing may take the box away.
@@ -540,6 +551,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "source":         alert_source(req),
         "alert":          alert,
         "canReply":       req.can_reply,
+        "canAttach":      req.can_attach,
         "message":        reply_message(req),
         "quickReplies":   if req.can_reply && matches!(req.kind, RequestKind::Notification) && cfg.quick_reply.enabled {
             classify::resolve_quick_replies(&req.last_message, &cfg.quick_reply)
@@ -777,7 +789,7 @@ pub fn set_drafting(app: AppHandle, id: u64, drafting: bool) {
 /// Send what the user typed in alert `id` to the session it is about, then close the box and put
 /// them back where they were. An error means it was NOT sent; the box stays up with their text.
 #[tauri::command]
-pub async fn submit_reply(app: AppHandle, id: u64, text: String) -> Result<(), String> {
+pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<String>) -> Result<(), String> {
     if id == TEST_BOX_ID {
         submit_decision(app, id, "ask".into()); // the preview has nobody to answer: just close
         return Ok(());
@@ -787,7 +799,7 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String) -> Result<(), S
         (pending.waiting_session(id), pending.replies.clone())
     };
     let session = session.ok_or("That alert has already closed.")?;
-    replies.send(&session, text).await?;
+    replies.send(&session, Reply { text, pictures }).await?;
     return_focus(&app);
     app.state::<Pending>().decide(id, Verdict::Replied);
     Ok(())
@@ -869,10 +881,12 @@ mod tests {
 
     #[test]
     fn the_reply_box_shows_the_end_of_a_long_message() {
-        let mut req = Request { can_reply: true, last_message: "é".repeat(5000) + " Merge it?\n", ..Default::default() };
+        let mut req = Request { can_reply: true, last_message: "é".repeat(20_000) + " Merge it?\n", ..Default::default() };
         let shown = reply_message(&req).unwrap();
-        assert_eq!(shown.chars().count(), 4000);
+        assert_eq!(shown.chars().count(), 20_000);
         assert!(shown.ends_with("Merge it?"));
+        req.last_message = "x".repeat(20_000) + "\n\n- **Whole** list";
+        assert_eq!(reply_message(&req).unwrap(), "- **Whole** list");
         req.can_reply = false;
         assert!(reply_message(&req).is_none());
     }
