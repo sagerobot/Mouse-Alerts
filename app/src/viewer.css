@@ -1,5 +1,20 @@
-html, body { margin: 0; height: 100%; background: #1a1a1a; }
-body { display: grid; place-items: safe center; overflow: auto; }
-img { display: block; }
-.can-grow { cursor: zoom-in; }
-.full { cursor: zoom-out; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; }
+#dim { position: fixed; inset: 0; background: rgba(0,0,0,.5); opacity: 0; transition: opacity 180ms ease-out; }
+.open #dim { opacity: 1; }
+#frame {
+  position: fixed; left: 0; top: 0; overflow: hidden; border-radius: 12px; will-change: transform; cursor: zoom-in;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent),
+    0 0 26px color-mix(in srgb, var(--accent) 40%, transparent), 0 20px 60px rgba(0,0,0,.6);
+}
+#frame.roomy { cursor: grab; }
+#frame.dragging { cursor: grabbing; }
+#frame img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; pointer-events: none; }
+#close, #zoom {
+  position: absolute; border: 0; border-radius: 99px; color: #fff; background: rgba(0,0,0,.6);
+  opacity: 0; transition: opacity 160ms ease-out, background 160ms;
+}
+#close { top: 10px; right: 10px; width: 32px; height: 32px; padding: 0; font: 20px/30px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.open #frame:hover #close, #close:focus-visible { opacity: 1; }
+#close:hover { background: rgba(0,0,0,.9); }
+#zoom { left: 50%; bottom: 12px; transform: translateX(-50%); padding: 4px 12px; font: 600 13px/20px "Segoe UI", system-ui, sans-serif; pointer-events: none; }
+.zooming #zoom { opacity: 1; }

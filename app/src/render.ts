@@ -301,7 +301,7 @@ function replyForm(box: HTMLElement, quick: string[], reply: ReplyHandlers): HTM
       const view = document.createElement("button");
       view.title = "See it bigger";
       view.setAttribute("aria-label", "See this picture bigger");
-      view.addEventListener("click", () => reply.viewPicture?.(picture.path));
+      view.addEventListener("click", () => reply.viewPicture?.(picture.path, view));
       const img = document.createElement("img");
       img.src = picture.thumb;
       img.alt = "";

@@ -5,8 +5,8 @@ export type MessageHandlers = {
   openLink?: (url: string) => void;
   /** Get a picture file from this PC as a URL to show. Rejects when it can't be shown. */
   loadPicture?: (path: string) => Promise<string>;
-  /** Show a picture large. */
-  viewPicture?: (path: string) => void;
+  /** Pop a picture out of the box, starting from the element it is shown in. */
+  viewPicture?: (path: string, from: HTMLElement) => void;
   /** The message may have become taller. */
   resized?: () => void;
 };
@@ -45,7 +45,7 @@ function picture(source: string, words: string, on: MessageHandlers): Node {
     const atEnd = !!said && said.scrollHeight - said.scrollTop - said.clientHeight < 4;
     const button = make("button", [img], "ma-md-picture");
     button.title = "See it bigger";
-    button.addEventListener("click", () => on.viewPicture?.(source));
+    button.addEventListener("click", () => on.viewPicture?.(source, img));
     place.replaceWith(button);
     if (atEnd) said.scrollTop = said.scrollHeight;
     on.resized?.();

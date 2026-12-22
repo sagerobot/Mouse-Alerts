@@ -106,7 +106,7 @@ Once installed, just use Claude Code normally. When it needs approval:
 - **Red box** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
 - **Question** — when Claude Code or OMP asks you something, the box shows it with its options. Click one, tick several, or type your own answer; the answer goes straight back to the agent. Or choose **In terminal** to answer there.
 
-- **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. To add pictures, paste them, drop them on the box, or click the picture button. Click any picture to open it in its own window; click it there for full size, and press Esc to close it. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
+- **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. To add pictures, paste them, drop them on the box, or click the picture button. Click any picture to pop it out bigger. Scroll to zoom, drag to move around, and click outside it or press Esc to put it back. **OK** just closes the box. If a reply can't be delivered, the box stays open with your text and says so.
 
 ![Replying to Claude from the box](docs/images/reply.webp)
 

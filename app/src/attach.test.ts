@@ -44,7 +44,7 @@ describe("attaching pictures", () => {
     s.drop(file("b.png"), file("c.png"));
     await vi.waitFor(() => expect(s.thumbs().length).toBe(3));
     s.thumbs()[1].querySelector<HTMLElement>("button")!.click();
-    expect(s.viewPicture.mock.calls).toEqual([["C:\\pics\\b.png"]]);
+    expect(s.viewPicture.mock.calls).toEqual([["C:\\pics\\b.png", s.thumbs()[1].firstChild]]);
     s.thumbs()[1].querySelector<HTMLElement>(".ma-thumb-remove")!.click();
     s.button.click();
     expect(s.send.mock.calls).toEqual([["", ["C:\\pics\\a.png", "C:\\pics\\c.png"]]]);

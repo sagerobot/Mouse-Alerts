@@ -12,9 +12,3 @@ export function windowSizeForBox(box: { width: number; height: number }): { widt
     height: Math.ceil(box.height) + 2 * STAGE,
   };
 }
-
-/** The size at which all of a picture fits in `room`. Never larger than it is. */
-export function pictureSize(natural: { width: number; height: number }, room: { width: number; height: number }): { width: number; height: number } {
-  const scale = Math.min(1, room.width / natural.width, room.height / natural.height);
-  return { width: natural.width * scale, height: natural.height * scale };
-}

@@ -166,8 +166,9 @@ the paths go in the text instead. The box window has `dragDropEnabled: false`, o
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
 `innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
 on this PC's drives only. Web ones are links, since fetching one would let agent text phone home.
-`viewer.rs` opens a picture large in its own window, created on demand; while it is open the box
-doesn't close itself for the mouse being away (`viewing`).
+`viewer.rs` + `viewer.ts` pop a picture out of the box: a clear window over the monitor's work area,
+created on first use and then hidden, on which the picture animates from where it was clicked. While
+it is open nothing takes the box away (`viewing`); it closes when it loses focus.
 
 ## OMP
 

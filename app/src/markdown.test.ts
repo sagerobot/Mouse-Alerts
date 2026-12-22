@@ -66,7 +66,7 @@ describe("showMarkdown", () => {
     expect(shown.map((i) => i.alt)).toEqual(['the "box"', "two"]);
     expect(shown.every((i) => i.src.startsWith("blob:"))).toBe(true);
     shown[1].click();
-    expect(viewPicture.mock.calls).toEqual([["shots/my shot.png"]]);
+    expect(viewPicture.mock.calls).toEqual([["shots/my shot.png", shown[1]]]);
     expect(el.querySelector("strong")?.textContent).toBe("Next");
     expect(el.textContent).toContain("[picture: gone]");
     expect(el.textContent).not.toContain("<img");

@@ -160,6 +160,9 @@ pub(crate) fn reset_alert_windows(app: &tauri::AppHandle) {
         *st.enhance_undo.lock().unwrap() = None;
     }
     let app = app.clone();
+    if let Some(win) = app.get_webview_window(viewer::LABEL) {
+        let _ = win.destroy(); // made again when next needed
+    }
     std::thread::spawn(move || {
         for label in ["box", "palette", "enhance"] {
             rebuild_window(&app, label);
@@ -351,7 +354,9 @@ pub fn run() {
             presenter::load_picture,
             pictures::save_picture,
             viewer::view_picture,
+            viewer::viewer_opening,
             viewer::viewer_picture,
+            viewer::viewer_closed,
             viewer::viewer_ready,
             presenter::warm_done,
             presenter::engage_alert,

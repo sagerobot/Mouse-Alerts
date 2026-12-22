@@ -198,8 +198,10 @@ impl Drop for BoxCleanup {
         self.app.state::<Pending>().close(self.id);
         let app = self.app.clone();
         let _ = self.app.run_on_main_thread(move || {
-            if let Some(win) = app.get_webview_window("box") {
-                let _ = win.hide();
+            for label in ["box", crate::viewer::LABEL] {
+                if let Some(win) = app.get_webview_window(label) {
+                    let _ = win.hide();
+                }
             }
         });
 
@@ -468,10 +470,13 @@ pub fn open_link(url: String) {
     }
 }
 
-/// The user is writing a reply in alert `id` right now, so nothing may take the box away.
+/// The user is writing a reply in alert `id` right now, or has its picture open, so nothing may take
+/// the box away.
 fn is_typing(app: &AppHandle, id: u64) -> bool {
-    app.state::<Pending>().is_drafting(id)
-        && app.get_webview_window("box").is_some_and(|w| w.is_focused().unwrap_or(false))
+    let pending = app.state::<Pending>();
+    pending.is_viewing(id)
+        || pending.is_drafting(id)
+            && app.get_webview_window("box").is_some_and(|w| w.is_focused().unwrap_or(false))
 }
 
 async fn until_not_typing(app: &AppHandle, id: u64) {

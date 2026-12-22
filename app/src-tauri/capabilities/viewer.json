@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "viewer",
-  "description": "Capability for the picture window",
+  "description": "Capability for the popped-out picture",
   "windows": ["viewer"],
-  "permissions": ["core:default", "core:window:allow-close"]
+  "permissions": ["core:default"]
 }
