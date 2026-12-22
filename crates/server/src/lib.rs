@@ -41,6 +41,10 @@ pub trait Presenter: Send + Sync + 'static {
     fn say(&self, _session: String, _text: String) -> Told {
         Told::default()
     }
+    /// An agent is about to change files: an error if it shouldn't yet.
+    fn change(&self, _session: String, _pid: u32, _files: Vec<String>) -> Told {
+        Told::default()
+    }
     /// An agent is about to run a command: whether it may. Dropped when the agent hangs up.
     fn job(&self, _ask: JobAsk) -> Pin<Box<dyn Future<Output = Turn> + Send>> {
         Box::pin(async { Turn { go: true, ..Default::default() } })
@@ -167,6 +171,10 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::Say { session_id, text })) => {
                     respond(&mut server, &presenter.say(session_id, text)).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Change { session_id, pid, files })) => {
+                    respond(&mut server, &presenter.change(session_id, pid, files)).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Order { pids, ids })) => {

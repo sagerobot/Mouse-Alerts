@@ -329,6 +329,10 @@ impl Presenter for TauriPresenter {
         }
     }
 
+    fn change(&self, session: String, pid: u32, files: Vec<String>) -> Told {
+        Told { error: crate::files::change(&self.app, &session, pid, files), ..Default::default() }
+    }
+
     fn open_chat(&self, folder: String, program: String, role: String, session: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
@@ -392,6 +396,7 @@ impl Presenter for TauriPresenter {
         let session = status.session_id.clone();
         if status.state == AgentState::Working && crate::dock::is_idle(&self.app, &session) {
             crate::room::begins(&self.app, &session);
+            crate::files::begins(&self.app, &session);
         }
         if !crate::dock::status(&self.app, status) {
             return;

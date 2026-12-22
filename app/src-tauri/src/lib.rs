@@ -9,6 +9,7 @@ mod chat;
 mod cloud_watch;
 mod dock;
 mod drawer;
+mod files;
 mod hook_setup;
 pub mod host;
 mod icons;
@@ -332,6 +333,7 @@ pub fn run() {
         .manage(drawer::Drawers::default())
         .manage(pc::Pc::default())
         .manage(room::Rooms::default())
+        .manage(files::Changes::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
             paused: std::sync::atomic::AtomicBool::new(false),

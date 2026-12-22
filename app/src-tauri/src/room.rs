@@ -27,6 +27,8 @@ const MOST_POSTS: usize = 400;
 /// An agent that was away reads no more than this.
 const MOST_MISSED: usize = 30;
 const POST_CHARS: usize = 8000;
+/// How many of the files that one changes the others read.
+const MOST_FILES: usize = 6;
 const NAME_CHARS: usize = 16;
 /// For agents without a role.
 const NAMES: [&str; 14] = ["Robin", "Juno", "Milo", "Nova", "Otto", "Pip", "Remy", "Tess", "Kit", "Ida", "Hugo", "Luna", "Finn", "Zoe"];
@@ -344,6 +346,10 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
             Some(line) => format!("{text}\n\n{line}"),
             None => text,
         };
+        let text = match others_do(app, project, &session, &all).await {
+            Some(list) => format!("{text}\n\n{list}"),
+            None => text,
+        };
         let sent = match crate::omp::write(app, &session, &text, &pictures).await {
             Some(sent) => sent,
             None => {
@@ -361,6 +367,28 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
         });
     }
     crate::dock::changed(app);
+}
+
+/// The first few of `files`.
+fn some_of(files: &[String]) -> String {
+    let more = files.len().saturating_sub(MOST_FILES);
+    let last = files[more..].iter().rev().map(String::as_str).collect::<Vec<_>>().join(", ");
+    if more > 0 { format!("{last} and {more} more") } else { last }
+}
+
+/// What the agents other than `session` are in the middle of, for it to read.
+async fn others_do(app: &AppHandle, project: &str, session: &str, members: &[Member]) -> Option<String> {
+    let mut lines = Vec::new();
+    for m in members.iter().filter(|m| m.session != session && !crate::dock::is_idle(app, &m.session)) {
+        let started = crate::dock::started(app, &m.session);
+        let on = crate::chat::read(app, m.session.clone(), move |t, _| json!(t.glimpse(started).todos)).await.ok()
+            .and_then(|todos| todos.as_array()?.iter().find(|t| t["progress"] == "doing")?["text"].as_str().map(String::from));
+        let files = crate::files::changed(app, &m.session);
+        let name = app.state::<Rooms>().see(project, |r| r.name(&m.session).to_string());
+        let changes = if files.is_empty() { String::new() } else { format!(" (changing {})", some_of(&files)) };
+        lines.push(format!("- {name}: {}{changes}", on.unwrap_or_else(|| m.title.clone())));
+    }
+    (!lines.is_empty()).then(|| format!("What the others are doing now:\n{}", lines.join("\n")))
 }
 
 /// Post for `session`, and wake who it names. Returns what to tell it.
@@ -386,11 +414,24 @@ fn say(app: &AppHandle, project: &str, session: &str, text: &str) -> String {
     else { "Posted, for the user.".into() }
 }
 
+fn can_speak(app: &AppHandle, project: &str, session: &str) -> bool {
+    app.state::<Rooms>().see(project, |r| r.names.contains_key(session) && !r.posts.is_empty()) && members(app, project).len() > 1
+}
+
+/// What each agent of `project` is called, and whether `session` can speak to them.
+pub fn names(app: &AppHandle, project: &str, session: &str) -> (HashMap<String, String>, bool) {
+    let all = members(app, project);
+    let names = app.state::<Rooms>().with(project, |r| {
+        r.name_all(&all);
+        r.names.clone()
+    });
+    (names, can_speak(app, project, session))
+}
+
 /// An agent speaks up while it works.
 pub fn speak(app: &AppHandle, session: &str, text: &str) -> Result<String, String> {
     let project = crate::dock::project_of(app, session).ok_or("You are in no group chat.")?;
-    let is_in = app.state::<Rooms>().see(&project, |r| r.names.contains_key(session) && !r.posts.is_empty());
-    if !is_in || members(app, &project).len() < 2 {
+    if !can_speak(app, &project, session) {
         return Err("There is no group chat here. Talk to the user as usual.".into());
     }
     if text.trim().is_empty() {
@@ -515,9 +556,11 @@ pub fn read(app: &AppHandle, project: &str, since: u64) -> Value {
             "asks": [], "background": true, "folder": all.iter().find_map(|m| crate::omp::folder(app, &m.session)),
             "room": {
                 "paused": r.is_paused,
+                "clashes": crate::files::clashes(app, project, &r.names),
                 "members": all.iter().map(|m| json!({
                     "session": m.session, "name": r.name(&m.session), "lead": r.lead(&all) == Some(&m.session),
                     "doing": doing.iter().find(|(s, ..)| *s == m.session).map(|(.., d)| d),
+                    "files": crate::files::changed(app, &m.session),
                 })).collect::<Vec<_>>(),
             },
         })

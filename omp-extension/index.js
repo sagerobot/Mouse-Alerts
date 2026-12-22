@@ -3,7 +3,7 @@
 // carries the answer back. Everything goes to the Mouse Alerts app on this PC, over a named pipe.
 import { connect } from "node:net";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PIPE = "\\\\.\\pipe\\mouse-alerts";
@@ -309,6 +309,8 @@ const JOBS = "__MOUSE_ALERTS_JOBS__";
 /** OMP refuses a command whose check takes 30 s, so the app answers before, and this gives up in time. */
 const HOLD_SECS = 20;
 const HOLD_LIMIT_MS = 25_000;
+/** A change to a file waits no longer than this for the app. */
+const FILES_LIMIT_MS = 2000;
 
 /** Whether the model can still see the rule: it was sent, and not compacted away since. */
 export function knowsRule(entries) {
@@ -383,6 +385,20 @@ export function openAgent(file, session) {
 	} catch {
 		return undefined;
 	}
+}
+
+/** The files in `project` that a call of `tool` changes, given from there. */
+export function filesOf(tool, input, cwd, project) {
+	let paths = [];
+	if (tool === "write") paths = [input?.path];
+	else if (tool === "edit") {
+		const patch = String(input?.input ?? "").matchAll(/^(?:@@\u200b?:open|\*\*\* (?:Update|Add|Delete) File:) +(.+)$/gm);
+		paths = [input?.path, ...Array.from(patch, match => match[1].trim())];
+	}
+	const inside = paths.filter(path => typeof path === "string" && path && !path.includes("://"))
+		.map(path => relative(project, resolve(cwd, path)))
+		.filter(path => path && !path.startsWith("..") && !isAbsolute(path)).map(path => path.replaceAll("\\", "/"));
+	return [...new Set(inside)];
 }
 
 /** What only the agent for the whole PC can do. */
@@ -592,6 +608,26 @@ export default function mouseAlerts(pi) {
 		const content = [ctx.agent.kind === "main" && ctx.hasUI && RULE, JOBS].filter(Boolean).join("\n\n");
 		if (!content || knowsRule(ctx.sessionManager.getBranch())) return;
 		return { message: { customType: RULE_TYPE, content, display: false, attribution: "agent" } };
+	});
+
+	// The app knows whether another agent is changing the same file. Whatever goes wrong here, the change goes on.
+	pi.on("tool_call", async (event, ctx) => {
+		let hangUp = () => {};
+		let late;
+		try {
+			const files = filesOf(event.toolName, event.input, ctx.cwd, projectOf(ctx.cwd));
+			if (!files.length) return;
+			const told = await new Promise(done => {
+				late = setTimeout(done, FILES_LIMIT_MS);
+				hangUp = send({ mod: "change", session_id: ctx.sessionManager.getSessionId(), pid: process.pid, files }, done);
+			});
+			if (told?.error) return { block: true, reason: told.error };
+		} catch (error) {
+			pi.logger.warn("Mouse Alerts could not ask about a file", { error: String(error) });
+		} finally {
+			clearTimeout(late);
+			hangUp();
+		}
 	});
 
 	/** The commands the app keeps track of, by tool call. */

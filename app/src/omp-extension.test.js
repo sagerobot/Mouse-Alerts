@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerText, knowsRule, openAgent, readForm, withPictures } from "../../omp-extension/index.js";
+import { answerText, filesOf, knowsRule, openAgent, readForm, withPictures } from "../../omp-extension/index.js";
 
 const labels = (question) => question.options.map((o) => o.label);
 
@@ -14,6 +14,18 @@ test("one pick-one question, with the agent's recommendation", () => {
   expect(questions).toHaveLength(1);
   expect(questions[0]).toMatchObject({ question: "Session store", multi_select: false, selected: [0] });
   expect(labels(questions[0])).toEqual(["SQLite: one file & no service", "Redis"]);
+});
+
+test("the files a call changes", () => {
+  const project = join(tmpdir(), "game");
+  const files = (tool, input) => filesOf(tool, input, join(project, "src"), project);
+  expect(files("write", { path: "a.ts", content: "@@" + ":open no.ts" })).toEqual(["src/a.ts"]);
+  expect(files("edit", { input: `@@${":open"} ../b c.ts\n@@${":find"}\nx\n@@\u200b:open ${join(project, "d.ts")}\n@@${":open"} ../b c.ts` })).toEqual(["b c.ts", "d.ts"]);
+  expect(files("edit", { path: "e.ts" })).toEqual(["src/e.ts"]);
+  expect(files("write", { path: "local://notes.md" })).toEqual([]);
+  expect(files("write", { path: join(tmpdir(), "x.ts") })).toEqual([]);
+  expect(files("write", undefined)).toEqual([]);
+  expect(files("bash", { path: "a.ts" })).toEqual([]);
 });
 
 test("a form with every kind of control", () => {

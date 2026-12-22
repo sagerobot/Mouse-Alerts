@@ -5,10 +5,11 @@ import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
 import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
-import { applyLook, applyPlace, cacheLeft, doingNow, hue, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Look, type View } from "./dock-ui";
+import { applyLook, applyPlace, cacheLeft, doingNow, hue, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Look, type View } from "./dock-ui";
 import { folderName, recentFolders, renderPast, titleOf, type Past } from "./home";
 import { Starter } from "./start";
 import { panel, refreshSettings } from "./settings";
+import { renderClashes, renderWho } from "./who";
 import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
 import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
 import { quickAnswers } from "./question";
@@ -28,6 +29,8 @@ type Draft = { text: string; pictures: Picture[] };
 const LOOK_MS = 1000;
 /** How often to read the project's drawer. */
 const DRAWER_MS = 1500;
+/** How often to see what everyone in the group chat does. */
+const WHO_MS = 2000;
 /** How often to see what is on the screen. */
 const SEE_MS = 250;
 const SLIDE_MS = 230;
@@ -636,8 +639,8 @@ function drawRoom(room: News["room"]): void {
     chip.addEventListener("click", () => openMember(m));
     return chip;
   });
-  const parts: HTMLElement[] = [Object.assign(document.createElement("div"), { className: "members" })];
-  parts[0].append(...all);
+  const parts: HTMLElement[] = [Object.assign(document.createElement("div"), { className: "members" }), ...renderClashes(room.clashes ?? []), who];
+  parts[0].append(...all, whoToggle);
   if (room.paused) {
     const go = Object.assign(document.createElement("button"), { type: "button", className: "go-on", textContent: "Go on" });
     go.addEventListener("click", () => {
@@ -650,6 +653,29 @@ function drawRoom(room: News["room"]): void {
   }
   $("room").replaceChildren(...parts);
 }
+
+/** Who does what, below the names while it is open. */
+const who = Object.assign(document.createElement("div"), { className: "who", hidden: true });
+const whoToggle = Object.assign(document.createElement("button"), { type: "button", className: "who-toggle", textContent: "Who does what" });
+whoToggle.setAttribute("aria-expanded", "false");
+whoToggle.addEventListener("click", () => {
+  who.hidden = !who.hidden;
+  whoToggle.setAttribute("aria-expanded", String(!who.hidden));
+  drawWho();
+});
+let isLookingAround = false;
+async function drawWho(): Promise<void> {
+  const [from, room] = [session, last?.room];
+  if (!room || who.hidden || isLookingAround || !isOut) return;
+  isLookingAround = true;
+  const found = await Promise.all(room.members.map((m) => invoke<Glimpse>("glimpse", { session: m.session }).catch(() => undefined)));
+  isLookingAround = false;
+  if (from !== session) return;
+  const glimpses = new Map(room.members.flatMap((m, i) => (found[i] ? [[m.session, found[i]] as const] : [])));
+  const rows = renderWho(room.members, agents, glimpses, Date.now(), pick);
+  if (rows.map((r) => r.outerHTML).join() !== [...who.children].map((r) => r.outerHTML).join()) who.replaceChildren(...rows); // or a click could miss
+}
+window.setInterval(drawWho, WHO_MS);
 
 function openMember(m: Member): void {
   const set = (change: { name?: string; lead: boolean }) => invoke("room_set", { session, member: m.session, name: change.name ?? null, lead: change.lead })

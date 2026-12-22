@@ -267,6 +267,11 @@ command that takes a session looks for that first. Kept in `%APPDATA%\mouse-aler
 - **An agent reads** what it missed, as one message that begins with `HEAD`. If it had nothing to do, what it answers at the
   end is posted (`owed`), and no box comes for it. If it was busy, it replies with the `group_chat` tool (`ModMessage::Say`).
 - **After `MOST_ALONE` messages** that woke another agent without the user, nobody is woken until the user writes or presses Go on.
+- **Who does what** (`who.ts`): the page asks `glimpse` for each member, so it costs the agents nothing. An agent that is
+  woken reads what the busy ones are on (`others_do`).
+- **Two on one file** (`files.rs`): the OMP extension asks before each `write` and `edit` (`ModMessage::Change`). A change to
+  a file that a busy agent of the project changed since it last began is refused once, and goes through when repeated.
+  Helpers count as their main agent (by process). Files changed by a shell command or a script aren't seen.
 - Claude Code and Codex aren't in it yet. `role_of` reads the role from `briefs\<session>.role`.
 
 ## The project drawer

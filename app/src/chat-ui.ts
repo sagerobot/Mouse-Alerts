@@ -17,7 +17,17 @@ export type Item = {
 };
 
 /** One in a group chat. */
-export type Member = { session: string; name: string; lead: boolean; doing: Agent["doing"] | null };
+export type Member = {
+  session: string;
+  name: string;
+  lead: boolean;
+  doing: Agent["doing"] | null;
+  /** What it changed since it last began to work, given from the project's folder. */
+  files?: string[];
+};
+
+/** A file that more than one agent wants to change now. */
+export type Clash = { file: string; who: string[] };
 
 /** What a step did: `Detail` in `transcript`. */
 export type Detail = { input: string; output: string | null; diff: string | null };
@@ -50,7 +60,7 @@ export type News = {
   folder?: string;
   cache?: Cache | null;
   /** It is the group chat of a project. */
-  room?: { members: Member[]; paused: boolean };
+  room?: { members: Member[]; paused: boolean; clashes?: Clash[] };
 };
 
 export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
