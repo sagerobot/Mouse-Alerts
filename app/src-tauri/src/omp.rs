@@ -311,7 +311,9 @@ fn host_program() -> Result<PathBuf, String> {
 
 /// What an agent's own terminal set for the programs in it, had this app been started from there.
 fn is_from_an_agent(variable: &str) -> bool {
-    !["PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"].contains(&variable) && ["PI_", "OMP", "CLAUDE", "MOUSE_ALERTS_"].iter().any(|p| variable.starts_with(p))
+    // How the user logs in to Claude Code, if they set that for the whole PC: a token, or Amazon's, Google's or Microsoft's cloud.
+    let is_login = ["_USE_", "_OAUTH_", "_AUTH", "_API_KEY", "_CLIENT_"].iter().any(|p| variable.contains(p));
+    !is_login && !["PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"].contains(&variable) && ["PI_", "OMP", "CLAUDE", "MOUSE_ALERTS_"].iter().any(|p| variable.starts_with(p))
 }
 
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
@@ -983,5 +985,9 @@ mod tests {
         assert_eq!(title("Fix the build\nplease"), "Fix the build");
         assert_eq!(title(&"word ".repeat(30)), format!("{}…", ["word"; 9].join(" ")));
         assert!(is_from_an_agent("PI_NO_PTY") && !is_from_an_agent("PI_CODING_AGENT_DIR") && !is_from_an_agent("PATH"));
+        assert!(is_from_an_agent("CLAUDECODE") && is_from_an_agent("CLAUDE_CODE_ENTRYPOINT"));
+        for login in ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_SKIP_BEDROCK_AUTH"] {
+            assert!(!is_from_an_agent(login), "{login}");
+        }
     }
 }

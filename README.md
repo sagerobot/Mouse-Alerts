@@ -83,7 +83,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ### And
 
-- **It stays on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Talking to an agent and having it read out is done on your PC too. Only the Codex Cloud watcher goes online, and it is off until you turn it on.
+- **Mouse Alerts itself keeps everything on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Talking to an agent and having it read out is done on your PC too. The agents do send your chats to the AI company behind them, just as they do in a terminal. You log in to them yourself; Mouse Alerts never sees or keeps a login.
 - **It repairs itself.** If an alert fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
 - **It starts with Windows** and sits in the tray.
 
@@ -268,6 +268,10 @@ cd app && npm run tauri dev # run the daemon in dev mode (tray app)
 Design docs: [spec](docs/superpowers/specs/2026-06-25-mouse-alerts-design.md) · [implementation plan](docs/superpowers/plans/2026-06-25-mouse-alerts.md).
 
 See **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** if something isn't working.
+
+## Not affiliated
+
+Mouse Alerts is an independent project. It isn't made, endorsed or supported by Anthropic, OpenAI, Google, OpenCode or OMP. It runs the programs you installed, unchanged, on your own accounts, so their terms and limits apply. The names belong to their owners.
 
 ## License
 
