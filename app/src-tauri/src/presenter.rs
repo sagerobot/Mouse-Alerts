@@ -354,10 +354,10 @@ impl Presenter for TauriPresenter {
             let opened = if session.is_empty() {
                 crate::roles::start_agent(app, folder, program, role).await
             } else {
-                crate::omp::omp_start(app, folder, Some(session)).await.map(Some)
+                crate::omp::omp_start(app, folder, Some(session)).await
             };
             match opened {
-                Ok(session) => Told { text: session.unwrap_or_default(), error: None },
+                Ok(session) => Told { text: session, error: None },
                 Err(e) => Told { error: Some(e), ..Default::default() },
             }
         })

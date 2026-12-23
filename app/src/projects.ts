@@ -7,7 +7,7 @@ import { folderName, renderPast, type Past } from "./home";
 
 type Program = "omp" | "antigravity" | "claude" | "codex";
 /** Those that run in the background, so that an agent can last in them. */
-const LASTING: Program[] = ["omp", "antigravity", "claude"];
+const LASTING: Program[] = ["omp", "claude", "codex", "antigravity"];
 /** `Role` in `roles.rs`. */
 type Role = { id: string; name: string; icon: string; about: string; brief: string };
 type Choices = { programs: Record<Program, "ready" | "setup" | "missing">; ours: Role[]; own: Role[]; error: string | null };
@@ -22,7 +22,7 @@ const PROGRAMS: Record<Program, { name: string; about: string; hue: number; mark
   omp: { name: "OMP", about: "Runs in the background. You chat with it right here.", hue: 265, mark: `<path d="M5 8h14M9.2 8v9M15 8v6.5c0 1.8.8 2.5 2.3 2.5"/>` },
   antigravity: { name: "Antigravity", about: "Runs in the background. You chat with it right here.", hue: 215, mark: `<path d="M4 19C7 19 8.500 5 12 5s5 14 8 14M8 14h8"/>` },
   claude: { name: "Claude Code", about: "Runs in the background. You chat with it right here.", hue: 16, mark: `<path d="M12 4v16M4 12h16M6.4 6.400l11.2 11.200M17.6 6.400L6.4 17.6"/>` },
-  codex: { name: "Codex", about: "Opens in a terminal. It has no bubble yet.", hue: 170, mark: `<path d="M12 3.500l7.4 4.300v8.400L12 20.500l-7.4-4.300V7.800z"/><path d="M9 10l2.2 2L9 14M12.8 14.200h2.7"/>` },
+  codex: { name: "Codex", about: "Runs in the background. You chat with it right here.", hue: 170, mark: `<path d="M12 3.500l7.4 4.300v8.400L12 20.500l-7.4-4.300V7.800z"/><path d="M9 10l2.2 2L9 14M12.8 14.200h2.7"/>` },
 };
 const ICONS = ["🤖", "🧭", "🛒", "🎨", "🎮", "🧪", "🔧", "📝", "🚀", "🧹", "🔬", "📊", "🌐", "🎬", "🎵", "🧱", "🛡️", "💡", "🐛", "🦊"];
 const FOLDER = `<path d="M3.5 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>`;
@@ -244,7 +244,7 @@ export class Projects {
     const omp = this.choices?.programs.omp ?? "ready";
     if (!LASTING.some((id) => (this.choices?.programs[id] ?? "ready") === "ready")) {
       hire.disabled = true;
-      hire.querySelector("small")!.textContent = omp === "setup" ? "First connect OMP in the settings, under Agents." : "Needs OMP or Antigravity (its agy program) on this PC.";
+      hire.querySelector("small")!.textContent = omp === "setup" ? "First connect OMP in the settings, under Agents." : "Needs OMP, Claude Code, Codex or Antigravity (its agy program) on this PC.";
     }
     const parts: HTMLElement[] = [back, element("h3", "", "Agents"),
       element("div", "start-cards", ...here.map((m) => this.memberCard(m, agents.find((a) => a.crew?.id === m.id))), hire)];

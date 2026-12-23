@@ -323,7 +323,7 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 - The group chat lists them all with their jobs, also those that sleep or rest.
 - `project:<folder>` as a session means the project's page, for its drawer.
 
-## Claude Code and Antigravity in the background
+## Claude Code, Codex and Antigravity in the background
 
 They run in the host (`--host-acp`), where a `Translator` (`kinds.rs`) turns what they say into the lines `omp.rs` knows, so that to
 the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` in `transcript`, and a translator.
@@ -338,10 +338,17 @@ the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` 
 - Keep warm is a `side_question`, which reads the cache and isn't in the chat.
 - One in a terminal still works through the hook and the mod.
 
+**Codex** (`codex.rs`) is `codex app-server`, its own protocol (`codex app-server generate-ts` writes it all down).
+
+- A message while it works is `turn/steer`, which needs the id of the turn; until that is known it is held. Its helpers are threads of
+  their own, so anything about another `threadId` is left out.
+- A yes for the session is `acceptForSession`. Never send `acceptWithExecpolicyAmendment`: that changes the user's rules for good.
+- Its hook runs with an id we can't know beforehand, so with `--provider codex` any `MOUSE_ALERTS_HOSTED` is enough.
+
 **Antigravity** (`acp.rs`) speaks the Agent Client Protocol.
 
 - Its own way to take extra instructions is `_meta` in `open_session`.
-- It writes the chat down in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
+- It and Codex have the chat written down (`book.rs`) in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
   program's own id of the chat (`own`), to go on with it.
 - They have no extension of ours, so `speak_for` in `omp.rs` does what it would: status, alerts and approvals.
 - Our tools come from `tools.rs` (`--tools`), an MCP server the agent starts itself. Antigravity gives up on a tool after 3 minutes,

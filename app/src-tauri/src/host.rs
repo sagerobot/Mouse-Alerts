@@ -96,7 +96,7 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
     let kind = setup.as_ref().and_then(|s| crate::kinds::kind(&s.kind));
     let mut command = Command::new(program);
     match &setup {
-        // Its name tells our hook in there that this chat is ours to speak for.
+        // It tells our hook in there that this chat is ours to speak for.
         Some(setup) => command.args(setup.args(session, folder)).env("MOUSE_ALERTS_HOSTED", session),
         None => command.args(["--mode", "rpc-ui", "--session-id", session]).args(options),
     };

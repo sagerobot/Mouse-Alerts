@@ -436,7 +436,7 @@ function addPcTools(pi) {
 		description: "Open a chat with an agent in a folder: its bubble appears at the screen edge. It says hello, and then does nothing until someone writes to it. With `session`, go on with an earlier chat of that folder.",
 		parameters: z.object({
 			folder: z.string().describe("Full path of the project's folder"),
-			program: z.enum(["omp", "antigravity", "claude", "codex"]).optional().describe("omp unless the user names another; codex opens in a terminal"),
+			program: z.enum(["omp", "antigravity", "claude", "codex"]).optional().describe("omp unless the user names another"),
 			role: z.enum(["", "lead", "planner", "fixer", "reviewer"]).optional().describe("Only when the user asks for one"),
 			session: z.string().optional(),
 		}),
@@ -445,7 +445,7 @@ function addPcTools(pi) {
 			const told = await new Promise(done => send({ mod: "open_chat", folder, program, role, session }, done));
 			if (!told) return said("Mouse Alerts didn't answer.", true);
 			if (told.error) return said(`Not opened: ${told.error}`, true);
-			return said(told.text ? `Open. Its session: ${told.text}` : "Open, in a terminal.");
+			return said(`Open. Its session: ${told.text}`);
 		},
 	});
 }

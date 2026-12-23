@@ -4,12 +4,10 @@
 //! Such a program keeps its chats in a form of its own, so this writes them down in OMP's form for the app to read.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use crate::book::Book;
 use crate::kinds::{kind, text, Line, Out, Setup, Translator, TOOLS};
 
 pub const ARGS: &[&str] = &["acp"];
@@ -40,6 +38,7 @@ pub struct Acp {
     name: &'static str,
     key: String,
     folder: String,
+    book: Book,
     /// What the agent calls this chat.
     own: Option<String>,
     is_ready: bool,
@@ -50,8 +49,6 @@ pub struct Acp {
     last: u64,
     /// Messages it hasn't finished with. Two when the user wrote while it worked: the first then ends early.
     turns: usize,
-    /// Counts them.
-    turn: u64,
     aborted: bool,
     /// The message it is writing, and what is in it.
     message: Option<String>,
@@ -135,15 +132,11 @@ fn questions(asked: &Value) -> String {
 impl Acp {
     pub fn new(setup: Setup, key: &str, folder: &str) -> Self {
         let name = kind(&setup.kind).map_or("The agent", |k| k.name);
-        // A chat of before says what the agent called it.
-        let known = std::fs::read_to_string(&setup.file).unwrap_or_default();
-        let lines = || known.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok());
-        let own = lines().next().and_then(|l| l["own"].as_str().map(String::from));
-        let title = lines().filter(|l| l["type"] == "title").last().map(|l| text(&l["title"]).to_string()).unwrap_or_default();
+        let (book, before) = Book::open(&setup.file);
         Self {
-            setup, name, key: key.into(), folder: folder.into(), is_begun: own.is_some(), own, is_ready: false, failed: None, early: Vec::new(),
-            calls: HashMap::new(), last: 0, turns: 0, turn: 0, aborted: false, message: None, text: String::new(), said: String::new(),
-            is_muted: false, steps: HashMap::new(), open: Vec::new(), held: Vec::new(), is_settling: false, options: Value::Null, commands: Vec::new(), title, full: 0.0, out: Out::default(),
+            setup, name, key: key.into(), folder: folder.into(), book, is_begun: before.own.is_some(), own: before.own, is_ready: false, failed: None, early: Vec::new(),
+            calls: HashMap::new(), last: 0, turns: 0, aborted: false, message: None, text: String::new(), said: String::new(),
+            is_muted: false, steps: HashMap::new(), open: Vec::new(), held: Vec::new(), is_settling: false, options: Value::Null, commands: Vec::new(), title: before.title, full: 0.0, out: Out::default(),
         }
     }
 
@@ -165,19 +158,6 @@ impl Acp {
         self.out.respond(id, result);
     }
 
-    /// Write `line` down.
-    fn keep(&mut self, mut line: Value) {
-        line["timestamp"] = json!(crate::boxlog::utc(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())));
-        let write = || {
-            std::fs::create_dir_all(self.setup.file.parent().unwrap_or(Path::new(".")))?;
-            let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&self.setup.file)?;
-            file.write_all(format!("{line}\n").as_bytes())
-        };
-        if let Err(e) = write() {
-            self.tell(json!({ "type": "notice", "level": "error", "message": format!("This chat can't be saved: {e}") }));
-        }
-    }
-
     // ---- what the agent says ----
 
     fn why(&self, error: &Value) -> String {
@@ -195,8 +175,9 @@ impl Acp {
             (Call::Session, Ok(session)) => {
                 self.options = session["configOptions"].clone();
                 if self.own.is_none() {
-                    self.own = Some(text(&session["sessionId"]).into());
-                    self.keep(json!({ "type": "session", "id": self.key, "cwd": self.folder, "own": self.own }));
+                    let own = text(&session["sessionId"]);
+                    self.own = Some(own.into());
+                    self.book.begin(&mut self.out, &self.key, &self.folder, own);
                 }
                 self.is_ready = true;
                 if let Some(opener) = self.setup.opener.take() {
@@ -273,7 +254,7 @@ impl Acp {
             }
             "tool_call" | "tool_call_update" => self.step(update),
             "plan" => {
-                self.keep(json!({ "type": "custom", "customType": "user_todo_edit", "data": { "phases": [{ "tasks": update["entries"] }] } }));
+                self.book.todos(&mut self.out, update["entries"].clone());
             }
             "session_info_update" if self.is_begun => {
                 if let Some(title) = update["title"].as_str().filter(|t| !t.is_empty() && *t != self.title) {
@@ -300,7 +281,7 @@ impl Acp {
 
     fn call_it(&mut self, title: &str) {
         self.title = title.into();
-        self.keep(json!({ "type": "title", "title": title }));
+        self.book.title(&mut self.out, title);
     }
 
     /// It goes on with message `id`, or begins it.
@@ -320,7 +301,7 @@ impl Acp {
         }
         let text = std::mem::take(&mut self.text);
         if !text.trim().is_empty() {
-            self.keep_said(json!([{ "type": "text", "text": text }]));
+            self.book.words(&mut self.out, &text);
             self.said = text;
         }
         self.tell(json!({ "type": "message_end", "message": { "role": "assistant" } }));
@@ -329,16 +310,11 @@ impl Acp {
     /// A message that doesn't come in pieces.
     fn write_message(&mut self, text: String) {
         self.flush();
-        self.keep_said(json!([{ "type": "text", "text": text }]));
+        self.book.words(&mut self.out, &text);
         self.said = text;
         for kind in ["message_start", "message_end"] {
             self.tell(json!({ "type": kind, "message": { "role": "assistant" } }));
         }
-    }
-
-    /// All of a turn has one id, so that its steps stay open until they are over.
-    fn keep_said(&mut self, content: Value) {
-        self.keep(json!({ "type": "message", "message": { "role": "assistant", "id": format!("turn-{}", self.turn), "content": content } }));
     }
 
     fn step(&mut self, call: &Value) {
@@ -360,7 +336,7 @@ impl Acp {
             self.flush();
             self.steps.insert(id.clone(), false);
             let (name, args, intent) = step_of(call);
-            self.keep_said(json!([{ "type": "toolCall", "id": id, "name": name, "arguments": args, "intent": intent }]));
+            self.book.step(&mut self.out, &id, &name, &args, intent);
             self.tell(json!({ "type": "tool_execution_start" }));
         }
         if self.steps[&id] {
@@ -379,9 +355,7 @@ impl Acp {
 
     fn close(&mut self, id: &str, failed: bool, output: String, diff: String) {
         self.steps.insert(id.into(), true);
-        self.keep(json!({ "type": "message", "message": {
-            "role": "toolResult", "toolCallId": id, "isError": failed, "content": [{ "type": "text", "text": output }], "details": { "diff": diff },
-        } }));
+        self.book.result(&mut self.out, id, failed, &output, &diff);
     }
 
     /// The turn is over, so nothing is at work: what goes on in the background is the agent's to look after.
@@ -465,12 +439,12 @@ impl Acp {
 
     fn prompt(&mut self, message: &str, images: Vec<Value>, is_users: bool) {
         self.flush();
-        self.turn += 1;
+        self.book.next_turn();
         let text = (!message.is_empty()).then(|| json!({ "type": "text", "text": message }));
         let content: Vec<Value> = text.into_iter().chain(images).collect();
         if is_users {
             self.is_begun = true;
-            self.keep(json!({ "type": "message", "message": { "role": "user", "content": content } }));
+            self.book.user(&mut self.out, &content);
         }
         self.held.push(content);
         self.send_held();

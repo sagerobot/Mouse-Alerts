@@ -1,5 +1,5 @@
 //! The agent programs other than OMP that can run without a terminal. The host (`host.rs`) of one translates between
-//! the program and the app, so that to the app it looks like an OMP: `acp.rs` and `claude.rs`.
+//! the program and the app, so that to the app it looks like an OMP: `acp.rs`, `claude.rs` and `codex.rs`.
 
 use std::path::PathBuf;
 
@@ -19,6 +19,7 @@ pub struct Kind {
 pub const KINDS: &[Kind] = &[
     Kind { id: "antigravity", name: "Antigravity", program: "agy" },
     Kind { id: "claude", name: "Claude Code", program: "claude" },
+    Kind { id: "codex", name: "Codex", program: "codex" },
 ];
 
 pub fn kind(id: &str) -> Option<&'static Kind> {
@@ -50,7 +51,12 @@ pub struct Setup {
 impl Setup {
     /// How the program has to be started for chat `key`.
     pub fn args(&self, key: &str, folder: &str) -> Vec<String> {
-        if self.kind == "claude" { crate::claude::args(self, key, folder) } else { crate::acp::ARGS.iter().map(|a| a.to_string()).collect() }
+        let fixed = match self.kind.as_str() {
+            "claude" => return crate::claude::args(self, key, folder),
+            "codex" => crate::codex::ARGS,
+            _ => crate::acp::ARGS,
+        };
+        fixed.iter().map(|a| a.to_string()).collect()
     }
 
     /// How an agent starts our tools for chat `key`: the program and what to give it.
@@ -115,8 +121,11 @@ pub fn speak(
 ) -> (mpsc::Receiver<Vec<u8>>, mpsc::UnboundedSender<Vec<u8>>) {
     let (to_app, for_app) = mpsc::channel(256);
     let (to_me, mut from_app) = mpsc::unbounded_channel::<Vec<u8>>();
-    let mut translator: Box<dyn Translator> = if setup.kind == "claude" { Box::new(crate::claude::Claude::new(setup, key)) }
-        else { Box::new(crate::acp::Acp::new(setup, key, folder)) };
+    let mut translator: Box<dyn Translator> = match setup.kind.as_str() {
+        "claude" => Box::new(crate::claude::Claude::new(setup, key)),
+        "codex" => Box::new(crate::codex::Codex::new(setup, key, folder)),
+        _ => Box::new(crate::acp::Acp::new(setup, key, folder)),
+    };
     tokio::spawn(async move {
         translator.begin();
         loop {

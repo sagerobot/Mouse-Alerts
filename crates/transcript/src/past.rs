@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{modified, typed, words, Agent, Homes};
+use crate::{modified, typed, words, Agent, Homes, OWN};
 
 /// What it was about is near the start of a file. Claude Code puts its title at the end, again and again.
 const HEAD: u64 = 128 * 1024;
@@ -35,7 +35,7 @@ impl Homes {
         let folders = |of: PathBuf| std::fs::read_dir(of).into_iter().flatten().flatten().map(|e| e.path());
         let omp = folders(self.omp.join("sessions")).flat_map(folders).map(|f| (Agent::Omp, f));
         let claude = folders(self.claude.join("projects")).flat_map(folders).map(|f| (Agent::Claude, f));
-        let ours = folders(self.own.join("antigravity")).map(|f| (Agent::Antigravity, f));
+        let ours = OWN.iter().flat_map(|(agent, dir)| folders(self.own.join(dir)).map(|f| (*agent, f)));
         let mut files: Vec<(SystemTime, Agent, PathBuf)> = omp.chain(claude).chain(ours)
             .filter(|(_, f)| f.extension().is_some_and(|e| e == "jsonl"))
             .filter_map(|(agent, f)| Some((modified(&f)?, agent, f))).collect();
@@ -73,7 +73,7 @@ fn read(agent: Agent, path: &Path, at: SystemTime) -> Option<Past> {
     let name = path.file_stem()?.to_str()?;
     let session = match agent {
         Agent::Omp => name.rsplit_once('_')?.1,
-        Agent::Claude | Agent::Antigravity => name,
+        Agent::Claude | Agent::Antigravity | Agent::Codex => name,
     };
     let mut file = File::open(path).ok()?;
     let mut head = Vec::new();

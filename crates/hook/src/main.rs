@@ -393,7 +393,8 @@ fn main() {
     }
 
     // The app runs this chat itself and is asked there. Not one that this chat starts: that has its own id.
-    let is_hosted = std::env::var("MOUSE_ALERTS_HOSTED").is_ok_and(|session| v["session_id"] == session.as_str());
+    // Codex has an id of its own for the chat.
+    let is_hosted = std::env::var("MOUSE_ALERTS_HOSTED").is_ok_and(|session| provider == Provider::Codex || v["session_id"] == session.as_str());
     if is_hosted && matches!(v["hook_event_name"].as_str(), Some("Stop" | "PermissionRequest")) {
         return;
     }

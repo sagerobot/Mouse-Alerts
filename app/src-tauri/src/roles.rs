@@ -112,9 +112,9 @@ pub async fn start_choices(app: AppHandle) -> Value {
     })
 }
 
-/// Start `program` in `folder` as `role` (empty: as it is). Returns the session of one that runs without a terminal.
+/// Start `program` in `folder` as `role` (empty: as it is). Returns its session.
 #[tauri::command]
-pub async fn start_agent(app: AppHandle, folder: String, program: String, role: String) -> Result<Option<String>, String> {
+pub async fn start_agent(app: AppHandle, folder: String, program: String, role: String) -> Result<String, String> {
     let role = if role.is_empty() { None } else {
         let own = own(&own_file()?)?;
         Some(ours().into_iter().chain(own).find(|r| r.id == role).ok_or("That agent is gone.")?)
@@ -125,16 +125,8 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
         std::fs::write(file.with_extension("role"), json!([r.id, r.name]).to_string()).map_err(|e| e.to_string())?; // for the group chat
     }
     let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
-    let path = file.map(|f| f.to_string_lossy().into_owned());
-    let run: Vec<String> = match program.as_str() {
-        id if id == "omp" || crate::kinds::kind(id).is_some() => return crate::omp::start_new(&app, &folder, session, Some(&opener), id).await.map(Some),
-        // It has no way to add to its instructions from a file, so it reads them first.
-        "codex" => vec!["codex".into(), path.map_or(opener.clone(), |p| format!("Read {p} first. It says how to work in this whole chat. {opener}"))],
-        _ => return Err("Not a program this can start.".into()),
-    };
-    if !Path::new(&folder).is_dir() {
-        return Err(format!("The folder is gone: {folder}"));
+    if program != "omp" && crate::kinds::kind(&program).is_none() {
+        return Err("Not a program this can start.".into());
     }
-    crate::omp::in_terminal(&folder, &["cmd.exe".to_string(), "/k".into()].into_iter().chain(run).collect::<Vec<_>>())?;
-    Ok(None)
+    crate::omp::start_new(&app, &folder, session, Some(&opener), &program).await
 }

@@ -245,6 +245,7 @@ pub fn program_of(app: &AppHandle, session: &str) -> &'static str {
     match crate::chat::homes().and_then(|h| h.find(session)) {
         Some((Agent::Claude, _)) => "claude",
         Some((Agent::Antigravity, _)) => "antigravity",
+        Some((Agent::Codex, _)) => "codex",
         _ => "omp",
     }
 }
@@ -277,10 +278,14 @@ pub fn program(name: &str) -> Option<PathBuf> {
         .map(|dir| dir.join(&file)).find(|f| f.is_file())
 }
 
-/// Claude Code as npm installs it: what is on the PATH is only a script that starts this.
-fn claude_of_npm() -> Option<PathBuf> {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|dir| dir.join("claude.cmd").is_file())
-        .map(|dir| dir.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe")).find(|f| f.is_file())
+/// The program of `kind` as npm installs it: what is on the PATH is only a script that starts this.
+fn of_npm(kind: &str) -> Option<PathBuf> {
+    let file = match kind {
+        "claude" => "@anthropic-ai/claude-code/bin/claude.exe",
+        "codex" => "@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+        _ => return None,
+    };
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|dir| dir.join("node_modules").join(file)).find(|f| f.is_file())
 }
 
 /// A copy of this program to run hosts from: the original has to be free to be replaced.
@@ -335,8 +340,8 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
     if let Some(kind) = crate::kinds::kind(program_id) {
         use server::transcript::Agent;
         let homes = crate::chat::homes().ok_or("no home folder")?;
-        let past = homes.find(&key).filter(|(agent, _)| matches!((agent, kind.id), (Agent::Claude, "claude") | (Agent::Antigravity, "antigravity"))).map(|(_, file)| file);
-        let exe = program(kind.program).or_else(|| if kind.id == "claude" { claude_of_npm() } else { None }).ok_or_else(|| format!("{} isn't installed on this PC.", kind.name))?;
+        let past = homes.find(&key).filter(|(agent, _)| matches!((agent, kind.id), (Agent::Claude, "claude") | (Agent::Antigravity, "antigravity") | (Agent::Codex, "codex"))).map(|(_, file)| file);
+        let exe = program(kind.program).or_else(|| of_npm(kind.id)).ok_or_else(|| format!("{} isn't installed on this PC.", kind.name))?;
         let setup = Setup {
             kind: kind.id.into(), goes_on: past.is_some(), title: past.as_deref().and_then(server::transcript::title_of).unwrap_or_default(),
             file: past.unwrap_or_else(|| homes.own.join(kind.id).join(format!("{key}.jsonl"))),

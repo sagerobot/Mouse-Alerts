@@ -16,10 +16,10 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 |---|---|---|---|
 | Approve or deny at your mouse | Yes | Yes | Yes |
 | Tells you when it's done | Yes | Yes | Yes |
-| Answer its questions in the alert | Yes | Yes | In the terminal |
-| Reply from the alert | Yes | Yes | In the terminal |
-| Bubbles and chat at the edge | Yes | Yes | Not yet |
-| Run it without a terminal | Not yet | Yes | Not yet |
+| Answer its questions in the alert | Yes | Yes | In chats started here |
+| Reply from the alert | Yes | Yes | In chats started here |
+| Bubbles and chat at the edge | Yes | Yes | In chats started here |
+| Run it without a terminal | Yes | Yes | Yes |
 
 ### Approve at your mouse
 
@@ -72,10 +72,10 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ### OMP without a terminal
 
-- **Click +** under the bubbles for your projects. Each has a page with its agents and their jobs, the group chat, its drawer and its earlier chats. *Just a chat* there starts OMP, Antigravity, Claude Code or Codex without a job. Antigravity needs its `agy` program, and Claude Code its `claude`, each logged in once. Codex opens in a terminal.
-- **Lasting agents:** give one a name and a job, like *Shop: in charge of the shop*. It stays when a chat of it ends: the next one begins with its job and its notes, which you can read and change. **Lead**, **Planner**, **Bug fixer** and **Reviewer** are ready-made starts. With nothing to do, its program ends by itself after an hour, and it wakes up when you write to it. Send it to rest and it waits on the page of its project, or let it go. They run in OMP, Claude Code or Antigravity: you choose.
+- **Click +** under the bubbles for your projects. Each has a page with its agents and their jobs, the group chat, its drawer and its earlier chats. *Just a chat* there starts OMP, Antigravity, Claude Code or Codex without a job. Each needs its own program (`omp`, `agy`, `claude`, `codex`) installed and logged in once.
+- **Lasting agents:** give one a name and a job, like *Shop: in charge of the shop*. It stays when a chat of it ends: the next one begins with its job and its notes, which you can read and change. **Lead**, **Planner**, **Bug fixer** and **Reviewer** are ready-made starts. With nothing to do, its program ends by itself after an hour, and it wakes up when you write to it. Send it to rest and it waits on the page of its project, or let it go. They run in OMP, Claude Code, Codex or Antigravity: you choose.
 - **Hire one from a chat:** say "hire an agent for the shop", or let the agent suggest it when something clearly needs its own. You see a small card: **Hire**, or **Keep it in this chat**. The new one knows who created it and what that chat passed on, and they share the group chat.
-- **OMP and Claude Code run in the background**, and the chat is all you need: you see what it says as it writes, stop it, change the model or how hard it thinks, and type `/` for its commands. Claude Code runs as the program you installed, with your own login and settings. A chat that you started in a terminal can move here, and back, in the **⋯** menu.
+- **They run in the background**, and the chat is all you need: you see what it says as it writes, stop it, change the model or how hard it thinks, and type `/` for its commands. Each is the program you installed, with your own login and settings. A Claude Code or OMP chat that you started in a terminal can move here, and back, in the **⋯** menu. Codex chats from a terminal don't show here.
 - **The clock** next to it lists your earlier chats by folder, with a search. Read any of them, and go on where you left off.
 - **⋯** in a chat ends it, restarts it, or moves it between the background and a terminal.
 - **It keeps running** when Mouse Alerts restarts or updates. A question that was open is asked again.

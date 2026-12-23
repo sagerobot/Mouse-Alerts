@@ -260,11 +260,7 @@ const projects = new Projects($("home-list"), {
   },
   note: homeNote,
   chat(folder, program) {
-    if (program !== "codex") {
-      return void start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }), `Starting it in ${folderName(folder)}…`);
-    }
-    invoke("start_agent", { folder, program, role: "" })
-      .then(() => homeNote("Codex opened in a terminal."), (error) => homeNote(String(error), true));
+    start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }), `Starting it in ${folderName(folder)}…`);
   },
 });
 
@@ -737,6 +733,7 @@ function about(news: News): void {
   $("more").hidden = !agent || !!news.room;
   $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent || !!news.room;
+  $("in-terminal").hidden = news.agent === "antigravity" || news.agent === "codex";
   $("write").hidden = !agent;
   aboutCache(news, agent);
   drawRoom(news.room);

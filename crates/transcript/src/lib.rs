@@ -34,9 +34,13 @@ pub use past::{title_of, Past};
 pub enum Agent {
     Omp,
     Claude,
-    /// Its chats are written down by our own host (`acp.rs`), in OMP's form but without going back.
+    /// The chats of these are written down by our own host (`book.rs`), in OMP's form but without going back.
     Antigravity,
+    Codex,
 }
+
+/// Those, and their folders.
+const OWN: [(Agent, &str); 2] = [(Agent::Antigravity, "antigravity"), (Agent::Codex, "codex")];
 
 /// Where the agents keep their files.
 #[derive(Debug, Clone)]
@@ -60,9 +64,9 @@ impl Homes {
         if let Some(file) = folders(self.claude.join("projects")).map(|dir| dir.join(&claude)).find(|f| f.is_file()) {
             return Some((Agent::Claude, file));
         }
-        let ours = self.own.join("antigravity").join(&claude);
-        if ours.is_file() {
-            return Some((Agent::Antigravity, ours));
+        let mut ours = OWN.iter().map(|(agent, dir)| (*agent, self.own.join(dir).join(&claude)));
+        if let Some(found) = ours.find(|(_, f)| f.is_file()) {
+            return Some(found);
         }
         let omp = format!("_{session}.jsonl");
         folders(self.omp.join("sessions")).flat_map(folders)
@@ -734,7 +738,7 @@ impl Transcript {
                     (name.to_string(), about["finished"] == true)
                 }
                 // Its report is written when it is done; it can be put to work again after that.
-                Agent::Omp | Agent::Antigravity => {
+                Agent::Omp | Agent::Antigravity | Agent::Codex => {
                     let reported = modified(&file.with_extension("md"));
                     (spaced(&file.file_stem().unwrap_or_default().to_string_lossy()),
                      reported.is_some_and(|r| touched < r + Duration::from_secs(2)) || has_exited(&file))
