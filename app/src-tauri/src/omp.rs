@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::net::windows::named_pipe::ClientOptions;
 use tokio::sync::{mpsc, oneshot, Notify};
 
-use crate::acp::{Kind, Setup};
+use crate::kinds::{Kind, Setup};
 use crate::host::{ACP_FLAG, END, FLAG, PIPE};
 use crate::settings_window::AppState;
 
@@ -236,7 +236,7 @@ pub fn has(app: &AppHandle, session: &str) -> bool {
     find(app, session).is_some()
 }
 
-/// The program that `session` runs in, or ran: `omp`, `claude` or one of `acp::KINDS`.
+/// The program that `session` runs in, or ran: `omp` or one of `kinds::KINDS`.
 pub fn program_of(app: &AppHandle, session: &str) -> &'static str {
     use server::transcript::Agent;
     if let Some(omp) = find(app, session) {
@@ -247,6 +247,17 @@ pub fn program_of(app: &AppHandle, session: &str) -> &'static str {
         Some((Agent::Antigravity, _)) => "antigravity",
         _ => "omp",
     }
+}
+
+/// Whether `warm` works for `session`.
+pub fn can_warm(app: &AppHandle, session: &str) -> bool {
+    find(app, session).is_some_and(|o| o.kind.is_some_and(|k| k.id == "claude"))
+}
+
+/// Have the AI look at `session` once more, so that it remembers it for longer.
+pub async fn warm(app: &AppHandle, session: &str) -> Result<(), String> {
+    let omp = find(app, session).ok_or("It has stopped.")?;
+    omp.call("keep_warm", json!({}), Duration::from_secs(90)).await.map(|_| ())
 }
 
 /// The folder `session` was started in, if it runs here.
@@ -264,6 +275,12 @@ pub fn program(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
         .chain(usual.iter().map(|dir| home.join(dir)))
         .map(|dir| dir.join(&file)).find(|f| f.is_file())
+}
+
+/// Claude Code as npm installs it: what is on the PATH is only a script that starts this.
+fn claude_of_npm() -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|dir| dir.join("claude.cmd").is_file())
+        .map(|dir| dir.join("node_modules/@anthropic-ai/claude-code/bin/claude.exe")).find(|f| f.is_file())
 }
 
 /// A copy of this program to run hosts from: the original has to be free to be replaced.
@@ -286,7 +303,7 @@ fn host_program() -> Result<PathBuf, String> {
 
 /// What an agent's own terminal set for the programs in it, had this app been started from there.
 fn is_from_an_agent(variable: &str) -> bool {
-    variable != "PI_CODING_AGENT_DIR" && ["PI_", "OMP", "CLAUDE", "MOUSE_ALERTS_"].iter().any(|p| variable.starts_with(p))
+    !["PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR"].contains(&variable) && ["PI_", "OMP", "CLAUDE", "MOUSE_ALERTS_"].iter().any(|p| variable.starts_with(p))
 }
 
 pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
@@ -315,10 +332,14 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
         return Err(format!("The folder is gone: {folder}"));
     }
     let key = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    if let Some(kind) = crate::acp::kind(program_id) {
-        let exe = program(kind.program).ok_or_else(|| format!("{} isn't installed on this PC.", kind.name))?;
+    if let Some(kind) = crate::kinds::kind(program_id) {
+        use server::transcript::Agent;
+        let homes = crate::chat::homes().ok_or("no home folder")?;
+        let past = homes.find(&key).filter(|(agent, _)| matches!((agent, kind.id), (Agent::Claude, "claude") | (Agent::Antigravity, "antigravity"))).map(|(_, file)| file);
+        let exe = program(kind.program).or_else(|| if kind.id == "claude" { claude_of_npm() } else { None }).ok_or_else(|| format!("{} isn't installed on this PC.", kind.name))?;
         let setup = Setup {
-            kind: kind.id.into(), file: crate::chat::homes().ok_or("no home folder")?.own.join(kind.id).join(format!("{key}.jsonl")),
+            kind: kind.id.into(), goes_on: past.is_some(), title: past.as_deref().and_then(server::transcript::title_of).unwrap_or_default(),
+            file: past.unwrap_or_else(|| homes.own.join(kind.id).join(format!("{key}.jsonl"))),
             brief: crate::roles::brief_of(&key), rule: crate::settings_window::rule_for_agents(app), opener: opener.map(|o| format!("{o} Only read files for that: every command you run now is one the user has to approve first.")),
             notes: crate::crew::notes_for(app, &key).map(|(_, file)| file),
         };
@@ -386,7 +407,7 @@ async fn connect(app: &AppHandle, key: &str, within: Duration) -> Result<Arc<Omp
         }
     });
     let omp = Arc::new(Omp {
-        kind: hello["agent"].as_str().and_then(crate::acp::kind),
+        kind: hello["agent"].as_str().and_then(crate::kinds::kind),
         key: key.into(), folder: hello["folder"].as_str().unwrap_or_default().into(), to, calls: Mutex::default(),
         pid: hello["pid"].as_u64().unwrap_or_default() as u32, live: Mutex::default(), asking: Mutex::default(), changed: Notify::new(),
     });
@@ -495,7 +516,7 @@ fn speak_for(app: &AppHandle, omp: &Arc<Omp>, event: &Value) {
     let request = Request {
         kind: RequestKind::Notification, session_id: session.clone(), project: project_name(&omp.folder), project_dir: root.to_string_lossy().into_owned(),
         summary: format!("{} is waiting for you", omp.name()), last_message: event["last"].as_str().unwrap_or_default().into(),
-        can_reply: true, can_attach: true, ..Default::default()
+        has_background_tasks: event["background"] == true, can_reply: true, can_attach: true, ..Default::default()
     };
     let app = app.clone();
     tauri::async_runtime::spawn({
@@ -655,6 +676,32 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
             omp.asking.lock().unwrap().insert(id, task);
             report(app, omp, AgentState::Waiting);
         }
+        // More than one at a time, which OMP doesn't have.
+        "questions" => {
+            let Ok(questions) = serde_json::from_value::<Vec<QuestionSpec>>(dialog["questions"].clone()) else { return };
+            let request = Request {
+                kind: RequestKind::Question, session_id: omp.session(), summary: format!("{} has a question for you", omp.name()), questions, patient: true,
+                project: project_name(&omp.folder), project_dir: crate::icons::root(Path::new(&omp.folder)).to_string_lossy().into_owned(), ..Default::default()
+            };
+            let (to, asker) = (app.clone(), omp.clone());
+            let key = id.clone();
+            let task = tauri::async_runtime::spawn(async move {
+                let cfg = to.state::<AppState>().config.lock().unwrap().clone();
+                let presenter = crate::presenter::TauriPresenter { app: to.clone() };
+                let answers = loop {
+                    let response = server::handle_request(request.clone(), &cfg, None, &presenter).await;
+                    if response.decision == Decision::Allow && !response.answers.is_empty() {
+                        break response.answers;
+                    }
+                    tokio::time::sleep(ASK_AGAIN).await;
+                };
+                asker.asking.lock().unwrap().remove(&id);
+                let _ = asker.to.send(json!({ "type": "extension_ui_response", "id": id, "answers": answers }).to_string());
+                answered(&to, &asker);
+            });
+            omp.asking.lock().unwrap().insert(key, task);
+            report(app, omp, AgentState::Waiting);
+        }
         "notify" => {
             let message = dialog["message"].as_str().unwrap_or_default();
             if !message.ends_with("answered by extension") { // that was the user, through us
@@ -804,13 +851,23 @@ pub async fn end(app: &AppHandle, session: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Chats that go on in a terminal, and haven't said yet that they are there.
+static MOVED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Whether `session` is one, now that it says so.
+pub fn has_moved(session: &str) -> bool {
+    let mut moved = MOVED.lock().unwrap();
+    let at = moved.iter().position(|s| s == session);
+    at.map(|at| moved.remove(at)).is_some()
+}
+
 /// Go on with `session` in a terminal.
 #[tauri::command]
 pub async fn open_in_terminal(app: AppHandle, session: String, folder: String, agent: String) -> Result<(), String> {
     if !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || !Path::new(&folder).is_dir() {
         return Err("Its folder is gone.".into());
     }
-    if crate::pc::is_its(&folder) || crate::acp::kind(program_of(&app, &session)).is_some() {
+    if crate::pc::is_its(&folder) || crate::kinds::kind(program_of(&app, &session)).is_some_and(|k| k.id != "claude") {
         return Err("This one only runs here.".into());
     }
     if has(&app, &session) {
@@ -818,14 +875,18 @@ pub async fn open_in_terminal(app: AppHandle, session: String, folder: String, a
     } else if crate::dock::is_listed(&app, &session) {
         return crate::dock::dock_terminal(app, session);
     }
-    let run = if agent == "claude" {
-        vec!["cmd.exe".to_string(), "/k".into(), "claude".into(), "--resume".into(), session]
+    let which = session.clone();
+    let run: Vec<String> = if agent == "claude" {
+        let brief = crate::roles::brief_of(&session).map(|b| ["--append-system-prompt-file".to_string(), b.to_string_lossy().into_owned()]);
+        ["cmd.exe", "/k", "claude", "--resume", &session].map(String::from).into_iter().chain(brief.into_iter().flatten()).collect()
     } else {
         let omp = program("omp").ok_or("OMP isn't installed on this PC.")?;
         let brief = crate::roles::brief_of(&session).map(|b| format!("--append-system-prompt={}", b.display()));
         [omp.to_string_lossy().into_owned(), "--resume".into(), session].into_iter().chain(brief).collect()
     };
-    in_terminal(&folder, &run)
+    in_terminal(&folder, &run)?;
+    MOVED.lock().unwrap().push(which);
+    Ok(())
 }
 
 /// Open a terminal in `folder` that runs `run`.

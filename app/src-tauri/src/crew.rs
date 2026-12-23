@@ -1,7 +1,7 @@
 //! The lasting agents: each has a name, a job in one project, and notes. A chat of theirs may end; the next one
 //! begins with the job and the notes, so it is the same agent.
 //!
-//! They run without a terminal, in OMP or one of `acp::KINDS`. One that has nothing to do is ended after a while, which its bubble doesn't
+//! They run without a terminal, in OMP or one of `kinds::KINDS`. One that has nothing to do is ended after a while, which its bubble doesn't
 //! show: writing to it goes on with its chat.
 
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ pub struct Member {
     pub job: String,
     /// What it began as: the id of a role, or empty.
     pub role: String,
-    /// What its new chats run in: `omp` (or empty), or one of `acp::KINDS`.
+    /// What its new chats run in: `omp` (or empty), or one of `kinds::KINDS`.
     pub program: String,
     /// Who created it, and the chat that was in. Empty: the user.
     pub by: String,
@@ -344,7 +344,7 @@ fn clean(name: &str, icon: &str, job: &str) -> Result<(String, String, String), 
 
 /// A program that can run without a terminal.
 fn runs_in(program: &str) -> Result<String, String> {
-    if program == "omp" || crate::acp::kind(program).is_some() { Ok(program.into()) } else { Err("A lasting agent can't run in that program.".into()) }
+    if program == "omp" || crate::kinds::kind(program).is_some() { Ok(program.into()) } else { Err("A lasting agent can't run in that program.".into()) }
 }
 
 pub async fn hire(app: &AppHandle, ask: Hire) -> Result<Member, String> {

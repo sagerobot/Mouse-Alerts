@@ -16,6 +16,7 @@ function promptFor({ reply, pictures: attached = [] }) {
 }
 
 async function carryReply($) {
+  if (await isHosted($)) return;
   const session = await $.session.id();
   for (;;) {
     let answer;
@@ -53,6 +54,9 @@ async function warm($) {
   await tell($, "--warmed", String(read), String(written), why);
 }
 
+/** Whether the app runs this chat itself, and so speaks for it. A process that stays open would hold up its next prompt. */
+const isHosted = async $ => (await $.env.get("MOUSE_ALERTS_HOSTED")) === await $.session.id();
+
 /** Take whatever you write to this session in the app's chat window, for as long as it is this session. */
 async function listen($) {
   const session = await $.session.id();
@@ -81,7 +85,7 @@ async function tell($, what, ...more) {
 }
 
 /** Whatever this session has in the box is dealt with. */
-const closeBox = $ => tell($, "--prompted");
+const closeBox = async $ => { if (!(await isHosted($))) await tell($, "--prompted"); };
 
 /** What Claude is doing, for the dock. A plain `claude -p` run isn't something you can go back to. */
 async function report($, state) {
@@ -103,6 +107,7 @@ export function register(on) {
   // Tells the Stop hook, which inherits it, that this session can take a reply (2: with pictures).
   on("session.start", async ($, e, next) => {
     await $.env.set("MOUSE_ALERTS_REPLY", "2");
+    void report($, "idle"); // for a chat that the app moved to this terminal
     void listen($);
     return next(e);
   });

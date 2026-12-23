@@ -248,6 +248,30 @@ fn reads_a_claude_session() {
 }
 
 #[test]
+fn finds_the_name_the_user_gave_a_chat() {
+    let dir = Folder::new();
+    let file = dir.write("a.jsonl", &[]);
+    assert_eq!(title_of(&file), None);
+    let long = format!(r#"{{"type":"user","text":"{}"}}"#, "x".repeat(40_000));
+    std::fs::write(&file, [r#"{"type":"custom-title","customTitle":"Mine"}"#, &long, r#"{"type":"ai-title","aiTitle":"Its"}"#].join("\n")).unwrap();
+    assert_eq!(title_of(&file).as_deref(), Some("Mine"));
+}
+
+#[test]
+fn shows_commands_only_without_a_terminal() {
+    let dir = Folder::new();
+    let lines = |entry: &str| [
+        json!({"type": "user", "entrypoint": entry, "message": {"role": "user", "content": "<command-name>/usage</command-name>\n<command-message>usage</command-message>\n<command-args>all</command-args>"}}),
+        json!({"type": "system", "subtype": "local_command", "entrypoint": entry, "content": "<local-command-stdout>72% used</local-command-stdout>"}),
+        json!({"type": "user", "entrypoint": entry, "message": {"role": "user", "content": "<local-command-stdout>Set model</local-command-stdout>"}}),
+        json!({"type": "user", "entrypoint": entry, "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}}),
+        json!({"type": "user", "entrypoint": entry, "message": {"role": "user", "content": "Thanks"}}),
+    ];
+    assert_eq!(texts(&open(Agent::Claude, &dir.write("a.jsonl", &lines("sdk-cli")))), ["/usage all", "72% used", "Thanks"]);
+    assert_eq!(texts(&open(Agent::Claude, &dir.write("b.jsonl", &lines("cli")))), ["Thanks"]);
+}
+
+#[test]
 fn reads_names_as_words() {
     let names = ["FrostRock2", "Z1Foundation", "BenchmarkTui", "my_helper-3", "Scout"].map(spaced);
     assert_eq!(names, ["Frost Rock 2", "Z1 Foundation", "Benchmark Tui", "my helper 3", "Scout"]);

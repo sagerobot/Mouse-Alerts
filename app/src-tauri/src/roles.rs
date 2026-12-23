@@ -127,9 +127,7 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
     let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
     let path = file.map(|f| f.to_string_lossy().into_owned());
     let run: Vec<String> = match program.as_str() {
-        id if id == "omp" || crate::acp::kind(id).is_some() => return crate::omp::start_new(&app, &folder, session, Some(&opener), id).await.map(Some),
-        "claude" => ["claude", "--session-id", &session].map(String::from).into_iter()
-            .chain(path.into_iter().flat_map(|p| ["--append-system-prompt-file".into(), p])).chain([opener]).collect(),
+        id if id == "omp" || crate::kinds::kind(id).is_some() => return crate::omp::start_new(&app, &folder, session, Some(&opener), id).await.map(Some),
         // It has no way to add to its instructions from a file, so it reads them first.
         "codex" => vec!["codex".into(), path.map_or(opener.clone(), |p| format!("Read {p} first. It says how to work in this whole chat. {opener}"))],
         _ => return Err("Not a program this can start.".into()),

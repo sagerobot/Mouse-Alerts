@@ -4,6 +4,8 @@ use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
 pub mod acp;
+mod claude;
+mod kinds;
 mod addon;
 mod boxlog;
 mod chat;

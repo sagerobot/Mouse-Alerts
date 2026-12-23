@@ -44,6 +44,31 @@ impl Homes {
     }
 }
 
+/// What Claude Code calls a chat, which it repeats near the end of its file. A name the user gave goes first.
+fn late_title(file: &mut File) -> Option<String> {
+    let len = file.metadata().ok()?.len();
+    let mut end = Vec::new();
+    file.seek(SeekFrom::Start(len.saturating_sub(END))).ok()?;
+    file.read_to_end(&mut end).ok()?;
+    let lines: Vec<Value> = end.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice(l).ok()).collect();
+    newest_title(&lines)
+}
+
+/// The title in a file of Claude Code, wherever it is.
+pub fn title_of(path: &Path) -> Option<String> {
+    use std::io::BufRead;
+    let lines = std::io::BufReader::new(File::open(path).ok()?).split(b'\n').map_while(Result::ok);
+    // The line starts with that, so the long ones aren't read further.
+    let titles: Vec<Value> = lines.filter(|l| l.starts_with(br#"{"type":"custom-title""#) || l.starts_with(br#"{"type":"ai-title""#))
+        .filter_map(|l| serde_json::from_slice(&l).ok()).collect();
+    newest_title(&titles)
+}
+
+fn newest_title(lines: &[Value]) -> Option<String> {
+    [("custom-title", "customTitle"), ("ai-title", "aiTitle")].into_iter()
+        .find_map(|(kind, key)| lines.iter().rev().find(|l| l["type"] == kind)?[key].as_str().map(String::from))
+}
+
 fn read(agent: Agent, path: &Path, at: SystemTime) -> Option<Past> {
     let name = path.file_stem()?.to_str()?;
     let session = match agent {
@@ -75,13 +100,7 @@ fn read(agent: Agent, path: &Path, at: SystemTime) -> Option<Past> {
         }
     }
     if agent == Agent::Claude {
-        let len = file.metadata().ok()?.len();
-        let mut end = Vec::new();
-        file.seek(SeekFrom::Start(len.saturating_sub(END))).ok()?;
-        file.read_to_end(&mut end).ok()?;
-        if let Some(line) = lines(&end).iter().rev().find(|l| l["type"] == "ai-title") {
-            past.title = text(&line["aiTitle"]);
-        }
+        past.title = late_title(&mut file).unwrap_or(past.title);
     }
     (!past.cwd.is_empty() && !(past.first.is_empty() && past.title.is_empty())).then_some(past)
 }

@@ -27,7 +27,7 @@ const STEPS_BEFORE: usize = 4;
 const MOST_FINISHED: usize = 12;
 
 mod past;
-pub use past::Past;
+pub use past::{title_of, Past};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -260,6 +260,9 @@ struct Line<'a> {
     data: Option<&'a RawValue>,
     #[serde(borrow)]
     attachment: Option<&'a RawValue>,
+    entrypoint: Option<String>,
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]
@@ -423,6 +426,19 @@ impl Transcript {
             .and_then(|d| serde_json::from_str::<Phases>(d.get()).ok())
         {
             self.set_phases(phases);
+        }
+        // Without a terminal, a command of Claude Code is part of the chat, and so is what it puts out.
+        if self.agent == Agent::Claude && line.entrypoint.as_deref() == Some("sdk-cli") {
+            let content = |raw: Option<&RawValue>| raw.and_then(|c| serde_json::from_str::<Value>(c.get()).ok()).unwrap_or_default();
+            if line.kind == "system" {
+                if let Some(output) = content(line.content).as_str().and_then(|c| inside(c, "local-command-stdout")) {
+                    self.push(Who::Agent, line.timestamp, output, Vec::new());
+                }
+                return;
+            }
+            if let Some(command) = content(line.message)["content"].as_str().filter(|_| !line.is_meta).and_then(command) {
+                return self.user(line.timestamp, &command, Vec::new());
+            }
         }
         match (line.kind.as_str(), line.message) {
             ("message" | "user" | "assistant", Some(message)) if !line.is_meta => {
@@ -862,6 +878,19 @@ fn spaced(name: &str) -> String {
     out
 }
 
+/// What is between the tags `tag` at the start of `text`, if anything.
+fn inside(text: &str, tag: &str) -> Option<String> {
+    let (words, _) = text.trim_start().strip_prefix(&format!("<{tag}>"))?.split_once(&format!("</{tag}>"))?;
+    Some(words.trim().to_string()).filter(|w| !w.is_empty())
+}
+
+/// The command of Claude Code in `text`, as the user typed it.
+fn command(text: &str) -> Option<String> {
+    let name = inside(text, "command-name")?;
+    let given = text.find("<command-args>").and_then(|at| inside(&text[at..], "command-args")).unwrap_or_default();
+    Some(format!("{name} {given}").trim_end().to_string())
+}
+
 /// What the user typed, without what the agent's program put around it.
 fn typed(text: &str) -> String {
     let mut text = text.trim();
@@ -874,6 +903,9 @@ fn typed(text: &str) -> String {
         let end = format!("</{tag}>");
         let Some((_, after)) = rest.split_once(&end) else { break };
         text = after.trim_start();
+    }
+    if text.starts_with("[Request interrupted by user") {
+        return String::new(); // Claude Code's own note of that
     }
     text.to_string()
 }

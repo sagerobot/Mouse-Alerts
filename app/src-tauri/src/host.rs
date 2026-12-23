@@ -1,4 +1,4 @@
-//! Keeps one agent (OMP, or one that `acp.rs` translates for) running without a terminal. This is a process of its own (a copy of this program, see
+//! Keeps one agent (OMP, or one of `kinds.rs`) running without a terminal. This is a process of its own (a copy of this program, see
 //! `omp.rs`), so that the agent goes on working while the app restarts or is replaced.
 //!
 //! It passes lines between OMP (`--mode rpc-ui`: a line of JSON per message, both ways) and whoever is
@@ -14,11 +14,11 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 
-use crate::acp::Setup;
+use crate::kinds::Setup;
 
 /// How to start this program as a host: `--host <session> <omp.exe> <folder> [<what else to tell OMP>...]`.
 pub const FLAG: &str = "--host";
-/// The same for another agent program: `--host-acp <session> <program> <folder> <what `acp::Setup` says>`.
+/// The same for another agent program: `--host-acp <session> <program> <folder> <what `Setup` in `kinds.rs` says>`.
 pub const ACP_FLAG: &str = "--host-acp";
 pub const PIPE: &str = r"\\.\pipe\mouse-alerts-omp-";
 /// What the app sends to end the session.
@@ -66,7 +66,7 @@ struct Open(Vec<(String, Vec<u8>)>);
 
 impl Open {
     fn from_omp(&mut self, line: &[u8]) {
-        const DIALOGS: [&str; 6] = ["select", "confirm", "input", "editor", "ask", "approval"];
+        const DIALOGS: [&str; 7] = ["select", "confirm", "input", "editor", "ask", "approval", "questions"];
         if !line.starts_with(br#"{"type":"extension_ui_request""#) {
             return;
         }
@@ -93,10 +93,11 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
     let name = format!("{PIPE}{session}");
     // Whoever has the name first runs the session: a second host for it must not start another OMP.
     let Ok(mut pipe) = ServerOptions::new().first_pipe_instance(true).create(&name) else { return };
-    let kind = setup.as_ref().and_then(|s| crate::acp::kind(&s.kind));
+    let kind = setup.as_ref().and_then(|s| crate::kinds::kind(&s.kind));
     let mut command = Command::new(program);
-    match kind {
-        Some(kind) => command.args(kind.args),
+    match &setup {
+        // Its name tells our hook in there that this chat is ours to speak for.
+        Some(setup) => command.args(setup.args(session, folder)).env("MOUSE_ALERTS_HOSTED", session),
         None => command.args(["--mode", "rpc-ui", "--session-id", session]).args(options),
     };
     let started = command
@@ -113,7 +114,7 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
     let (stdin, said) = (child.stdin.take().unwrap(), lines(child.stdout.take().unwrap()));
     let (mut said, mut agent) = match setup {
         Some(setup) => {
-            let (said, to) = crate::acp::speak(setup, session, folder, stdin, said);
+            let (said, to) = crate::kinds::speak(setup, session, folder, stdin, said);
             (said, Agent::Acp(to))
         }
         None => (said, Agent::Omp(stdin)),

@@ -312,7 +312,7 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 
 ## Lasting agents
 
-`crew.rs`, brief in `roles/crew.md`: a name, a job and notes in one project, kept in `crew.json` and `crew\<id>.md`. It runs in `program`: OMP or Antigravity.
+`crew.rs`, brief in `roles/crew.md`: a name, a job and notes in one project, kept in `crew.json` and `crew\<id>.md`. It runs in `program`: OMP or one of `kinds::KINDS`.
 
 - **Its chats come and go.** `chats` has all of them, `chat` the one it goes on with; none after the user ended it. Then its session
   for the pages is `crew:<id>`, whose page is that of My PC (`goHome`, `Home`). Each new chat gets a new brief: job, others, notes.
@@ -323,12 +323,24 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 - The group chat lists them all with their jobs, also those that sleep or rest.
 - `project:<folder>` as a session means the project's page, for its drawer.
 
-## Antigravity, and other programs that speak ACP
+## Claude Code and Antigravity in the background
 
-They run in the background like OMP, and to the app they look like an OMP.
+They run in the host (`--host-acp`), where a `Translator` (`kinds.rs`) turns what they say into the lines `omp.rs` knows, so that to
+the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` in `transcript`, and a translator.
 
-- `acp.rs` runs in the host (`--host-acp`) and translates between the Agent Client Protocol and the lines `omp.rs` knows. Another
-  program is a line in `KINDS`, an `Agent` in `transcript`, and its own way to take extra instructions (`_meta` in `open_session`).
+**Claude Code** (`claude.rs`) is the user's own `claude -p` with stream-json both ways, as the Agent SDK runs it.
+
+- It keeps its chat in its own file, in `~/.claude/projects`; `isSynthetic` hides the opener there. Approvals and questions are
+  `can_use_tool` requests; an approval for the session never goes into the user's settings.
+- Our hook and mod run in there too. `MOUSE_ALERTS_HOSTED` holds the session's id: the hook then leaves `Stop` and
+  `PermissionRequest` to the app, but still queues heavy commands. The mod must not leave a process open there: Claude Code
+  takes no further prompt until it ends.
+- Keep warm is a `side_question`, which reads the cache and isn't in the chat.
+- One in a terminal still works through the hook and the mod.
+
+**Antigravity** (`acp.rs`) speaks the Agent Client Protocol.
+
+- Its own way to take extra instructions is `_meta` in `open_session`.
 - It writes the chat down in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
   program's own id of the chat (`own`), to go on with it.
 - They have no extension of ours, so `speak_for` in `omp.rs` does what it would: status, alerts and approvals.

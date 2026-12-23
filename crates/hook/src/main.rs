@@ -392,6 +392,12 @@ fn main() {
         return;
     }
 
+    // The app runs this chat itself and is asked there. Not one that this chat starts: that has its own id.
+    let is_hosted = std::env::var("MOUSE_ALERTS_HOSTED").is_ok_and(|session| v["session_id"] == session.as_str());
+    if is_hosted && matches!(v["hook_event_name"].as_str(), Some("Stop" | "PermissionRequest")) {
+        return;
+    }
+
     // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
     // a Stop hook that writes decision JSON could prevent Claude from stopping.
     if v["hook_event_name"].as_str() == Some("Stop") {

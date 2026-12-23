@@ -260,11 +260,11 @@ const projects = new Projects($("home-list"), {
   },
   note: homeNote,
   chat(folder, program) {
-    if (program === "omp" || program === "antigravity") {
+    if (program !== "codex") {
       return void start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }), `Starting it in ${folderName(folder)}…`);
     }
     invoke("start_agent", { folder, program, role: "" })
-      .then(() => homeNote(program === "claude" ? "Claude Code opened in a terminal. Its bubble comes when it says hello." : "Codex opened in a terminal."), (error) => homeNote(String(error), true));
+      .then(() => homeNote("Codex opened in a terminal."), (error) => homeNote(String(error), true));
   },
 });
 
@@ -335,7 +335,7 @@ function drawLive(): void {
     const level = $<HTMLSelectElement>("level");
     level.hidden = !live.levels.length;
     if (document.activeElement !== level) {
-      const all = [...new Set(["auto", ...live.levels, live.level])].filter(Boolean);
+      const all = [...new Set([...(last?.agent === "omp" ? ["auto"] : []), ...live.levels, live.level])].filter(Boolean);
       level.replaceChildren(...all.map((l) => new Option(l === "auto" ? "Thinks: automatic" : `Thinks: ${l}`, l, false, l === live!.level)));
     }
     $("context").textContent = live.context ? `${Math.round(live.context)}% full` : "";
@@ -418,7 +418,8 @@ $("more").addEventListener("click", () => {
   const agent = agents.find((a) => a.session === session);
   if (!sheet.hidden || !agent || !last) return closeSheet();
   const busy = agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "";
-  const isClaude = last.agent === "claude";
+  // One in a terminal can't hire, or be hired.
+  const isClaude = last.agent === "claude" && !agent.background;
   const all = [
     choice("Name and color…", agent.crew ? "this agent" : "only this chat", chooseLook),
     choice("Change icon…", "for all chats of this project", chooseIcon),
@@ -435,13 +436,13 @@ $("more").addEventListener("click", () => {
   }));
   if (!isClaude && !agent.pc && !agent.crew) all.push(choice("Make this a lasting agent…", "it gets a job, and stays when the chat ends", makeLasting));
   if (agent.crew) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("crew_notes", { id: agent.crew!.id }).catch((error) => tell(String(error), true)); }));
-  if (!isClaude && !homeOf(agent)) all.push(choice("Start a fresh chat", "in the same folder", () => {
+  if (!homeOf(agent)) all.push(choice("Start a fresh chat", "in the same folder", () => {
     const [folder, program] = [last!.folder!, last!.agent ?? "omp"];
     start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }));
   }));
   if (agent.pc) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("pc_notes").catch((error) => tell(String(error), true)); }));
-  if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
-  if (isClaude || (agent.background && !agent.pc && last!.agent === "omp")) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
+  all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
+  if (isClaude || (agent.background && !agent.pc && (last!.agent === "omp" || (last!.agent === "claude" && !agent.crew)))) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
   all.push(choice("End session", "you find it under earlier chats", async () => { if (await end() && homeOf(agent)) goHome(homeOf(agent)!); }, busy || "Sure? End it"));
   openSheet(name(agent), ...all);
 });
@@ -736,7 +737,6 @@ function about(news: News): void {
   $("more").hidden = !agent || !!news.room;
   $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent || !!news.room;
-  $("continue").hidden = news.agent === "claude";
   $("write").hidden = !agent;
   aboutCache(news, agent);
   drawRoom(news.room);
@@ -889,7 +889,7 @@ function drawWarmth(): void {
   const about = words(isGone ? `It ran out, so your next message has the whole chat read again (${size}). After that you can keep it warm.`
     : `The AI still remembers this chat for ${left.text}. After that, your next message has all of it read again (${size}), at full price.`);
   if (!warm?.can) {
-    const how = last?.agent === "claude" ? "Restart Claude Code in this chat once to be able to keep it warm." : "Restart this chat once (in the … menu, or in its terminal) to be able to keep it warm.";
+    const how = last?.agent === "claude" && !live ? "Restart Claude Code in this chat once to be able to keep it warm." : "Restart this chat once (in the … menu, or in its terminal) to be able to keep it warm.";
     return void warmth.replaceChildren(about, words(how));
   }
   const now = Object.assign(document.createElement("button"), { type: "button", className: "warm-now", textContent: warm.busy ? "Warming it up…" : "Warm it up now", disabled: isGone || warm.busy });

@@ -94,6 +94,10 @@ fn is_on(app: &AppHandle) -> bool {
 pub fn status(app: &AppHandle, status: AgentStatus) -> bool {
     let dock = app.state::<Dock>();
     let session = status.session_id.clone();
+    // Others that are opened but not used yet have no bubble.
+    if status.state == protocol::AgentState::Idle && crate::omp::has_moved(&session) {
+        add(app, &session, &status.project, status.pid);
+    }
     let change = dock.roster.lock().unwrap()
         .status(status, now(), |pid| foreground::process_started(pid).unwrap_or(0));
     if change == Change::None {

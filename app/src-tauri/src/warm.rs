@@ -115,7 +115,7 @@ fn with<T>(app: &AppHandle, session: &str, act: impl FnOnce(&mut Chat) -> T) -> 
 /// `Cache` in `dock-ui.ts`: what the chat's file says, and what we did since.
 pub fn shown(app: &AppHandle, session: &str, cache: Option<&Cache>) -> Value {
     let Some((cache, used)) = cache.and_then(|c| Some((c, crate::boxlog::secs(&c.at)?))) else { return Value::Null };
-    let can = app.state::<Pending>().replies.can_warm(session);
+    let can = crate::omp::can_warm(app, session) || app.state::<Pending>().replies.can_warm(session);
     let (now, lasts) = (now(), u64::from(cache.lasts));
     with(app, session, |chat| {
         chat.see(used);
@@ -140,7 +140,16 @@ async fn cache_of(app: &AppHandle, session: &str) -> Option<Cache> {
 }
 
 fn ask(app: &AppHandle, session: &str) -> bool {
-    let is_asked = app.state::<Pending>().replies.warm(session);
+    let runs_here = crate::omp::can_warm(app, session);
+    if runs_here {
+        let (app, session) = (app.clone(), session.to_string());
+        tauri::async_runtime::spawn(async move {
+            // It doesn't say how much it read, but it is asked while the cache is still there.
+            let error = crate::omp::warm(&app, &session).await.err();
+            warmed(&app, &session, u64::from(error.is_none()), 0, error);
+        });
+    }
+    let is_asked = runs_here || app.state::<Pending>().replies.warm(session);
     if is_asked {
         with(app, session, |chat| chat.asked = now());
     }
