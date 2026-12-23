@@ -519,6 +519,17 @@ export default function mouseAlerts(pi) {
 		}
 	};
 
+	/** Use the AI's cache of this chat once, so that its time starts over. Nothing of it ends up in the chat. */
+	const warm = async (ctx, session_id) => {
+		try {
+			const { assistantMessage } = await ctx.runEphemeralTurn({ promptText: "This only keeps the cache warm. Reply with just: ok" });
+			const { cacheRead = 0, cacheWrite = 0 } = assistantMessage?.usage ?? {};
+			send({ mod: "warmed", session_id, read: cacheRead, written: cacheWrite });
+		} catch (error) {
+			send({ mod: "warmed", session_id, read: 0, written: 0, error: String(error?.message ?? error) });
+		}
+	};
+
 	/** The open line for whatever you write to this session in the app's chat window. */
 	let line;
 	const listen = ctx => {
@@ -529,7 +540,7 @@ export default function mouseAlerts(pi) {
 		const mine = { session_id };
 		line = mine;
 		const ask = () => {
-			mine.stop = send({ mod: "listen", session_id }, answer => {
+			mine.stop = send({ mod: "listen", session_id, warms: !!ctx.runEphemeralTurn }, answer => {
 				if (line !== mine) return;
 				if (answer?.end) {
 					// The app waits for it to be gone, and helps if it isn't.
@@ -537,6 +548,7 @@ export default function mouseAlerts(pi) {
 					ctx.shutdown();
 					return;
 				}
+				if (answer?.warm) warm(ctx, session_id);
 				if (answer?.reply || answer?.pictures) say(ctx, answer.reply, answer.pictures);
 				if (answer) return ask();
 				const later = setTimeout(ask, LISTEN_AGAIN_MS); // the app isn't running, or older

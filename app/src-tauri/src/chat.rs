@@ -86,7 +86,7 @@ pub async fn glimpse(app: AppHandle, session: String, chat: Option<bool>) -> Res
     let (this, more) = (session.clone(), app.clone());
     let (mut glimpse, unread, recent, cache) = read(&app, session, move |t, _| {
         let news = more.state::<News>();
-        (t.glimpse(started), news.messages(&this, t), chat.then(|| news.recent(&this, t)), t.cache().cloned())
+        (t.glimpse(started), news.messages(&this, t), chat.then(|| news.recent(&this, t)), crate::warm::shown(&more, &this, t.cache()))
     }).await?;
     if let Some(said) = &mut glimpse.said {
         *said = said.chars().take(SAID_CHARS).collect();
@@ -427,7 +427,7 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
             "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
             "quickReplies": quick, "quickDefault": quick_default, "guess": guess,
             "unread": news.places(&this, t), "away": foreground::idle() > AWAY,
-            "asks": its_asks, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "cache": t.cache(),
+            "asks": its_asks, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "cache": crate::warm::shown(&more, &this, t.cache()),
         }))
     }).await;
     let (is_new, answer) = match looked {
@@ -482,7 +482,7 @@ pub async fn chat_write(app: AppHandle, session: String, text: String, pictures:
         Some(sent) => sent?,
         None => {
             let replies = app.state::<Pending>().replies.clone();
-            replies.write(&session, Reply { text, pictures, end: false }).await?;
+            replies.write(&session, Reply { text, pictures, ..Default::default() }).await?;
         }
     }
     if !written.starts_with('/') {

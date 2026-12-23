@@ -31,6 +31,7 @@ mod load;
 mod usage;
 mod viewer;
 mod voice;
+mod warm;
 mod welcome;
 use presenter::{Pending, TauriPresenter};
 use settings_window::AppState;
@@ -326,6 +327,7 @@ pub fn run() {
         .manage(dock::Dock::default())
         .manage(chat::Chats::default())
         .manage(news::News::default())
+        .manage(warm::Warm::default())
         .manage(omp::Omps::default())
         .manage(icons::Icons::default())
         .manage(looks::Looks::default())
@@ -423,6 +425,8 @@ pub fn run() {
             media::media_icon,
             media::play_or_pause,
             chat::chat_write,
+            warm::warm_now,
+            warm::keep_warm,
             viewer::view_picture,
             viewer::viewer_prepare,
             viewer::viewer_opening,
@@ -525,6 +529,7 @@ pub fn run() {
 
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
             tauri::async_runtime::spawn(news::run(app.handle().clone()));
+            tauri::async_runtime::spawn(warm::run(app.handle().clone()));
             tauri::async_runtime::spawn(omp::run(app.handle().clone()));
             tauri::async_runtime::spawn(pc::run(app.handle().clone()));
             tauri::async_runtime::spawn(jobs::run(app.handle().clone()));

@@ -312,9 +312,13 @@ impl Presenter for TauriPresenter {
         Box::pin(async move { replies.wait(&session).await })
     }
 
-    fn listen(&self, session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
+    fn warmed(&self, session: &str, read: u64, written: u64, error: Option<String>) {
+        crate::warm::warmed(&self.app, session, read, written, error);
+    }
+
+    fn listen(&self, session: String, warms: bool) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         let replies = self.app.state::<Pending>().replies.clone();
-        Box::pin(async move { replies.listen(&session).await })
+        Box::pin(async move { replies.listen(&session, warms).await })
     }
 
     fn tell(&self, session: String, text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
@@ -1002,7 +1006,7 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
     let (written, from) = (text.clone(), crate::news::extent(&app, &waiting.session).await);
     // A session started before its add-on took pictures would drop them without a word.
     let reply = if waiting.can_attach {
-        Reply { text, pictures, end: false }
+        Reply { text, pictures, ..Default::default() }
     } else {
         Reply { text: name_pictures(text, &pictures), ..Default::default() }
     };

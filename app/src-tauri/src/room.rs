@@ -354,7 +354,7 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
             Some(sent) => sent,
             None => {
                 let replies = app.state::<Pending>().replies.clone();
-                replies.write(&session, Reply { text, pictures, end: false }).await.map_err(String::from)
+                replies.write(&session, Reply { text, pictures, ..Default::default() }).await.map_err(String::from)
             }
         };
         rooms.with(project, |r| match sent {

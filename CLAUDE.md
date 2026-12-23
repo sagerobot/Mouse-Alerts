@@ -230,6 +230,10 @@ free. Finished turns still pop a box; the user wants to be told.
   `drawer-guide.md` tells agents to put there and `watch` notices, else the icon file nearest the project's root, else the emoji of the title or initials.
 - **Cache timer:** `Transcript::cache` reads the time and lifetime from the usage of the last answer. OMP can
   keep a cache alive for longer, so it is the least that is left.
+- **Keep warm** (`warm.rs`): asks the add-on over its listening line (`ReplyAnswer.warm`) for a question on the side:
+  `ctx.runEphemeralTurn` in OMP, `$.model.fork` in Claude Code, without an effort of its own (that could rewrite the
+  cache). `ModMessage::Warmed` says how much came from the cache. It never asks once the cache has run out, and stops
+  when a chat was read anew. OMP's own warmer ends 30 minutes after a turn, so it never helps a one-hour cache.
 - **Usage** (`usage.rs`): `omp usage --json` and `agy usage --json`, at most every 5 minutes. One ring for all, and one for each service under
   the mouse, in the color of its company; the number warns.
 - **Sizes:** `--s` is the text, `--b` the bubbles, `--t` the small buttons and `--w` how wide the strip of bubbles is

@@ -209,7 +209,20 @@ export function applyPlace(place: Place | null): void {
 }
 
 /** What the AI service still remembers of a chat: `Cache` in `transcript`. */
-export type Cache = { at: string; lasts: number; tokens: number };
+export type Cache = { at: string; lasts: number; tokens: number; warm?: Warm };
+/** How it is kept warm: `shown` in `warm.rs`. */
+export type Warm = {
+  /** The add-on in that agent knows how to. */
+  can: boolean;
+  /** The user wants it. */
+  on: boolean;
+  busy: boolean;
+  error?: string | null;
+  /** It waits for the user to write something. */
+  rests: boolean;
+  /** For how many seconds without the user it goes on. */
+  for: number;
+};
 
 /** How long that lasts. After it, the next message costs a full read of the whole chat. */
 export function cacheLeft(cache: Cache | null | undefined, now: number): { text: string; level: "fine" | "high" | "full" } | undefined {

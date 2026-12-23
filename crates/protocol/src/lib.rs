@@ -67,10 +67,13 @@ pub enum ModMessage {
     AwaitReply { session_id: String },
     /// The session takes whatever the user writes to it, at any time: hold the line until they do. Gets
     /// a [`ReplyAnswer`].
-    Listen { session_id: String },
+    /// `warms`: it can keep the AI's cache of the chat warm, when asked over this line.
+    Listen { session_id: String, #[serde(default)] warms: bool },
     /// The session was given a prompt or an answer, so an alert saying it is waiting, or its
     /// question, is out of date.
     Prompted { session_id: String },
+    /// It did, or tried to: how much of the chat came from the cache, and how much had to be read anew.
+    Warmed { session_id: String, read: u64, written: u64, #[serde(default)] error: Option<String> },
     /// What the agent expects the user to say next.
     Guessed { session_id: String, text: String },
     /// What the session is doing, for the dock.
@@ -165,6 +168,9 @@ pub struct ReplyAnswer {
     /// The user wants this session closed.
     #[serde(default)]
     pub end: bool,
+    /// Nothing to say: use the AI's cache of this chat once, so that it lasts longer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warm: bool,
 }
 
 /// Anything a client may send as its one frame.

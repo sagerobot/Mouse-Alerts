@@ -6,7 +6,7 @@
 //! user writes in the chat window.
 
 use protocol::ReplyAnswer;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
@@ -27,6 +27,8 @@ struct State {
     waiting: HashMap<String, oneshot::Sender<Reply>>,
     /// The lines that are always open.
     listening: HashMap<String, oneshot::Sender<Reply>>,
+    /// Those of them that can keep their cache warm.
+    warmers: HashSet<String>,
     /// What the agent expects the user to answer its alert with.
     guesses: HashMap<String, String>,
 }
@@ -39,6 +41,8 @@ pub struct Reply {
     pub pictures: Vec<String>,
     /// Nothing to say: the session has to close.
     pub end: bool,
+    /// Nothing to say: it has to use its cache.
+    pub warm: bool,
 }
 
 #[derive(Default)]
@@ -90,9 +94,13 @@ impl ReplyDesk {
     }
 
     /// Wait for whatever the user writes to `session`.
-    pub async fn listen(&self, session: &str) -> ReplyAnswer {
+    pub async fn listen(&self, session: &str, warms: bool) -> ReplyAnswer {
         let (tx, rx) = oneshot::channel();
-        self.state.lock().unwrap().listening.insert(session.to_string(), tx);
+        {
+            let mut st = self.state.lock().unwrap();
+            st.listening.insert(session.to_string(), tx);
+            if warms { st.warmers.insert(session.to_string()) } else { st.warmers.remove(session) };
+        }
         match timeout(HOLD, rx).await {
             Ok(r) => answer(r),
             Err(_) => ReplyAnswer { again: true, ..Default::default() },
@@ -123,6 +131,22 @@ impl ReplyDesk {
         line.is_some_and(|tx| tx.send(Reply { end: true, ..Default::default() }).is_ok())
     }
 
+    pub fn can_warm(&self, session: &str) -> bool {
+        self.state.lock().unwrap().warmers.contains(session)
+    }
+
+    /// Ask `session` to use its cache. False when it isn't listening.
+    pub fn warm(&self, session: &str) -> bool {
+        let line = {
+            let mut st = self.state.lock().unwrap();
+            if !st.warmers.contains(session) {
+                return false;
+            }
+            st.listening.remove(session)
+        };
+        line.is_some_and(|tx| tx.send(Reply { warm: true, ..Default::default() }).is_ok())
+    }
+
     async fn deliver(
         &self, mut reply: Reply, line: impl Fn(&mut State) -> Option<oneshot::Sender<Reply>>,
     ) -> Result<(), &'static str> {
@@ -146,6 +170,7 @@ impl ReplyDesk {
 fn answer(reply: Result<Reply, oneshot::error::RecvError>) -> ReplyAnswer {
     match reply {
         Ok(Reply { end: true, .. }) => ReplyAnswer { end: true, ..Default::default() },
+        Ok(Reply { warm: true, .. }) => ReplyAnswer { warm: true, ..Default::default() },
         Ok(Reply { text, pictures, .. }) => ReplyAnswer { reply: Some(text), pictures, ..Default::default() },
         Err(_) => ReplyAnswer::default(),
     }
@@ -173,6 +198,25 @@ impl Drop for OpenAlert {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn only_a_session_that_can_is_asked_to_keep_its_cache_warm() {
+        let desk = Arc::new(ReplyDesk::default());
+        for (warms, expected) in [(false, false), (true, true)] {
+            let line = tokio::spawn({
+                let desk = desk.clone();
+                async move { desk.listen("a", warms).await }
+            });
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!((desk.can_warm("a"), desk.warm("a")), (expected, expected));
+            if expected {
+                assert_eq!(line.await.unwrap(), ReplyAnswer { warm: true, ..Default::default() });
+                assert!(!desk.warm("a")); // until it listens again
+            } else {
+                line.abort();
+            }
+        }
+    }
 
     #[test]
     fn a_guess_lasts_as_long_as_its_alert() {
@@ -203,7 +247,7 @@ mod tests {
         let b = desk.alert("b");
         let (to_a, to_b) = (wait_for(&desk, "a"), wait_for(&desk, "b"));
         tokio::time::sleep(Duration::from_secs(60)).await;
-        desk.send("a", Reply { text: "yes".into(), pictures: vec!["cat.png".into()], end: false }).await.unwrap();
+        desk.send("a", Reply { text: "yes".into(), pictures: vec!["cat.png".into()], ..Default::default() }).await.unwrap();
         let answer = to_a.await.unwrap();
         assert_eq!((answer.reply.as_deref(), answer.pictures), (Some("yes"), vec!["cat.png".to_string()]));
         assert!(!to_b.is_finished());
@@ -239,7 +283,7 @@ mod tests {
         assert!(!desk.can_reach("a"));
         let listen = |desk: &Arc<ReplyDesk>| {
             let desk = desk.clone();
-            tokio::spawn(async move { desk.listen("a").await })
+            tokio::spawn(async move { desk.listen("a", false).await })
         };
         let line = listen(&desk);
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -250,7 +294,7 @@ mod tests {
         let desk2 = desk.clone();
         let second = tokio::spawn(async move { desk2.write("a", text("and this")).await });
         tokio::time::sleep(Duration::from_secs(1)).await;
-        assert_eq!(desk.listen("a").await.reply.as_deref(), Some("and this"));
+        assert_eq!(desk.listen("a", false).await.reply.as_deref(), Some("and this"));
         assert!(second.await.unwrap().is_ok());
 
         let line = listen(&desk);

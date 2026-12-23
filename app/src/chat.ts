@@ -348,7 +348,7 @@ function closeSheet(): void {
   sheet.hidden = true;
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!sheet.contains(e.target as Node) && !$("more").contains(e.target as Node) && !$("room").contains(e.target as Node)) closeSheet();
+  if (!sheet.contains(e.target as Node) && !$("more").contains(e.target as Node) && !$("cache").contains(e.target as Node) && !$("room").contains(e.target as Node)) closeSheet();
 });
 
 function choice(label: string, about: string, act: () => void, sure = ""): HTMLElement {
@@ -767,15 +767,63 @@ function aboutCache({ cache, agent: kind }: News, agent: Agent | undefined): voi
   const isGone = left?.level === "full" && agent?.doing !== "working";
   $("cache").hidden = !left;
   if (left) {
-    $("cache").textContent = `Cache ${left.text}`;
+    $("cache").textContent = `${cache?.warm?.on ? "♥ " : ""}Cache ${left.text}`;
     $("cache").dataset.level = left.level;
     $("cache").title = isGone ? `Your next message has this whole chat read again: ${size}`
-      : `Until then the AI remembers this chat (${size}). After that, your next message has all of it read again, at full price.`;
+      : `Until then the AI remembers this chat (${size}). After that, your next message has all of it read again, at full price. Click to keep it warm.`;
   }
+  if (!sheet.hidden && warmth.isConnected) drawWarmth();
   $("stale").hidden = !isGone || (cache?.tokens ?? 0) < LARGE_TOKENS || !agent;
   $("stale").querySelector("span")!.textContent = `The cache ran out: your next message has ${size} read again, at full price.`;
   $("stale").querySelector("button")!.hidden = kind !== "omp";
 }
+
+/** What the sheet of the cache says. It changes while that is open. */
+const warmth = document.createElement("div");
+warmth.className = "warmth";
+
+function drawWarmth(): void {
+  const [which, cache, left] = [session, last?.cache, cacheLeft(last?.cache, Date.now())];
+  if (!cache || !left) return closeSheet();
+  const { warm } = cache;
+  const isGone = left.level === "full";
+  const size = `${Math.round(cache.tokens / 1000)}k tokens`;
+  const words = (text: string, className = "") => Object.assign(document.createElement("p"), { textContent: text, className });
+  const act = async (what: string, args: Record<string, unknown> = {}) => {
+    try {
+      await invoke(what, { session: which, ...args });
+    } catch (error) {
+      tell(String(error), true);
+    }
+    await look();
+  };
+  const about = words(isGone ? `It ran out, so your next message has the whole chat read again (${size}). After that you can keep it warm.`
+    : `The AI still remembers this chat for ${left.text}. After that, your next message has all of it read again (${size}), at full price.`);
+  if (!warm?.can) {
+    const how = last?.agent === "claude" ? "Restart Claude Code in this chat once to be able to keep it warm." : "Restart this chat once (in the … menu, or in its terminal) to be able to keep it warm.";
+    return void warmth.replaceChildren(about, words(how));
+  }
+  const now = Object.assign(document.createElement("button"), { type: "button", className: "warm-now", textContent: warm.busy ? "Warming it up…" : "Warm it up now", disabled: isGone || warm.busy });
+  now.addEventListener("click", () => {
+    now.disabled = true;
+    act("warm_now");
+  });
+  const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: warm.on });
+  box.addEventListener("change", () => { act("keep_warm", { on: box.checked }); });
+  const keep = document.createElement("label");
+  keep.append(box, "Keep warm");
+  const long = warm.for >= 5400 ? `${Math.round(warm.for / 3600)} hours` : `${Math.round(warm.for / 60)} minutes`;
+  const how = warm.on && warm.rests ? "Paused, because you haven't written here for long. It goes on with your next message."
+    : `Warms it up by itself, shortly before it runs out. After about ${long} without a message from you it pauses.`;
+  warmth.replaceChildren(about, now, keep, words(how, "small"), words("It asks the AI a tiny question on the side, which uses a little of your plan. You won't see it in the chat.", "small"),
+    ...(warm.error ? [words(`The last time it didn't work: ${warm.error}`, "failed")] : []));
+}
+
+$("cache").addEventListener("click", () => {
+  if (!sheet.hidden) return closeSheet();
+  openSheet("Cache", warmth);
+  drawWarmth();
+});
 
 const NOTHING: Replies = { answers: [], guess: "", question: "" };
 let offered = "";

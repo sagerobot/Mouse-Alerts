@@ -37,6 +37,22 @@ async function carryReply($) {
 
 let busy = false;
 
+/** Asked on a copy of the conversation that nobody sees, to start the time of the AI's cache of it over. */
+const WARM = "This only keeps the cache warm. Reply with just: ok";
+async function warm($) {
+  let result;
+  try {
+    // No effort of its own: that could have all of it read anew.
+    result = await $.model.fork({ prompt: WARM });
+  } catch (error) {
+    result = { reason: String(error?.message ?? error) };
+  }
+  const { cache_read_input_tokens: read = 0, cache_creation_input_tokens: written = 0 } = result.usage ?? {};
+  const why = result.reason === "nothing-to-fork" ? "Claude has to answer something first."
+    : result.isAnswered || read ? "" : `Claude didn't answer (${result.reason}).`;
+  await tell($, "--warmed", String(read), String(written), why);
+}
+
 /** Take whatever you write to this session in the app's chat window, for as long as it is this session. */
 async function listen($) {
   const session = await $.session.id();
@@ -44,11 +60,12 @@ async function listen($) {
   while (await $.session.id() === session) {
     let answer;
     try {
-      const run = await $.process.run([HOOK, "--listen", session], { timeoutMs: 600000 });
+      const run = await $.process.run([HOOK, "--listen", session, "warms"], { timeoutMs: 600000 });
       answer = JSON.parse(run.stdout);
     } catch {
       return; // this session is closing
     }
+    if (answer.warm) void warm($);
     const text = promptFor(answer);
     // Read at its next step when it is working, instead of after it is done.
     if (text) void $.prompt.submit({ text, asUser: true, ...(busy && { wait: false }) });

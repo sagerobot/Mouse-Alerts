@@ -20,8 +20,10 @@ pub trait Presenter: Send + Sync + 'static {
     fn await_reply(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         Box::pin(async { ReplyAnswer::default() })
     }
+    /// A session kept its cache warm, or couldn't.
+    fn warmed(&self, _session: &str, _read: u64, _written: u64, _error: Option<String>) {}
     /// Our add-on in `session` is holding on for whatever the user writes to it.
-    fn listen(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
+    fn listen(&self, _session: String, _warms: bool) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         Box::pin(async { ReplyAnswer::default() })
     }
     /// `session` was given a prompt or an answer, so it is no longer waiting for the user.
@@ -161,6 +163,10 @@ where
                     presenter.guessed(&session_id, text);
                     return;
                 }
+                Ok(Incoming::Mod(ModMessage::Warmed { session_id, read, written, error })) => {
+                    presenter.warmed(&session_id, read, written, error);
+                    return;
+                }
                 Ok(Incoming::Mod(ModMessage::Tell { session_id, text })) => {
                     respond(&mut server, &presenter.tell(session_id, text).await).await;
                     return;
@@ -210,7 +216,7 @@ where
                 }
                 Ok(Incoming::Mod(message @ (ModMessage::AwaitReply { .. } | ModMessage::Listen { .. }))) => {
                     let answer = match message {
-                        ModMessage::Listen { session_id } => presenter.listen(session_id),
+                        ModMessage::Listen { session_id, warms } => presenter.listen(session_id, warms),
                         ModMessage::AwaitReply { session_id } => presenter.await_reply(session_id),
                         _ => return,
                     };

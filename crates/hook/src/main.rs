@@ -231,7 +231,8 @@ fn await_reply(session_id: String) {
 
 /// Hold on until the user writes something to `session_id`, then print it for our Claude Code mod. The
 /// daemon may not be running yet, or stop meanwhile.
-fn listen(session_id: String) {
+/// `warms`: that mod can keep the cache warm.
+fn listen(session_id: String, warms: bool) {
     const RETRY: std::time::Duration = std::time::Duration::from_secs(5);
     /// Then the mod starts us again; Claude Code allows a process 10 minutes, and a line may be held for 9.
     const GIVE_UP: std::time::Duration = std::time::Duration::from_secs(30);
@@ -239,7 +240,7 @@ fn listen(session_id: String) {
     let mut answer = None;
     while answer.is_none() && started.elapsed() < GIVE_UP {
         answer = open_pipe().and_then(|mut pipe| {
-            write_frame(&mut pipe, &ModMessage::Listen { session_id: session_id.clone() })?;
+            write_frame(&mut pipe, &ModMessage::Listen { session_id: session_id.clone(), warms })?;
             read_frame::<_, ReplyAnswer>(&mut pipe)
         }).ok();
         if answer.is_none() {
@@ -363,7 +364,12 @@ fn main() {
         (Some("--turn"), Some(id)) => return await_turn(id.parse().unwrap_or(0)),
         (Some("--order"), first) => return order(first.into_iter().chain(args)),
         (Some("--await-reply"), Some(session)) => return await_reply(session),
-        (Some("--listen"), Some(session)) => return listen(session),
+        (Some("--listen"), Some(session)) => return listen(session, args.next().as_deref() == Some("warms")),
+        (Some("--warmed"), Some(session_id)) => {
+            let mut number = || args.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+            let (read, written) = (number(), number());
+            return notify_daemon(&ModMessage::Warmed { session_id, read, written, error: args.next().filter(|e| !e.is_empty()) });
+        }
         (Some("--prompted"), Some(session_id)) => {
             return notify_daemon(&ModMessage::Prompted { session_id });
         }

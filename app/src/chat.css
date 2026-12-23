@@ -162,7 +162,17 @@ textarea:disabled ~ .attach { visibility: hidden; }
 
 [hidden] { display: none !important; }
 #cache { flex: none; padding: 3px 9px; border-radius: 99px; background: color-mix(in srgb, var(--level) 14%, transparent); color: var(--level); font-size: .85em; font-variant-numeric: tabular-nums; }
+#cache { border: 0; font-family: inherit; cursor: pointer; }
 #cache[data-level="fine"] { background: none; color: inherit; opacity: .65; }
+#cache:hover { background: color-mix(in srgb, var(--level, var(--ma-fg)) 26%, transparent); opacity: 1; }
+.warmth { padding: 2px 10px 10px; }
+.warmth p { margin: 6px 0 0; line-height: 1.45; }
+.warmth .small { font-size: .88em; opacity: .65; }
+.warmth .failed { color: var(--ma-danger); }
+.warm-now { display: block; margin: 12px 0 10px; padding: 8px 14px; border: 0; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; cursor: pointer; }
+.warm-now:disabled { opacity: .5; cursor: default; }
+.warmth label { display: flex; align-items: center; gap: 9px; font-weight: 600; cursor: pointer; }
+#sheet .warmth input { flex: none; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent); cursor: pointer; }
 #more { flex: none; width: 32px; height: 32px; padding: 6px; border: 0; border-radius: var(--r-s); background: none; opacity: .75; cursor: pointer; }
 #more svg { display: block; width: 20px; height: 20px; }
 #more:hover { background: color-mix(in srgb, var(--ma-fg) 10%, transparent); }
