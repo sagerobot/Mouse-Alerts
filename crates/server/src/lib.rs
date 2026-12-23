@@ -31,6 +31,9 @@ pub trait Presenter: Send + Sync + 'static {
     /// The agent expects the user to answer `session`'s alert with `text`.
     fn guessed(&self, _session: &str, _text: String) {}
     /// Send `text` to `session`, as if the user wrote it.
+    fn hire(&self, _session: String, _folder: String, _name: String, _icon: String, _job: String, _know: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        Box::pin(async { Told::default() })
+    }
     fn tell(&self, _session: String, _text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
@@ -165,6 +168,10 @@ where
                 }
                 Ok(Incoming::Mod(ModMessage::Warmed { session_id, read, written, error })) => {
                     presenter.warmed(&session_id, read, written, error);
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Hire { session_id, folder, name, icon, job, know })) => {
+                    respond(&mut server, &presenter.hire(session_id, folder, name, icon, job, know).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Tell { session_id, text })) => {

@@ -130,6 +130,11 @@ pub fn shown(app: &AppHandle, session: &str, cache: Option<&Cache>) -> Value {
     })
 }
 
+/// Whether the user wants that of `session`, and it still goes on.
+pub fn is_kept(app: &AppHandle, session: &str) -> bool {
+    with(app, session, |chat| chat.on && chat.times < MOST && chat.failed < TRIES)
+}
+
 async fn cache_of(app: &AppHandle, session: &str) -> Option<Cache> {
     crate::chat::read(app, session.into(), |t, _| t.cache().cloned()).await.ok().flatten()
 }

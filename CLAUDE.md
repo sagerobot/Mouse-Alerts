@@ -263,7 +263,7 @@ free. Finished turns still pop a box; the user wants to be told.
   hidden while the agent asks something, since OMP closes its form when a message arrives.
 - **Right-clicking a bubble** puts a field in its card. The dock can't take the keyboard otherwise, so that
   clicking it leaves the user where they are; `dock_type` lets it for as long as they type.
-- **Starting an agent** (`start.ts`, `roles.rs`): folder, program, role. Our roles are in `app/src-tauri/roles/*.md`, the
+- **Starting an agent** (`projects.ts`, `roles.rs`): a chat, or a lasting agent (below). Our roles are in `app/src-tauri/roles/*.md`, the
   user's in `%APPDATA%\mouse-alerts\my-agents.json`. The brief is kept per session in `briefs\<session>.md` and goes
   along as `--append-system-prompt` each time OMP is started for it, or the chat would lose its role. Codex is
   asked to read the file instead.
@@ -309,6 +309,19 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
   and never one in a dot-folder.
 - A worktree without a drawer of its own has that of the main checkout.
 - The window grows by the drawer (`chat_drawer`), on the side away from the screen's edge; `--d` keeps the chat its width.
+
+## Lasting agents
+
+`crew.rs`, brief in `roles/crew.md`: a name, a job and notes in one project, kept in `crew.json` and `crew\<id>.md`. OMP only.
+
+- **Its chats come and go.** `chats` has all of them, `chat` the one it goes on with; none after the user ended it. Then its session
+  for the pages is `crew:<id>`, whose page is that of My PC (`goHome`, `Home`). Each new chat gets a new brief: job, others, notes.
+- **Asleep:** after an hour of rest its program ends, but `dock_state` still lists its chat, and `crew::awake` starts it when the user
+  or the group chat writes to it. **Resting** is what the user does: no bubble, only on the project's page.
+- **Hiring from a chat:** the tool `suggest_agent` in the OMP extension, whose description says when to offer it. It is a question with
+  `hire` in it (`renderAsk` makes the card), and after a yes `ModMessage::Hire`. `know` becomes the first notes of the new one.
+- The group chat lists them all with their jobs, also those that sleep or rest.
+- `project:<folder>` as a session means the project's page, for its drawer.
 
 ## My PC
 

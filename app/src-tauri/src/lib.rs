@@ -7,6 +7,7 @@ mod addon;
 mod boxlog;
 mod chat;
 mod cloud_watch;
+mod crew;
 mod dock;
 mod drawer;
 mod files;
@@ -328,6 +329,7 @@ pub fn run() {
         .manage(chat::Chats::default())
         .manage(news::News::default())
         .manage(warm::Warm::default())
+        .manage(crew::Crew::default())
         .manage(omp::Omps::default())
         .manage(icons::Icons::default())
         .manage(looks::Looks::default())
@@ -377,9 +379,16 @@ pub fn run() {
             omp::omp_do,
             omp::omp_start,
             roles::start_choices,
-            roles::save_role,
-            roles::delete_role,
             roles::start_agent,
+            crew::crew_start,
+            crew::crew_hire,
+            crew::crew_change,
+            crew::crew_rest,
+            crew::crew_let_go,
+            crew::crew_notes,
+            crew::projects,
+            crew::project,
+            crew::project_keep,
             omp::open_in_terminal,
             omp::past_chats,
             omp::pick_folder,
@@ -530,6 +539,7 @@ pub fn run() {
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
             tauri::async_runtime::spawn(news::run(app.handle().clone()));
             tauri::async_runtime::spawn(warm::run(app.handle().clone()));
+            tauri::async_runtime::spawn(crew::run(app.handle().clone()));
             tauri::async_runtime::spawn(omp::run(app.handle().clone()));
             tauri::async_runtime::spawn(pc::run(app.handle().clone()));
             tauri::async_runtime::spawn(jobs::run(app.handle().clone()));

@@ -132,35 +132,44 @@ pub fn dock_hide(app: AppHandle, session: String) {
     if crate::pc::put_away(&app, &session) {
         return;
     }
+    if let Some(m) = crate::crew::of(&app, &session) {
+        tauri::async_runtime::spawn(crate::crew::crew_rest(app, m.id, true));
+        return;
+    }
     hide(&app, &session, true);
 }
 
 /// End `session`, wherever it runs. It stays in the history.
 #[tauri::command]
 pub async fn session_end(app: AppHandle, session: String) -> Result<(), String> {
+    close(&app, &session).await?;
+    crate::crew::ended(&app, &session);
+    Ok(())
+}
+
+pub async fn close(app: &AppHandle, session: &str) -> Result<(), String> {
     /// How long it may take to close by itself, and then to be gone.
     const ASKED: Duration = Duration::from_secs(8);
     const FORCED: Duration = Duration::from_secs(5);
-    if crate::omp::has(&app, &session) {
-        return crate::omp::end(&app, &session).await;
+    if crate::omp::has(app, session) {
+        return crate::omp::end(app, session).await;
     }
     let gone = |within: Duration| {
-        let (app, session) = (app.clone(), session.clone());
         async move {
             let gone = async {
-                while is_listed(&app, &session) {
+                while is_listed(app, session) {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
             };
             tokio::time::timeout(within, gone).await.is_ok()
         }
     };
-    let asked = app.state::<Pending>().replies.end(&session);
+    let asked = app.state::<Pending>().replies.end(session);
     if asked && gone(ASKED).await {
         return Ok(());
     }
     // It is busy, or its add-on is older, or it is Claude Code, which can't be asked.
-    let Some((pid, started)) = app.state::<Dock>().roster.lock().unwrap().get(&session).map(|a| (a.pid, a.started)) else { return Ok(()) };
+    let Some((pid, started)) = app.state::<Dock>().roster.lock().unwrap().get(session).map(|a| (a.pid, a.started)) else { return Ok(()) };
     if started == 0 || foreground::process_started(pid) != Some(started) {
         return Err("Close it in its terminal.".into());
     }
@@ -234,7 +243,7 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
     };
     let whole = json!({
         "alert": alert, "kind": req.kind, "tool": req.tool, "summary": req.summary, "detail": req.detail,
-        "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session,
+        "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
         alert, session: req.session_id.clone(), kind: req.kind, about: about.chars().take(200).collect(), whole,
@@ -453,6 +462,7 @@ pub fn dock_state(app: AppHandle) -> Value {
         })
     }).collect();
     drop(asks);
+    crate::crew::add_to(&app, &mut agents);
     let rooms = crate::room::bubbles(&app, &agents);
     agents.extend(rooms);
     crate::pc::put_first(&app, &mut agents);
@@ -859,8 +869,15 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>, feels
 /// Show the conversation of `session`, with what it asks the user, or else its box, or else its terminal.
 #[tauri::command]
 pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
-    if session == crate::pc::RESTING {
+    let member = crate::crew::of(&app, &session);
+    if session == crate::pc::RESTING || member.as_ref().is_some_and(|m| m.session() == session && m.chat.is_none()) {
+        if let Some(m) = member.filter(|m| m.resting) {
+            crate::crew::crew_rest(app.clone(), m.id, false).await?;
+        }
         return crate::chat::chat_home(app, session).await; // a new chat
+    }
+    if let Some(m) = member.filter(|m| m.resting && m.chat.as_ref() == Some(&session)) {
+        crate::crew::crew_rest(app.clone(), m.id, false).await?;
     }
     if crate::chat::open(&app, &session).await? {
         seen(&app, &session);

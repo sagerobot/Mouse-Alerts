@@ -1,5 +1,5 @@
-//! What an agent can be started as: with a brief that comes before the chat, one of ours or the user's own.
-//! `start.ts` lets the user choose one, after the folder and the program.
+//! What an agent can begin as: with a brief that comes before the chat, one of ours or one the user made in an older
+//! version. `projects.ts` offers them as a start for a lasting agent.
 
 use std::path::{Path, PathBuf};
 
@@ -7,9 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-const MOST_CHARS: usize = 60_000;
 /// What one with a brief hears first, so that it is the one to say hello. No quotes in it: a terminal gets it too.
-const OPENER: &str = "The user just started you with the instructions you were given, and has not said anything yet. \
+pub const OPENER: &str = "The user just started you with the instructions you were given, and has not said anything yet. \
     Speak first. Take one quick look at the project, with a few read-only steps at most, like its README, git status and the last commits. \
     Then greet the user in two or three short sentences: who you are here, what you can do for them, and what you noticed. \
     End with asking what they want, and offer two or three short things to begin with that fit this project. \
@@ -23,7 +22,7 @@ fn greeter(folder: &str) -> String {
         Use no tools, read nothing, and start on nothing until they answer.")
 }
 
-/// `Role` in `start.ts`.
+/// `Role` in `projects.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Role {
     #[serde(default)]
@@ -56,7 +55,7 @@ fn dir() -> Result<PathBuf, String> {
     Ok(dirs::config_dir().ok_or("no settings folder")?.join("mouse-alerts"))
 }
 
-/// The user's own. An error when the file is there but can't be read, or saving would wipe it.
+/// The user's own.
 fn own(file: &Path) -> Result<Vec<Role>, String> {
     match std::fs::read(file) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("{} can't be read: {e}", file.display())),
@@ -65,29 +64,9 @@ fn own(file: &Path) -> Result<Vec<Role>, String> {
     }
 }
 
-fn keep(file: &Path, roles: &[Role]) -> Result<(), String> {
-    std::fs::create_dir_all(file.parent().unwrap_or(file)).map_err(|e| e.to_string())?;
-    crate::store::replace(file, serde_json::to_vec_pretty(roles).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
-}
-
-fn save(file: &Path, mut role: Role) -> Result<Role, String> {
-    role.name = role.name.trim().into();
-    if role.name.is_empty() || role.brief.trim().is_empty() {
-        return Err("It needs a name and instructions.".into());
-    }
-    if role.brief.chars().count() > MOST_CHARS {
-        return Err("Those instructions are too long.".into());
-    }
-    let mut all = own(file)?;
-    match all.iter_mut().find(|r| r.id == role.id) {
-        Some(old) => *old = role.clone(),
-        None => {
-            role.id = uuid::Uuid::new_v4().to_string();
-            all.push(role.clone());
-        }
-    }
-    keep(file, &all)?;
-    Ok(role)
+/// The instructions of the role `id`.
+pub fn brief_for(id: &str) -> Option<String> {
+    ours().into_iter().chain(own_file().and_then(|f| own(&f)).unwrap_or_default()).find(|r| r.id == id).map(|r| r.brief)
 }
 
 fn own_file() -> Result<PathBuf, String> {
@@ -118,7 +97,7 @@ fn is_installed(name: &str) -> bool {
         || std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|dir| dir.join(format!("{name}.cmd")).is_file())
 }
 
-/// What there is to choose from: `Choices` in `start.ts`.
+/// What there is to choose from: `Choices` in `projects.ts`.
 #[tauri::command]
 pub async fn start_choices(app: AppHandle) -> Value {
     let (own, error) = match own_file().and_then(|f| own(&f)) {
@@ -131,20 +110,6 @@ pub async fn start_choices(app: AppHandle) -> Value {
         "programs": { "omp": omp, "claude": there("claude"), "codex": there("codex") },
         "ours": ours(), "own": own, "error": error,
     })
-}
-
-/// Keep one of the user's own; without an id it is a new one.
-#[tauri::command]
-pub fn save_role(role: Role) -> Result<Role, String> {
-    save(&own_file()?, role)
-}
-
-#[tauri::command]
-pub fn delete_role(id: String) -> Result<(), String> {
-    let file = own_file()?;
-    let mut all = own(&file)?;
-    all.retain(|r| r.id != id);
-    keep(&file, &all)
 }
 
 /// Start `program` in `folder` as `role` (empty: as it is). OMP runs without a terminal: returns its session.
@@ -174,26 +139,4 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
     }
     crate::omp::in_terminal(&folder, &["cmd.exe".to_string(), "/k".into()].into_iter().chain(run).collect::<Vec<_>>())?;
     Ok(None)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keeps_the_users_own() {
-        let dir = std::env::temp_dir().join(format!("roles-{}", uuid::Uuid::new_v4()));
-        let file = dir.join("my-agents.json");
-        let new = |id: &str, name: &str| Role { id: id.into(), name: name.into(), icon: "🎨".into(), about: String::new(), brief: "Draw".into(), only: "omp".into() };
-        // A copy of one of ours is a new one, or it would hide behind the original.
-        let made = save(&file, new("lead", " Artist ")).unwrap();
-        assert!(made.id != "lead" && made.name == "Artist");
-        save(&file, new(&made.id, "Painter")).unwrap();
-        assert_eq!(own(&file).unwrap(), [new(&made.id, "Painter")]);
-        assert!(save(&file, new("", " ")).is_err());
-        std::fs::write(&file, "broken").unwrap();
-        assert!(save(&file, new("", "Other")).is_err());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "broken");
-        let _ = std::fs::remove_dir_all(dir);
-    }
 }

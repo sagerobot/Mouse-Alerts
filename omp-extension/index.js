@@ -16,7 +16,10 @@ const IN_BACKGROUND = process.env.MOUSE_ALERTS_BACKGROUND === "1";
 /** This one is the agent for the whole PC: where its notes are. Not for an OMP that it starts. */
 const PC_NOTES = process.env.MOUSE_ALERTS_PC;
 delete process.env.MOUSE_ALERTS_PC;
-const PC_NOTES_CHARS = 8000;
+/** This one is a lasting agent: where its notes are. */
+const NOTES = process.env.MOUSE_ALERTS_NOTES;
+delete process.env.MOUSE_ALERTS_NOTES;
+const NOTES_CHARS = 8000;
 /** Then a question the app lost, because it was restarted, is asked again. */
 const ASK_AGAIN_MS = 3000;
 
@@ -405,7 +408,6 @@ export function filesOf(tool, input, cwd, project) {
 function addPcTools(pi) {
 	const z = pi.zod;
 	const agents = join(dirname(PC_NOTES), "..", "agents.json");
-	const said = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
 	pi.registerTool({
 		name: "tell_agent",
 		label: "Message another chat",
@@ -446,15 +448,22 @@ function addPcTools(pi) {
 			return said(told.text ? `Open. Its session: ${told.text}` : "Open, in a terminal.");
 		},
 	});
+}
+
+const said = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
+
+/** For the agents that stay when their chat ends. */
+function addNotesTool(pi, file) {
 	pi.registerTool({
 		name: "keep_notes",
 		label: "Keep notes",
 		description: "Replace your notes, which you get at the start of every new chat.",
-		parameters: z.object({ text: z.string().describe("All of them: the old ones that still hold, and the new") }),
+		parameters: pi.zod.object({ text: pi.zod.string().describe("All of them: the old ones that still hold, and the new") }),
 		approval: "read", // its own file, and nothing else
-		async execute(_id, { text }) {
-			if (text.length > PC_NOTES_CHARS) return said(`Too long: at most ${PC_NOTES_CHARS} characters.`, true);
-			writeFileSync(PC_NOTES, `${text.trim()}\n`);
+		async execute(_id, { text }, _signal, _onUpdate, ctx) {
+			if (ctx.agent?.kind === "sub") return said("Only the main agent can. Give it your result.", true);
+			if (text.length > NOTES_CHARS) return said(`Too long: at most ${NOTES_CHARS} characters.`, true);
+			writeFileSync(file, `${text.trim()}\n`);
 			return said("Kept.");
 		},
 	});
@@ -462,11 +471,10 @@ function addPcTools(pi) {
 
 /** For the group chat of the project: what the agent answers at the end is posted by the app itself. */
 function addGroupTool(pi) {
-	const said = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
 	pi.registerTool({
 		name: "group_chat",
 		label: "Group chat",
-		description: "Post in the group chat with the user and the other agents of this project. Only after a message that begins with [Group chat], which says how.",
+		description: "Post in the group chat with the user and the other agents of this project. Only after a message that begins with [Group chat], which says how, or when your instructions name the others.",
 		parameters: pi.zod.object({ text: pi.zod.string().describe("Short. @Name has that agent read it and work") }),
 		approval: "read", // the user sees it, and those who read it still ask before they do anything
 		async execute(_id, { text }, _signal, _onUpdate, ctx) {
@@ -481,6 +489,7 @@ function addGroupTool(pi) {
 export default function mouseAlerts(pi) {
 	if (PC_NOTES) addPcTools(pi);
 	else addGroupTool(pi);
+	if (PC_NOTES ?? NOTES) addNotesTool(pi, PC_NOTES ?? NOTES);
 
 	// Tells the hook exe, which inherits it, to ignore an older hand-made bridge in the same session.
 	process.env.MOUSE_ALERTS_OMP = "1";
@@ -583,6 +592,57 @@ export default function mouseAlerts(pi) {
 	const answered = (ctx, id) => {
 		if (asking.delete(id) && !asking.size) report(ctx, "working");
 	};
+
+	pi.registerTool({
+		name: "suggest_agent",
+		loadMode: "essential", // as a command in bash it would be cut off while the user thinks
+		label: "Suggest an agent",
+		description: "Offer the user a lasting agent of its own for a part of this project: they see a card and choose between hiring it and keeping the work in this chat. "
+			+ "It gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. "
+			+ "Use it right away when the user asks for an agent, or to hire or put someone in charge of something. "
+			+ "Offer it by yourself only when the work will clearly go on for long, or come back often, AND the user will want to talk it through apart from this chat. "
+			+ "For anything with a clear end, do the work here, with sub-agents if they help, and don't mention this. When in doubt, don't offer it.",
+		parameters: pi.zod.object({
+			name: pi.zod.string().describe("One or two words the user would call it by, like Shop"),
+			icon: pi.zod.string().describe("One emoji"),
+			job: pi.zod.string().describe("What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
+			why: pi.zod.string().describe("To the user, in a few plain words: why its own agent"),
+			know: pi.zod.string().describe("What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat"),
+			...(PC_NOTES && { folder: pi.zod.string().describe("Full path of the project's folder") }),
+		}),
+		approval: "read", // the card asks
+		async execute(id, { name, icon, job, why, know, folder }, signal, _onUpdate, ctx) {
+			if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
+			if (!ctx.hasUI) return said("The user isn't here to choose. Go on with it here.", true);
+			asks(ctx, id);
+			const KEEP = "Keep it in this chat";
+			const answer = await new Promise(done => {
+				const hangUp = insist({
+					...from(ctx), kind: "question", tool: "hire", summary: "This could use its own agent", hire: { name, icon, job, why },
+					questions: [{
+						question: `Hire ${icon} ${name}?\n${job.split("\n")[0]}\n${why}`,
+						options: [{ label: `Hire ${name}`, description: "" }, { label: KEEP, description: "" }], multi_select: false, selected: [], value: "",
+					}],
+				}, done);
+				open.set(id, hangUp);
+				signal?.addEventListener("abort", () => { hangUp(); done(); }, { once: true });
+			});
+			open.delete(id);
+			answered(ctx, id);
+			const [choice, ...changed] = answer?.answers ?? [];
+			const stay = "Go on with it in this chat, with sub-agents if they help. Don't offer an agent for this again unless the user asks.";
+			if (!choice) return said(`The user didn't choose. ${stay}`);
+			if (choice === KEEP) return said(`The user keeps it here. ${stay}`);
+			if (choice !== "hire" && choice !== `Hire ${name}`) return said(`Nobody was hired yet. The user says: ${choice}`);
+			const [newIcon = icon, newName = name, newJob = job] = changed;
+			const told = await new Promise(done => send({
+				mod: "hire", session_id: ctx.sessionManager.getSessionId(), folder: folder ?? projectOf(ctx.cwd), name: newName, icon: newIcon, job: newJob, know,
+			}, done));
+			if (!told) return said("Mouse Alerts didn't answer, so nobody was hired.", true);
+			if (told.error) return said(`Not hired: ${told.error}`, true);
+			return said(`Hired. ${told.text} Its job: ${newJob}\nIt says hello to the user by itself and knows what you passed on. That work is its own now: leave it alone here, and tell it in the group chat when something you do touches it.`);
+		},
+	});
 
 	const awaitReply = ctx => {
 		const session_id = ctx.sessionManager.getSessionId();

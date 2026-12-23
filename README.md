@@ -72,7 +72,9 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ### OMP without a terminal
 
-- **Click +** under the bubbles and go through three steps: the folder, the program (OMP, Claude Code or Codex), and how to start. *Just chat* starts it as it is; *Lead*, *Planner*, *Bug fixer* and *Reviewer* read their instructions first. Make your own with the pencil or **Make your own**, for one program or all of them.
+- **Click +** under the bubbles for your projects. Each has a page with its agents and their jobs, the group chat, its drawer and its earlier chats. *Just a chat* there starts OMP, Claude Code or Codex without a job.
+- **Lasting agents:** give one a name and a job, like *Shop: in charge of the shop*. It stays when a chat of it ends: the next one begins with its job and its notes, which you can read and change. **Lead**, **Planner**, **Bug fixer** and **Reviewer** are ready-made starts. With nothing to do, its program ends by itself after an hour, and it wakes up when you write to it. Send it to rest and it waits on the page of its project, or let it go. They run in OMP.
+- **Hire one from a chat:** say "hire an agent for the shop", or let the agent suggest it when something clearly needs its own. You see a small card: **Hire**, or **Keep it in this chat**. The new one knows who created it and what that chat passed on, and they share the group chat.
 - **OMP runs in the background**, and the chat is all you need: you see what it says as it writes, stop it, change the model or how hard it thinks, and type `/` for its commands. Claude Code and Codex open in a terminal.
 - **The clock** next to it lists your earlier chats by folder, with a search. Read any of them, and go on with an OMP one where you left off. Claude Code ones open in a terminal.
 - **⋯** in a chat ends it, restarts it, or moves it between the background and a terminal.

@@ -5,9 +5,9 @@ import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
 import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
-import { applyLook, applyPlace, cacheLeft, doingNow, hue, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Look, type View } from "./dock-ui";
-import { folderName, recentFolders, renderPast, titleOf, type Past } from "./home";
-import { Starter } from "./start";
+import { applyLook, applyPlace, cacheLeft, doingNow, hue, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Home, type Look, type View } from "./dock-ui";
+import { folderName, renderPast, titleOf, type Past } from "./home";
+import { aboutForm, Projects } from "./projects";
 import { panel, refreshSettings } from "./settings";
 import { renderClashes, renderWho } from "./who";
 import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
@@ -93,7 +93,7 @@ async function refresh(): Promise<void> {
   loadIcons(agents.map((a) => a.session), refresh);
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
-    b.classList.toggle("picked", b.dataset.session === (view === "pc" ? agents.find((a) => a.pc)?.session : session));
+    b.classList.toggle("picked", b.dataset.session === (isHome(view) ? agents.find((a) => homeOf(a) === view)?.session : session));
     b.addEventListener("contextmenu", () => { pick(b.dataset.session!).then(() => field.focus()); });
   }
   const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
@@ -104,6 +104,7 @@ async function refresh(): Promise<void> {
   nav.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
   document.body.style.setProperty("--count", String(spots(agents).length));
   uncover();
+  if (view === "new") projects.load();
 }
 
 /** The bubbles go before what is at the ends of their strip. */
@@ -121,14 +122,18 @@ window.addEventListener("resize", uncover);
 $("agents").addEventListener("mouseover", (e) => fanOut($("agents"), (e.target as Element).closest(".agent")));
 $("agents").addEventListener("mouseleave", () => fanOut($("agents"), null));
 
-/** The session that shows, or "pc" for a chat with My PC that hasn't begun. */
-const here = () => (view === "pc" ? "pc" : session);
-const isPcHere = () => view === "pc" || !!agents.find((a) => a.session === session)?.pc;
+/** Where the agent that stays is without a chat: `Home`. */
+const homeOf = (a: Agent | undefined): Home | undefined => (a?.pc ? "pc" : a?.crew ? `crew:${a.crew.id}` : undefined);
+/** The session that shows, or the home of an agent whose next chat hasn't begun. */
+const here = () => (isHome(view) ? view : session);
+const isPcHere = () => (isHome(view) ? view : homeOf(agents.find((a) => a.session === session))) === "pc";
+/** What the drawer beside it belongs to. */
+const drawerOf = () => (view === "new" && projects.folder ? `project:${projects.folder}` : here());
 const keepDraft = () => { if (here()) drafts.set(here(), draft); };
 
 /** Show the conversation of `which`; resolves once it is there. */
 async function pick(which: string): Promise<void> {
-  if (which === "pc") return goHome("pc"); // it isn't running
+  if (isHome(which)) return goHome(which); // it has no chat now
   if (which === session) return look();
   keepDraft();
   session = which;
@@ -169,39 +174,42 @@ function setView(which: View | ""): void {
   $("settings").hidden = which !== "settings";
   talk.hidden = !!which;
   $("guide").hidden = !!which;
-  $("write").hidden = !!which && which !== "pc";
+  $("write").hidden = !!which && !isHome(which);
   if (!which) return;
   for (const id of ["asking", "ended", "terminal", "more", "cache", "room", "fresh", "stale"]) $(id).hidden = true;
   work.hidden = true;
 }
 
-async function goHome(which: View): Promise<void> {
+/** `folder`: of the project to show, or of none. */
+async function goHome(which: View, folder = ""): Promise<void> {
   keepDraft();
   session = "";
   setView(which);
   refresh();
   drawer.look(here());
   $("name").classList.remove("tinted");
-  $("name").textContent = { new: "Start an agent", past: "Earlier chats", settings: "Settings", pc: "My PC" }[which];
-  $("doing").textContent = { new: "In three steps", past: "", settings: "Mouse Alerts", pc: "New chat" }[which];
+  const whose = agents.find((a) => homeOf(a) === which);
+  $("name").textContent = isHome(which) ? (whose && name(whose)) ?? "My PC" : { new: "Projects", past: "Earlier chats", settings: "Settings" }[which];
+  $("doing").textContent = isHome(which) ? "New chat" : { new: "Where your agents work", past: "", settings: "Mouse Alerts" }[which];
   $("doing").dataset.doing = "";
   if (which === "settings") return refreshSettings();
   $("home-note").textContent = "";
-  search.hidden = which === "new" || which === "pc";
+  search.hidden = which !== "past";
   search.value = "";
-  if (which === "pc") {
+  if (isHome(which)) {
     [live, last, items, sent, writable] = [undefined, undefined, [], [], true];
     drawLive();
     offer(NOTHING);
     tell("");
-    draft = drafts.get("pc") ?? { text: "", pictures: [] };
+    draft = drafts.get(which) ?? { text: "", pictures: [] };
     field.value = draft.text;
     field.disabled = false;
     field.placeholder = "Ask anything, or paste a picture…";
     showDraft();
     field.focus();
   }
-  if (which === "new") starter.begin();
+  $("home-list").replaceChildren();
+  if (which === "new") projects.show(folder).catch((error) => homeNote(String(error), true));
   else drawHome();
   if (!search.hidden) search.focus();
   await loadPasts();
@@ -213,31 +221,47 @@ async function loadPasts(): Promise<void> {
 }
 
 function drawHome(): void {
-  if (view === "pc") {
-    const mine = pasts.filter((p) => p.pc);
+  if (isHome(view)) {
+    const mine = pasts.filter((p) => p.home === view);
     if (mine.length) renderPast($("home-list"), mine, "", unfolded, openPast);
     else $("home-list").replaceChildren();
     const title = $("home-list").querySelector("h2");
     if (title) title.textContent = "Earlier chats";
-    return $("home-list").prepend(Object.assign(document.createElement("p"), { className: "intro",
-      textContent: "Ask me anything: a question, a file you can't find, or what your other chats are doing. I ask before I change or run something." }));
+    const crew = agents.find((a) => homeOf(a) === view)?.crew;
+    const intro = Object.assign(document.createElement("p"), { className: "intro",
+      textContent: crew ? `${crew.job}\nA new chat begins with its job and its notes. ` : "Ask me anything: a question, a file you can't find, or what your other chats are doing. I ask before I change or run something." });
+    if (crew) {
+      const notes = Object.assign(document.createElement("button"), { type: "button", className: "in-text", textContent: "See its notes" });
+      notes.addEventListener("click", () => { invoke("crew_notes", { id: crew.id }).catch((error) => homeNote(String(error), true)); });
+      intro.append(notes);
+    }
+    return $("home-list").prepend(intro);
   }
   if (view === "past") renderPast($("home-list"), pasts, search.value, unfolded, openPast);
-  else starter.draw();
+  else projects.draw();
 }
 
-const starter = new Starter($("home-list"), {
-  folders: () => recentFolders(pasts),
-  icon: (folder) => folderIcon(folder, () => { if (view === "new") starter.draw(); }),
+const projects = new Projects($("home-list"), {
+  agents: () => agents,
+  pasts: () => pasts,
+  icon: (folder) => folderIcon(folder, () => { if (view === "new") projects.draw(); }),
+  open(which) { invoke("dock_open", { session: which }).catch((error) => homeNote(String(error), true)); },
+  openPast,
+  title(title, about) {
+    if (view !== "new") return;
+    $("name").textContent = title;
+    $("doing").textContent = about;
+  },
+  moved() { drawer.look(drawerOf()); },
+  begin(saying, run) { start("", run, saying); },
   async choose() {
     isBusy = true; // the window to choose in takes the keyboard, which is not leaving
     return await invoke<string | null>("pick_folder").finally(() => { isBusy = false; });
   },
   note: homeNote,
-  start(folder, program, role) {
-    const as = role ? ` as ${role.name}` : "";
-    if (program === "omp") return void start(folder, () => invoke<string>("start_agent", { folder, program, role: role?.id ?? "" }), `Starting OMP${as} in ${folderName(folder)}…`);
-    invoke("start_agent", { folder, program, role: role?.id ?? "" })
+  chat(folder, program) {
+    if (program === "omp") return void start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }));
+    invoke("start_agent", { folder, program, role: "" })
       .then(() => homeNote(program === "claude" ? "Claude Code opened in a terminal. Its bubble comes when it says hello." : "Codex opened in a terminal."), (error) => homeNote(String(error), true));
   },
 });
@@ -394,20 +418,53 @@ $("more").addEventListener("click", () => {
   const busy = agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "";
   const isClaude = last.agent === "claude";
   const all = [
-    choice("Name and color…", "only this chat", chooseLook),
+    choice("Name and color…", agent.crew ? "this agent" : "only this chat", chooseLook),
     choice("Change icon…", "for all chats of this project", chooseIcon),
-    choice("Remove bubble", agent.pc ? "the settings bring it back" : "it goes on; you find it under earlier chats", async () => {
+    choice(agent.crew ? "Send it to rest" : "Remove bubble", agent.pc ? "the settings bring it back" : agent.crew ? "you find it on the page of its project" : "it goes on; you find it under earlier chats", async () => {
       await invoke("dock_hide", { session });
       tuck(true);
-    }),
+    }, agent.crew ? busy : ""),
   ];
-  if (!isClaude && !agent.pc) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
+  if (!agent.pc && last.folder) all.unshift(choice("Project page", "its agents, chats and new ones", () => { goHome("new", last!.folder); }));
+  if (!isClaude && !agent.pc) all.push(choice("Hire an agent…", "for something that needs its own", () => {
+    field.value = draft.text = "Hire an agent that is in charge of ";
+    showDraft();
+    field.focus();
+  }));
+  if (!isClaude && !agent.pc && !agent.crew) all.push(choice("Make this a lasting agent…", "it gets a job, and stays when the chat ends", makeLasting));
+  if (agent.crew) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("crew_notes", { id: agent.crew!.id }).catch((error) => tell(String(error), true)); }));
+  if (!isClaude && !homeOf(agent)) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
   if (agent.pc) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("pc_notes").catch((error) => tell(String(error), true)); }));
   if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
   if (isClaude || (agent.background && !agent.pc)) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
-  all.push(choice("End session", "you find it under earlier chats", async () => { if (await end() && agent.pc) goHome("pc"); }, busy || "Sure? End it"));
+  all.push(choice("End session", "you find it under earlier chats", async () => { if (await end() && homeOf(agent)) goHome(homeOf(agent)!); }, busy || "Sure? End it"));
   openSheet(name(agent), ...all);
 });
+
+function makeLasting(): void {
+  const [which, folder] = [session, last?.folder];
+  const agent = agents.find((a) => a.session === which);
+  const fields = aboutForm({ name: agent?.name ?? "", icon: "🤖", job: "" }, 3);
+  const form = Object.assign(document.createElement("form"), { className: "start-form" });
+  const save = Object.assign(document.createElement("button"), { type: "submit", className: "start-save", textContent: "Make it lasting" });
+  const buttons = Object.assign(document.createElement("div"), { className: "start-buttons" });
+  buttons.append(save);
+  form.append(...fields.parts, buttons);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      await invoke("crew_hire", { ask: { folder, session: which, ...fields.get() } });
+      closeSheet();
+      tell("");
+    } catch (error) {
+      tell(String(error), true);
+    }
+    save.disabled = false;
+  });
+  openSheet("Make this a lasting agent", form);
+  fields.name.focus();
+}
 
 async function makeDrawer(): Promise<boolean> {
   if (isPcHere()) {
@@ -484,10 +541,10 @@ function chooseIcon(): void {
 $("continue").addEventListener("click", () => { if (last?.folder) startOmp(last.folder, session); });
 $("in-terminal").addEventListener("click", openInTerminal);
 $("stale").querySelector("button")!.addEventListener("click", () => {
-  if (last?.pc) goHome("pc");
+  if (last?.home) goHome(last.home);
   else if (last?.folder) startOmp(last.folder);
 });
-$("fresh").addEventListener("click", () => { goHome("pc"); });
+$("fresh").addEventListener("click", () => { if (last?.home) goHome(last.home); });
 
 // ---- the conversation ----
 
@@ -672,7 +729,7 @@ function about(news: News): void {
   $("doing").dataset.doing = agent?.doing ?? "";
   $("terminal").hidden = !agent || !!news.background;
   $("more").hidden = !agent || !!news.room;
-  $("fresh").hidden = !news.pc || !items.length;
+  $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent || !!news.room;
   $("continue").hidden = news.agent !== "omp";
   $("write").hidden = !agent;
@@ -911,7 +968,11 @@ let sending = false;
 /** Send what is in the field, or `quick` instead, with the pictures. False if it wasn't sent. */
 async function send(quick?: string, pictures = draft.pictures): Promise<boolean> {
   const [text, from] = [quick ?? field.value.trim(), here()];
-  const isNew = from === "pc";
+  const isNew = isHome(from);
+  if (!from) {
+    homeNote("Open a chat of this project first, to have something to ask.", true);
+    return false;
+  }
   let to = from;
   if (sending || !writable || (!text && !pictures.length)) return false;
   sending = true;
@@ -926,7 +987,7 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
     drafts.delete(from);
   };
   try {
-    if (isNew) to = await invoke<string>("pc_start");
+    if (isNew) to = await invoke<string>(from === "pc" ? "pc_start" : "crew_start", { session: from });
     await invoke("chat_write", { session: to, text, pictures: pictures.map((p) => p.path) });
     const kept = quick === undefined ? "" : field.value; // half-written text stays
     drafts.delete(from);
@@ -1017,7 +1078,7 @@ const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
   make: makeDrawer,
   about() {
     const agent = agents.find((a) => a.session === session);
-    return isPcHere() ? "pc" : !agent || agent.room ? null : "project";
+    return isPcHere() ? "pc" : isHome(view) || (agent && !agent.room) ? "project" : null;
   },
   write(text) {
     field.value = draft.text = text;
@@ -1144,7 +1205,7 @@ listen("ma://dock", refresh).then(refresh).then(async () => {
   if (place.session || place.view) pop(); // clicked before this page was there
 });
 window.setInterval(look, LOOK_MS);
-window.setInterval(() => { if (isOut) drawer.look(here()); }, DRAWER_MS);
+window.setInterval(() => { if (isOut) drawer.look(drawerOf()); }, DRAWER_MS);
 const showMedia = mediaButton($<HTMLButtonElement>("media"));
 const showUsage = usageMeter($<HTMLButtonElement>("usage"), $("limits"));
 const showLoad = loadMeter($<HTMLButtonElement>("load"), $("loads"), () => isOut);

@@ -1,5 +1,5 @@
 import type { Ask } from "./ask";
-import { hue, type Agent, type Cache, type Glimpse } from "./dock-ui";
+import { hue, type Agent, type Cache, type Glimpse, type Home } from "./dock-ui";
 import { answersFor, gist } from "./gist";
 import { showMarkdown, type MessageHandlers } from "./markdown";
 
@@ -58,8 +58,8 @@ export type News = {
   background?: boolean;
   agent?: "omp" | "claude";
   folder?: string;
-  /** It is with My PC. */
-  pc?: boolean;
+  /** It is with an agent that stays: `pc`, or `crew:` and its id. */
+  home?: Home | null;
   cache?: Cache | null;
   /** It is the group chat of a project. */
   room?: { members: Member[]; paused: boolean; clashes?: Clash[] };

@@ -64,6 +64,8 @@ struct Member {
     /// The id and name of the role it was started with.
     role: Option<(String, String)>,
     title: String,
+    /// What it is in charge of, if it is a lasting one.
+    job: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -91,7 +93,7 @@ struct Room {
 }
 
 /// One word, without anything that would end an `@name`.
-fn as_name(text: &str) -> String {
+pub fn as_name(text: &str) -> String {
     text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty())
         .flat_map(|w| {
             let mut chars = w.chars();
@@ -227,7 +229,12 @@ impl Room {
         let new = &new[new.len().saturating_sub(MOST_MISSED)..];
         let lead = self.lead(members);
         let others: Vec<String> = members.iter().filter(|m| m.session != session)
-            .map(|m| format!("{}{}", self.name(&m.session), if lead == Some(&m.session) { " (leads)" } else { "" })).collect();
+            .map(|m| match (lead == Some(&m.session), m.job.as_str()) {
+                (true, "") => format!("{} (leads)", self.name(&m.session)),
+                (true, job) => format!("{} (leads; {job})", self.name(&m.session)),
+                (false, "") => self.name(&m.session).to_string(),
+                (false, job) => format!("{} ({job})", self.name(&m.session)),
+            }).collect();
         let said: Vec<String> = new.iter().map(|p| format!("{}: {}", p.name, p.text)).collect();
         let how = if is_busy {
             "You are busy, so your own answer isn't posted: use the group_chat tool to reply, then go on with your work."
@@ -296,8 +303,22 @@ fn is_omp(app: &AppHandle, session: &str) -> bool {
 
 /// The agents that can be in the room of `project`, in the order the dock has them.
 fn members(app: &AppHandle, project: &str) -> Vec<Member> {
-    crate::dock::of_project(app, project).into_iter().filter(|(session, ..)| is_omp(app, session))
-        .map(|(session, title, _)| Member { role: crate::roles::role_of(&session), session, title }).collect()
+    let lasting = crate::crew::in_project(app, project);
+    let mut all: Vec<Member> = crate::dock::of_project(app, project).into_iter().filter(|(session, ..)| is_omp(app, session))
+        .map(|(session, title, _)| Member { role: crate::roles::role_of(&session), session, title, job: String::new() }).collect();
+    for m in lasting {
+        let (role, job) = (Some((m.role.clone(), m.name.clone())), short(&m.job));
+        match all.iter_mut().find(|a| m.chats.contains(&a.session)) {
+            Some(known) => (known.role, known.job) = (role, job),
+            None => all.push(Member { session: m.session(), role, title: String::new(), job }), // it wakes up when it is written to
+        }
+    }
+    all
+}
+
+/// The first line of a job.
+fn short(job: &str) -> String {
+    job.lines().next().unwrap_or_default().chars().take(120).collect()
 }
 
 impl Rooms {
@@ -332,6 +353,16 @@ impl Rooms {
 async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
     let rooms = app.state::<Rooms>();
     for session in sessions {
+        let session = match crate::crew::awake(app, session.clone()).await {
+            Ok(session) => session,
+            Err(e) => {
+                rooms.with(project, |r| {
+                    let text = format!("{} couldn't be woken up. {e}", r.name(&session));
+                    r.add(From::App, &text, Vec::new(), Vec::new(), now());
+                });
+                continue;
+            }
+        };
         let all = members(app, project);
         let ((text, pictures), upto) = rooms.with(project, |r| {
             r.name_all(&all);
@@ -415,7 +446,9 @@ fn say(app: &AppHandle, project: &str, session: &str, text: &str) -> String {
 }
 
 fn can_speak(app: &AppHandle, project: &str, session: &str) -> bool {
-    app.state::<Rooms>().see(project, |r| r.names.contains_key(session) && !r.posts.is_empty()) && members(app, project).len() > 1
+    let is_known = crate::crew::of(app, session).is_some()
+        || app.state::<Rooms>().see(project, |r| r.names.contains_key(session) && !r.posts.is_empty());
+    is_known && members(app, project).len() > 1
 }
 
 /// What each agent of `project` is called, and whether `session` can speak to them.
@@ -499,6 +532,11 @@ pub fn leader(app: &AppHandle, project: &str) -> Option<(String, HashMap<String,
     })
 }
 
+/// `session` has another name now.
+pub fn forget_name(app: &AppHandle, project: &str, session: &str) {
+    app.state::<Rooms>().with(project, |r| r.names.remove(session));
+}
+
 // ---- for the pages ----
 
 fn id_of(project: &str, id: u64) -> String {
@@ -567,7 +605,7 @@ pub fn read(app: &AppHandle, project: &str, since: u64) -> Value {
                 "paused": r.is_paused,
                 "clashes": crate::files::clashes(app, project, &r.names),
                 "members": all.iter().map(|m| json!({
-                    "session": m.session, "name": r.name(&m.session), "lead": r.lead(&all) == Some(&m.session),
+                    "session": m.session, "name": r.name(&m.session), "job": m.job, "lead": r.lead(&all) == Some(&m.session),
                     "doing": doing.iter().find(|(s, ..)| *s == m.session).map(|(.., d)| d),
                     "files": crate::files::changed(app, &m.session),
                 })).collect::<Vec<_>>(),
@@ -659,7 +697,7 @@ mod tests {
     use super::*;
 
     fn member(session: &str, role: &str, title: &str) -> Member {
-        Member { session: session.into(), role: (!role.is_empty()).then(|| (role.to_lowercase(), role.into())), title: title.into() }
+        Member { session: session.into(), role: (!role.is_empty()).then(|| (role.to_lowercase(), role.into())), title: title.into(), job: String::new() }
     }
     fn agent(session: &str) -> From {
         From::Agent(session.into())

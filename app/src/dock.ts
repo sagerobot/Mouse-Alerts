@@ -566,7 +566,7 @@ async function startJotting(session: string): Promise<void> {
   end.textContent = "End session";
   const agent = agents.find((a) => a.session === session);
   end.hidden = !!agent?.resting || !!agent?.room;
-  remove.title = agent?.pc ? "The settings bring it back, under Bubbles and chat." : agent?.room ? "It is back with the next message." : "It goes on working. You find it again under earlier chats.";
+  remove.title = agent?.pc ? "The settings bring it back, under Bubbles and chat." : agent?.crew ? "It rests, and you find it on the page of its project." : agent?.room ? "It is back with the next message." : "It goes on working. You find it again under earlier chats.";
   say("");
   await invoke("dock_type", { on: true, refocus: false });
   field.focus();

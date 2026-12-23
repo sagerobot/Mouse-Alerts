@@ -1,4 +1,5 @@
 import type { MessageHandlers } from "./markdown";
+import { aboutForm } from "./projects";
 import { questionForm, sendWith, type Question } from "./question";
 
 /** What an agent asks the user: `whole` in `dock.rs`. */
@@ -13,6 +14,8 @@ export type Ask = {
   reasons: string[];
   /** What saying yes for the rest of the session would allow; empty when that isn't offered. */
   forSession: string;
+  /** It suggests a lasting agent: `HireCard` in `protocol`. */
+  hire?: { name: string; icon: string; job: string; why: string } | null;
 };
 
 export type Answer = (decision: "allow" | "deny", answers: string[]) => Promise<void>;
@@ -30,7 +33,44 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
   const card = element("section", "ask");
   card.classList.toggle("ma-danger", ask.dangerous);
   const buttons = element("div", "ask-buttons");
-  if (ask.kind === "question") {
+  if (ask.hire) {
+    const { why, ...about } = ask.hire;
+    const fields = aboutForm(about, 3);
+    const form = element("div", "start-form");
+    form.append(...fields.parts);
+    form.hidden = true;
+    const who = element("div", "hire-who");
+    who.append(element("b", "", `${about.icon} ${about.name}`), element("span", "", about.job.split("\n")[0]));
+    const change = element("button", "in-text", "Change it first") as HTMLButtonElement;
+    change.addEventListener("click", () => {
+      [form.hidden, who.hidden, change.hidden] = [false, true, true];
+      fields.name.focus();
+    });
+    const note = element("div", "ma-reply-note");
+    note.setAttribute("role", "status");
+    const button = (label: string, className: string, answers: () => string[]) => {
+      const b = element("button", `ma-btn ${className}`, label) as HTMLButtonElement;
+      b.addEventListener("click", async () => {
+        const all = [...buttons.querySelectorAll("button")];
+        for (const each of all) each.disabled = true;
+        if (!await sendWith(note, () => answer("allow", answers()))) for (const each of all) each.disabled = false;
+      });
+      return b;
+    };
+    const hire = button(`Hire ${about.name}`.slice(0, 30), "ma-btn-allow", () => {
+      const now = fields.get();
+      return ["hire", now.icon, now.name, now.job];
+    });
+    const check = () => {
+      const now = fields.get();
+      hire.textContent = `Hire ${now.name}`.slice(0, 30);
+      hire.disabled = !now.name || !now.job;
+    };
+    for (const each of [fields.name, fields.job]) each.addEventListener("input", check);
+    card.classList.add("hire");
+    card.append(element("h2", "", ask.summary), who, element("div", "hire-why", why), change, form, note);
+    buttons.append(hire, button("Keep it in this chat", "ma-btn-ask", () => ["Keep it in this chat"]));
+  } else if (ask.kind === "question") {
     if (ask.questions.length === 1) card.append(element("h2", "", ask.questions[0].question.split("\n")[0]));
     if (ask.detail) card.append(element("div", "ask-detail", ask.detail));
     const send = questionForm(card, ask.questions, { send: (answers) => answer("allow", answers), started: () => {} }, show);

@@ -1,0 +1,347 @@
+// The projects: a list of them, and a page for each with the agents that work there.
+// Names and jobs are the user's own or an agent's, and go in as text.
+import { invoke } from "@tauri-apps/api/core";
+import "./projects.css";
+import { describe, hue, type Agent, type Icon } from "./dock-ui";
+import { folderName, renderPast, type Past } from "./home";
+
+type Program = "omp" | "claude" | "codex";
+/** `Role` in `roles.rs`. */
+type Role = { id: string; name: string; icon: string; about: string; brief: string };
+type Choices = { programs: Record<Program, "ready" | "setup" | "missing">; ours: Role[]; own: Role[]; error: string | null };
+/** `Member` in `crew.rs`, and the session that opens it. */
+export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; session: string; resting: boolean; gone: boolean };
+/** `projects` in `crew.rs`. */
+export type Project = { folder: string; name: string; exists: boolean; members: Member[]; kept?: boolean };
+export type About = { name: string; icon: string; job: string };
+
+const PROGRAMS: Record<Program, { name: string; about: string; hue: number; mark: string }> = {
+  omp: { name: "OMP", about: "Runs in the background. You chat with it right here.", hue: 265, mark: `<path d="M5 8h14M9.2 8v9M15 8v6.5c0 1.8.8 2.5 2.3 2.5"/>` },
+  claude: { name: "Claude Code", about: "Opens in a terminal, and gets its bubble here.", hue: 16, mark: `<path d="M12 4v16M4 12h16M6.4 6.400l11.2 11.200M17.6 6.400L6.4 17.6"/>` },
+  codex: { name: "Codex", about: "Opens in a terminal. It has no bubble yet.", hue: 170, mark: `<path d="M12 3.500l7.4 4.300v8.400L12 20.500l-7.4-4.300V7.800z"/><path d="M9 10l2.2 2L9 14M12.8 14.200h2.7"/>` },
+};
+const ICONS = ["🤖", "🧭", "🛒", "🎨", "🎮", "🧪", "🔧", "📝", "🚀", "🧹", "🔬", "📊", "🌐", "🎬", "🎵", "🧱", "🛡️", "💡", "🐛", "🦊"];
+const FOLDER = `<path d="M3.5 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>`;
+const PLUS = `<path d="M12 5v14M5 12h14"/>`;
+const PEN = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12.5 4.500l3 3L7 16l-3.5.5L4 13z"/></svg>`;
+/** So many recent folders. */
+const MOST_RECENT = 9;
+
+function element<T extends HTMLElement = HTMLElement>(tag: string, className: string, ...children: (Node | string)[]): T {
+  const e = document.createElement(tag) as T;
+  e.className = className;
+  e.append(...children);
+  return e;
+}
+
+function button(className: string, click: () => void, ...children: (Node | string)[]): HTMLButtonElement {
+  const b = Object.assign(element<HTMLButtonElement>("button", className, ...children), { type: "button" });
+  b.addEventListener("click", click);
+  return b;
+}
+
+/** `shape` is one of ours above. */
+function drawn(shape: string, color?: number): HTMLElement {
+  const e = element("span", "start-icon");
+  if (color !== undefined) e.style.setProperty("--hue", String(color));
+  e.classList.toggle("colored", color !== undefined);
+  e.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`;
+  return e;
+}
+
+function emoji(text: string): HTMLElement {
+  const e = element("span", "start-icon colored emoji", text);
+  e.style.setProperty("--hue", String(hue(text)));
+  return e;
+}
+
+function folderFace(folder: string, icon: Icon | undefined): HTMLElement {
+  if (icon?.emoji) return emoji(icon.emoji);
+  if (icon?.url) {
+    const img = Object.assign(document.createElement("img"), { src: icon.url, alt: "", draggable: false });
+    if (icon.crop) img.style.setProperty("object-view-box", icon.crop);
+    return element("span", "start-icon picture", img);
+  }
+  return drawn(FOLDER, hue(folderName(folder)));
+}
+
+function card(icon: HTMLElement, name: string, about: string, click: () => void): HTMLButtonElement {
+  return button("start-card", click, icon, element("span", "start-text", element("b", "", name), element("small", "", about)));
+}
+
+/** Who an agent is, to fill in. `get` gives what is in it. */
+export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name: HTMLInputElement; job: HTMLTextAreaElement; get: () => About; set: (about: About) => void } {
+  const name = Object.assign(document.createElement("input"), { value: about.name, placeholder: "Shop", maxLength: 40 });
+  const job = Object.assign(document.createElement("textarea"), { value: about.job, rows, placeholder: "In charge of the shop: what it sells, the prices, and how it looks" });
+  let icon = about.icon;
+  const icons = element("div", "start-icons");
+  const drawIcons = () => icons.replaceChildren(...[...new Set([icon, ...ICONS])].map((e) => {
+    const pick = button("", () => { icon = e; for (const other of icons.children) other.setAttribute("aria-pressed", String(other === pick)); }, emoji(e));
+    pick.setAttribute("aria-label", e);
+    pick.setAttribute("aria-pressed", String(e === icon));
+    return pick;
+  }));
+  drawIcons();
+  return {
+    parts: [element("label", "", element("span", "", "Name"), name), element("div", "start-field", element("span", "", "Icon"), icons), element("label", "", element("span", "", "What is it in charge of?"), job)],
+    name, job,
+    get: () => ({ name: name.value.trim(), icon, job: job.value.trim() }),
+    set(next) {
+      [name.value, job.value, icon] = [next.name, next.job, next.icon];
+      drawIcons();
+    },
+  };
+}
+
+type Host = {
+  agents(): Agent[];
+  pasts(): Past[];
+  icon(folder: string): Icon | undefined;
+  choose(): Promise<string | null>;
+  /** Start a chat that is just a chat. */
+  chat(folder: string, program: Program): void;
+  /** Run what starts an agent, and go to its chat. */
+  begin(saying: string, run: () => Promise<string>): void;
+  open(session: string): void;
+  openPast(past: Past): void;
+  /** What the page is about, for the head of the window. */
+  title(name: string, about: string): void;
+  /** Another page, or the same: its drawer may be there. */
+  moved(): void;
+  note(text: string, failed?: boolean): void;
+};
+
+const plain = (folder: string) => folder.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+export const isIn = (folder: string, project: string) => `${plain(folder)}\\`.startsWith(`${plain(project)}\\`);
+
+export class Projects {
+  private all: Project[] = [];
+  private project?: Project;
+  private choices?: Choices;
+  /** A form is open: drawing again would lose what is being typed. */
+  private isEditing = false;
+  private unfolded = new Set<string>();
+
+  constructor(private target: HTMLElement, private host: Host) {}
+
+  /** The folder of the page that shows, or empty. */
+  get folder(): string {
+    return this.project?.folder ?? "";
+  }
+
+  /** The list, or the page of the project that `folder` is in. */
+  async show(folder = ""): Promise<void> {
+    this.isEditing = false;
+    this.project = undefined;
+    this.host.note("");
+    if (folder) this.project = await invoke<Project>("project", { folder });
+    this.draw();
+    this.host.moved();
+    this.target.parentElement!.scrollTop = 0;
+    await this.load();
+  }
+
+  /** What there is may have changed. */
+  async load(): Promise<void> {
+    const folder = this.folder;
+    const [all, project, choices] = await Promise.all([
+      invoke<Project[]>("projects").catch(() => this.all),
+      folder ? invoke<Project>("project", { folder }).catch(() => this.project) : undefined,
+      this.choices ?? invoke<Choices>("start_choices").catch(() => undefined),
+    ]);
+    [this.all, this.choices] = [all, choices];
+    if (folder === this.folder) this.project = project;
+    this.draw();
+  }
+
+  draw(): void {
+    if (this.isEditing) return;
+    if (this.project) this.drawProject(this.project);
+    else this.drawList();
+  }
+
+  /** Only what is new: a click could be on its way to what is there. */
+  private put(...parts: HTMLElement[]): void {
+    if (parts.map((e) => e.outerHTML).join("") !== this.target.innerHTML) this.target.replaceChildren(...parts);
+  }
+
+  // ---- the list ----
+
+  private drawList(): void {
+    this.host.title("Projects", "Where your agents work");
+    const known = this.all.map((p) => p.folder);
+    const recent = [...new Map(this.host.pasts().filter((p) => p.exists && !p.home).map((p) => [plain(p.cwd), p.cwd])).values()]
+      .filter((folder) => !known.some((k) => isIn(folder, k))).slice(0, MOST_RECENT);
+    const other = card(drawn(PLUS), "Another folder", "Add a project from this PC", async () => {
+      const folder = await this.host.choose();
+      if (!folder) return;
+      await invoke("project_keep", { folder, keep: true });
+      await this.show(folder);
+    });
+    this.put(
+      element("div", "start-cards projects", ...this.all.map((p) => this.projectCard(p)), other),
+      ...(recent.length ? [element("h3", "", "Other folders you worked in"), element("div", "start-cards", ...recent.map((folder) => {
+        const one = card(folderFace(folder, this.host.icon(folder)), folderName(folder), folder.replace(/[\\/][^\\/]*$/, ""), () => { this.show(folder); });
+        one.title = folder;
+        return one;
+      }))] : []));
+  }
+
+  private projectCard(p: Project): HTMLElement {
+    const open = this.host.agents().filter((a) => a.project === p.name && !a.room && !a.resting && !a.asleep);
+    const busy = open.filter((a) => a.doing === "working").length;
+    const asks = open.some((a) => a.doing === "asking");
+    const count = p.members.length;
+    const about = !p.exists ? "Its folder is gone" : asks ? "Someone needs you" : busy ? `${busy} working` : count ? `${count} ${count === 1 ? "agent" : "agents"}` : "No agents yet";
+    const one = card(folderFace(p.folder, this.host.icon(p.folder)), p.name, about, () => { this.show(p.folder); });
+    if (count) one.querySelector(".start-text")!.append(element("span", "faces", ...p.members.slice(0, 8).map((m) => {
+      const face = element("span", m.resting ? "rests" : "", m.icon);
+      face.title = m.name;
+      return face;
+    })));
+    one.title = p.folder;
+    return one;
+  }
+
+  // ---- the page of one ----
+
+  private drawProject(p: Project): void {
+    this.host.title(p.name, p.folder);
+    const agents = this.host.agents();
+    const here = p.members.filter((m) => !m.gone);
+    const gone = p.members.filter((m) => m.gone);
+    const others = agents.filter((a) => a.project === p.name && !a.crew && !a.room && !a.pc);
+    const room = agents.find((a) => a.room && a.project === p.name);
+    const back = button("back", () => { this.show(); }, "← All projects");
+    const hire = card(drawn(PLUS), "New agent", "Give someone a job here", () => this.edit(p));
+    const omp = this.choices?.programs.omp ?? "ready";
+    if (omp !== "ready") {
+      hire.disabled = true;
+      hire.querySelector("small")!.textContent = omp === "setup" ? "First connect OMP in the settings, under Agents." : "Needs OMP, which isn't installed on this PC.";
+    }
+    const parts: HTMLElement[] = [back, element("h3", "", "Agents"),
+      element("div", "start-cards", ...here.map((m) => this.memberCard(m, agents.find((a) => a.crew?.id === m.id))), hire)];
+    if (others.length || room) {
+      parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...(room ? [card(emoji("💬"), "Group chat", describe(room, Date.now()), () => this.host.open(room.session))] : []),
+        ...others.map((a) => card(emoji("💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
+    }
+    parts.push(element("h3", "", "Just a chat, without a lasting job"), element("div", "start-cards", ...(Object.keys(PROGRAMS) as Program[]).map((id) => {
+      const { name, about, hue: color, mark } = PROGRAMS[id];
+      const state = this.choices?.programs[id] ?? "ready";
+      const one = card(drawn(mark, color), name, { ready: about, setup: "First connect it in the settings, under Agents.", missing: "Not installed on this PC." }[state], () => this.host.chat(p.folder, id));
+      one.disabled = state !== "ready";
+      return one;
+    })));
+    const pasts = this.host.pasts().filter((past) => isIn(past.cwd, p.folder));
+    if (pasts.length) {
+      const list = element("div", "");
+      const names = new Map(p.members.map((m) => [`crew:${m.id}`, m]));
+      renderPast(list, pasts.map((past) => {
+        const whose = names.get(past.home ?? "");
+        return whose ? { ...past, title: `${whose.icon} ${whose.name}: ${past.title || past.first}` } : past;
+      }), "", this.unfolded, (past) => this.host.openPast(past));
+      parts.push(element("h3", "", "Earlier chats"), list);
+    }
+    if (gone.length) {
+      parts.push(element("h3", "", "Let go"), element("div", "start-cards", ...gone.map((m) => {
+        const one = card(emoji(m.icon), m.name, "Click to take it back, with its notes and chats", () => { this.act("crew_let_go", { id: m.id, gone: false }); });
+        one.classList.add("rests");
+        return one;
+      })));
+    }
+    if (!here.length) {
+      const keep = button("quiet", () => { this.act("project_keep", { folder: p.folder, keep: !p.kept }); }, p.kept ? "Take this project off the list" : "Keep this project on the list");
+      parts.push(keep);
+    }
+    this.put(...parts);
+  }
+
+  private async act(what: string, args: Record<string, unknown>): Promise<boolean> {
+    try {
+      await invoke(what, args);
+      this.host.note("");
+      return true;
+    } catch (error) {
+      this.host.note(String(error), true);
+      return false;
+    } finally {
+      await this.load();
+    }
+  }
+
+  private memberCard(m: Member, agent: Agent | undefined): HTMLElement {
+    const job = m.job.split("\n")[0];
+    const one = card(emoji(m.icon), m.name, job, () => this.host.open(m.session));
+    const now = m.resting || !agent ? "Resting" : agent.resting ? "No chat open" : agent.asleep ? "Ready" : agent.doing === "done" && agent.seen ? "Ready" : describe(agent, Date.now());
+    const state = element("span", "state", now);
+    state.dataset.doing = agent?.asleep || agent?.resting ? "" : agent?.doing ?? "";
+    one.querySelector(".start-text")!.append(state);
+    one.classList.toggle("rests", m.resting);
+    one.title = `${m.job}${m.by ? `\n\nCreated by ${m.by}` : ""}`;
+    const edit = button("start-edit", () => this.edit(this.project!, m));
+    edit.title = "Change it, read its notes, or let it go";
+    edit.setAttribute("aria-label", `${edit.title}: ${m.name}`);
+    edit.innerHTML = PEN;
+    return element("div", "start-role", one, edit);
+  }
+
+  /** Hire someone, or change `m`. */
+  private edit(p: Project, m?: Member): void {
+    this.isEditing = true;
+    this.host.note("");
+    const fields = aboutForm(m ?? { name: "", icon: ICONS[0], job: "" });
+    const close = () => { this.isEditing = false; this.load(); };
+    let role = "";
+    const starts = element("div", "starts");
+    const roles = [...(this.choices?.ours ?? []), ...(this.choices?.own ?? [])];
+    if (!m && roles.length) {
+      const pick = (r: Role | undefined, chip: HTMLElement) => {
+        role = r?.id ?? "";
+        for (const other of starts.children) other.setAttribute("aria-pressed", String(other === chip));
+        const now = fields.get();
+        // What the user wrote themselves stays.
+        const isOurs = (text: string, of: (r: Role) => string) => !text || roles.some((o) => of(o) === text);
+        fields.set({ icon: r?.icon ?? ICONS[0], name: isOurs(now.name, (o) => o.name) ? r?.name ?? "" : now.name, job: isOurs(now.job, (o) => o.about) ? r?.about ?? "" : now.job });
+      };
+      starts.append(...[undefined, ...roles].map((r) => {
+        const chip: HTMLButtonElement = button("start-chip", () => pick(r, chip), r ? `${r.icon} ${r.name}` : "From scratch");
+        chip.title = r?.about ?? "";
+        chip.setAttribute("aria-pressed", String(!r));
+        return chip;
+      }));
+    }
+    const save = Object.assign(element<HTMLButtonElement>("button", "start-save", m ? "Save" : "Hire"), { type: "submit" });
+    const buttons = element("div", "start-buttons", save, button("", close, "Cancel"));
+    if (m) {
+      const go = button("start-delete", async () => {
+        if (go.textContent === "Let go") return void (go.textContent = "Sure? Let it go");
+        this.isEditing = false;
+        await this.act("crew_let_go", { id: m.id, gone: true });
+      }, "Let go");
+      buttons.append(
+        button("", () => { invoke("crew_notes", { id: m.id }).catch((e) => this.host.note(String(e), true)); }, "Its notes"),
+        button("", async () => { this.isEditing = false; await this.act("crew_rest", { id: m.id, rest: !m.resting }); }, m.resting ? "Bring its bubble back" : "Send it to rest"), go);
+    }
+    const form = element<HTMLFormElement>("form", "start-form",
+      ...(starts.childElementCount ? [element("div", "start-field", element("span", "", "Begin with"), starts)] : []), ...fields.parts, buttons,
+      ...(m ? [element("small", "form-note", "A change to its job goes into its next chat.")] : []));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const about = fields.get();
+      if (!about.name || !about.job) return this.host.note("It needs a name and a job.", true);
+      if (m) {
+        await invoke("crew_change", { id: m.id, ...about }).then(close, (error) => this.host.note(String(error), true));
+        return;
+      }
+      save.disabled = true;
+      this.host.begin(`${about.name} is getting ready…`, () => invoke<string>("crew_hire", { ask: { folder: p.folder, role, ...about } }).then((session) => {
+        this.isEditing = false;
+        return session;
+      }).finally(() => { save.disabled = false; }));
+    });
+    this.host.title(m ? `Change ${m.name}` : "New agent", p.name);
+    this.target.replaceChildren(form);
+    this.target.parentElement!.scrollTop = 0;
+    fields.name.focus();
+  }
+}

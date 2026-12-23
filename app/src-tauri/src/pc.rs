@@ -214,7 +214,7 @@ pub async fn run(app: AppHandle) {
             }
             // One the user left for a new chat only had to finish, and to be read.
             let rest = if current.as_ref() == Some(&session) { REST } else { Duration::ZERO };
-            if crate::dock::rests(&app, &session).is_some_and(|since| now.saturating_sub(Duration::from_millis(since)) > rest) {
+            if !crate::warm::is_kept(&app, &session) && crate::dock::rests(&app, &session).is_some_and(|since| now.saturating_sub(Duration::from_millis(since)) > rest) {
                 let _ = crate::omp::end(&app, &session).await;
             }
         }

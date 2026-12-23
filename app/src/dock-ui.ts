@@ -26,8 +26,12 @@ export type Agent = {
   background?: boolean;
   /** It is there for the whole PC. */
   pc?: boolean;
-  /** That one, while it isn't running: clicking it starts it. */
+  /** That one, or a lasting one, without a chat: clicking it leads to a new one. */
   resting?: boolean;
+  /** A lasting agent of its project: `crew.rs`. */
+  crew?: { id: string; name: string; icon: string; job: string };
+  /** One that isn't running, and wakes up when it is written to. */
+  asleep?: boolean;
   /** No agent, but the group chat of a project. */
   room?: boolean;
 };
@@ -54,6 +58,7 @@ export function ago(ms: number): string {
 }
 
 export function describe(a: Agent, now: number): string {
+  if (a.crew && (a.resting || a.asleep)) return a.crew.job;
   if (a.resting) return "Ask me anything, or let me find something on this PC";
   if (a.room) return a.doing === "working" ? "Someone is working on an answer" : (a.message && outcome(a.message)) || "Talk to all agents of this project at once";
   const time = ago(now - a.since);
@@ -160,9 +165,12 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
 }
 
 /** What the user can do besides: start an agent, look at the chats of before, and change the settings. */
-export type View = "new" | "past" | "settings" | "pc";
+export type View = "new" | "past" | "settings" | Home;
+/** An agent that stays, while no chat of it shows. */
+export type Home = "pc" | `crew:${string}`;
+export const isHome = (view: string): view is Home => view === "pc" || view.startsWith("crew:");
 const TOOLS: [View, string, string][] = [
-  ["new", "Start an agent", `<path d="M10 4.5v11M4.5 10h11"/>`],
+  ["new", "Projects", `<path d="M10 4.5v11M4.5 10h11"/>`],
   ["past", "Earlier chats", `<circle cx="10" cy="10" r="6.5"/><path d="M10 6.3V10l2.6 1.7"/>`],
   ["settings", "Settings", `<g transform="translate(.7 .7) scale(.775)"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g>`],
 ];

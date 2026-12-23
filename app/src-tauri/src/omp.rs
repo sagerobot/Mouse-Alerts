@@ -307,7 +307,7 @@ async fn launch(app: &AppHandle, folder: &str, key: &str, omp: PathBuf, opener: 
     let host = tauri::async_runtime::spawn_blocking(host_program).await.map_err(|e| e.to_string())??;
     command(host).arg(FLAG).arg(key).arg(omp).arg(folder)
         .args(crate::roles::brief_of(key).map(|b| format!("--append-system-prompt={}", b.display())))
-        .args(crate::pc::options(folder)?).envs(crate::pc::notes_for(folder))
+        .args(crate::pc::options(folder)?).envs(crate::pc::notes_for(folder)).envs(crate::crew::notes_for(app, key))
         .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))) // for our extension in OMP
         .current_dir(dirs::home_dir().unwrap_or_default()) // or it would keep `folder` from being moved
         .creation_flags(CREATE_NO_WINDOW)
@@ -626,6 +626,8 @@ pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>) 
     };
     if is_pc {
         crate::pc::is_now(&app, &started);
+    } else {
+        crate::crew::is_now(&app, &started);
     }
     Ok(started)
 }
@@ -694,7 +696,8 @@ pub async fn past_chats(app: AppHandle) -> Result<Vec<Value>, String> {
             }
             past["exists"] = json!(exists);
             past["open"] = json!(is_open);
-            past["pc"] = json!(crate::pc::is_its(past["cwd"].as_str().unwrap_or_default()));
+            past["home"] = if crate::pc::is_its(past["cwd"].as_str().unwrap_or_default()) { json!(crate::pc::RESTING) }
+                else { json!(crate::crew::of(&app, past["session"].as_str().unwrap_or_default()).map(|m| format!("crew:{}", m.id))) };
             past
         }).collect())
     };
@@ -704,7 +707,7 @@ pub async fn past_chats(app: AppHandle) -> Result<Vec<Value>, String> {
 /// Let the user pick a folder.
 #[tauri::command]
 pub async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
-    let picked = rfd::AsyncFileDialog::new().set_title("Start an agent in this folder").set_parent(&window).pick_folder().await;
+    let picked = rfd::AsyncFileDialog::new().set_title("Choose the folder of a project").set_parent(&window).pick_folder().await;
     picked.map(|f| f.path().to_string_lossy().into_owned())
 }
 

@@ -57,6 +57,9 @@ pub struct Request {
     /// An approval that can also cover the rest of the session: what that would allow.
     #[serde(default)]
     pub for_session: String,
+    /// A question that offers to hire a lasting agent: who, to change before the user says yes.
+    #[serde(default)]
+    pub hire: Option<HireCard>,
 }
 
 /// What our add-on inside an agent tells the daemon. See `claude-mod/` and `omp-extension/`.
@@ -83,6 +86,8 @@ pub enum ModMessage {
     /// The agent for the whole PC opens a chat for the user: `program` in `folder` as `role`, or going on with
     /// `session`. Gets a [`Told`] with its session, if it is known yet.
     OpenChat { folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String },
+    /// The user agreed to hire a lasting agent in `folder`; `know` is what it should be told. Gets a [`Told`].
+    Hire { session_id: String, folder: String, name: String, icon: String, job: String, #[serde(default)] know: String },
     /// The agent says something in the group chat of its project. Gets a [`Told`].
     Say { session_id: String, text: String },
     /// The agent, in process `pid`, is about to change these files, given from the project's folder. Gets a [`Told`], with
@@ -186,6 +191,17 @@ pub enum Incoming {
 pub struct QuestionOption {
     pub label: String,
     pub description: String,
+}
+
+/// A lasting agent that another one suggests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HireCard {
+    pub name: String,
+    /// An emoji.
+    pub icon: String,
+    pub job: String,
+    pub why: String,
 }
 
 /// One question; an agent can ask several at once.

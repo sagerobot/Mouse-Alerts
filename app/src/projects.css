@@ -1,26 +1,12 @@
-/* Starting an agent: three steps, each a set of cards. */
-.trail { display: flex; margin: 4px 0 18px; padding: 0; list-style: none; }
-.trail li { position: relative; flex: 1; min-width: 0; }
-.trail li + li::before { content: ""; position: absolute; top: 19px; right: calc(50% + 27px); left: calc(-50% + 27px); height: 2px; border-radius: 1px; background: var(--line); }
-.trail li:is(.past-step, .this-step) + li:is(.past-step, .this-step)::before { background: var(--accent); }
-.trail button { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: .88em; cursor: pointer; }
-.trail button:disabled { cursor: default; }
-.trail button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.trail li:not(.past-step, .this-step) { opacity: .45; }
-.trail .start-icon { width: 38px; height: 38px; }
-.this-step .start-icon { box-shadow: 0 0 0 2px var(--ma-bg-solid), 0 0 0 4px var(--accent); }
-.this-step button { font-weight: 600; }
-.past-step button:hover .start-icon { scale: 1.08; }
+/* The projects, and the page of each: sets of cards. */
 
 .start-icon { flex: none; display: grid; place-items: center; box-sizing: border-box; width: 46px; height: 46px; border-radius: var(--shape); background: color-mix(in srgb, var(--ma-fg) 11%, transparent); transition: scale 120ms; }
 .start-icon svg { width: 62%; height: 62%; }
 .start-icon.colored { background: linear-gradient(150deg, hsl(var(--hue) 58% 50%), hsl(calc(var(--hue) + 25) 55% 34%)); color: #fff; }
 .start-icon.emoji { font-size: 24px; line-height: 1; background: linear-gradient(150deg, hsl(var(--hue) 40% 38%), hsl(calc(var(--hue) + 30) 42% 24%)); }
-.trail .start-icon.emoji { font-size: 20px; }
 .start-icon.picture { background: #eef0f6; overflow: hidden; }
 .start-icon.picture img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
-.start-title { margin: 0 0 12px; font-size: 1.2em; font-weight: 600; text-align: center; }
 #home h3 { margin: 18px 2px 8px; font-size: .9em; font-weight: 600; opacity: .7; }
 .start-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 9px; }
 .start-card { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 4%, transparent); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background 120ms, border-color 120ms; }
@@ -36,17 +22,11 @@
 .start-role .start-text small { -webkit-line-clamp: 3; }
 .start-edit { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; padding: 4px; border: 0; border-radius: var(--r-s); background: none; color: inherit; opacity: .45; cursor: pointer; }
 .start-edit:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ma-fg) 14%, transparent); opacity: 1; }
-.tall { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
-.tall .start-card { flex-direction: column; padding: 22px 12px 18px; text-align: center; }
-.tall .start-icon { width: 68px; height: 68px; }
-.tall .start-text small { -webkit-line-clamp: 4; }
-.start-tag { position: absolute; top: 7px; right: 7px; padding: 1px 8px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 22%, transparent); font-size: .78em; }
 
 .start-form { display: flex; flex-direction: column; gap: 12px; }
 .start-form :is(label, .start-field) > span { display: block; margin: 0 2px 4px; font-size: .9em; opacity: .7; }
-.start-form :is(textarea, select) { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; resize: vertical; }
-.start-form select option { background: var(--ma-bg-solid); }
-.start-form :is(textarea, select):focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.start-form textarea { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; resize: vertical; }
+.start-form textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .start-icons { display: flex; flex-wrap: wrap; gap: 6px; }
 .start-icons button { padding: 2px; border: 2px solid transparent; border-radius: var(--shape); background: none; cursor: pointer; }
 .start-icons button[aria-pressed="true"] { border-color: var(--accent); }
@@ -56,3 +36,32 @@
 .start-buttons .start-save { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .start-buttons .start-delete { margin-left: auto; color: var(--ma-danger); }
 .start-buttons button:hover { filter: brightness(1.15); }
+
+.start-card.rests, .rests .start-icon { opacity: .6; }
+.projects .start-card { min-height: 84px; }
+.faces { display: flex; gap: 3px; margin-top: 5px; font-size: 1.05em; }
+.faces .rests { opacity: .4; }
+.state { display: block; margin-top: 4px; font-size: .82em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .75; }
+.state[data-doing="working"] { color: var(--work); opacity: 1; }
+.state[data-doing="asking"] { color: var(--ask); opacity: 1; }
+.state[data-doing="done"] { color: var(--ok); opacity: 1; }
+.back, .quiet { padding: 2px 4px; border: 0; background: none; color: inherit; font: inherit; font-size: .92em; opacity: .7; cursor: pointer; }
+:is(.back, .quiet):hover { opacity: 1; text-decoration: underline; }
+.quiet { display: block; margin: 22px auto 6px; }
+.starts { display: flex; flex-wrap: wrap; gap: 6px; }
+.start-chip { padding: 5px 12px; border: 1px solid var(--line); border-radius: 99px; background: none; color: inherit; font: inherit; font-size: .93em; cursor: pointer; }
+.start-chip:hover { border-color: var(--accent); }
+.start-chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.form-note { opacity: .6; }
+.start-buttons { flex-wrap: wrap; }
+
+/* An agent that another one suggests. */
+.hire { padding: 12px 14px; --cat: var(--accent); }
+.hire h2 { margin: 0 0 8px; }
+.hire-who { padding: 9px 12px; border-radius: var(--r-m); background: var(--well); }
+.hire-who b { display: block; margin-bottom: 2px; }
+.hire .hire-why { margin: 8px 0 4px; opacity: .8; }
+.hire .start-form { margin-top: 10px; }
+.hire [hidden] { display: none; }
+.hire .ask-buttons { margin: 12px 0 0; }
+.hire input { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; }

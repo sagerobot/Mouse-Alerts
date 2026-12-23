@@ -36,8 +36,11 @@ fn with<T>(app: &AppHandle, act: impl FnOnce(&mut HashMap<String, Look>) -> T) -
     act(looks.get_or_insert_with(|| file().and_then(|f| std::fs::read(f).ok()).and_then(|j| serde_json::from_slice(&j).ok()).unwrap_or_default()))
 }
 
-/// The agent for the whole PC keeps its look when it starts a new chat.
+/// The agent for the whole PC, and the lasting ones, keep their look when they start a new chat.
 fn key(app: &AppHandle, session: &str) -> String {
+    if let Some(m) = crate::crew::of(app, session) {
+        return format!("crew:{}", m.id);
+    }
     if crate::pc::current(app).as_deref() == Some(session) { crate::pc::RESTING.into() } else { session.into() }
 }
 
@@ -46,7 +49,9 @@ pub fn add_to(app: &AppHandle, agents: &mut [Value]) {
     for agent in agents {
         let key = key(app, agent["session"].as_str().unwrap_or_default());
         if let Some(look) = with(app, |all| all.get(&key).cloned()) {
-            agent["name"] = json!(look.name);
+            if agent["crew"].is_null() {
+                agent["name"] = json!(look.name); // the others have one of their own
+            }
             agent["tint"] = json!(look.tint);
         }
     }
@@ -71,8 +76,12 @@ fn put(all: &mut HashMap<String, Look>, key: String, name: &str, tint: Option<u1
 
 /// An empty name and no color bring back what the agent and the app choose.
 #[tauri::command]
-pub fn set_chat_look(app: AppHandle, session: String, name: String, tint: Option<u16>) -> Result<(), String> {
+pub fn set_chat_look(app: AppHandle, session: String, mut name: String, tint: Option<u16>) -> Result<(), String> {
     let key = key(&app, &session);
+    if let Some(m) = crate::crew::of(&app, &session) {
+        crate::crew::rename(&app, &m, &name)?;
+        name.clear();
+    }
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     with(&app, |all| {
         put(all, key, &name, tint, now);

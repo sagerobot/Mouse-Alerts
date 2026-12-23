@@ -193,7 +193,11 @@ textarea:disabled ~ .attach { visibility: hidden; }
 .folder .earlier { margin: 4px 10px; }
 .choose { margin-bottom: 10px; border: 1px solid color-mix(in srgb, var(--cat) 60%, transparent); }
 .nothing { opacity: .6; text-align: center; }
-.intro { margin: 6px 4px 18px; line-height: 1.5; }
+.intro { margin: 6px 4px 18px; line-height: 1.5; white-space: pre-line; }
+.in-text { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.in-text:hover { text-decoration: underline; }
+#sheet .start-form { padding: 4px 10px 8px; }
+#sheet .start-form input { width: 100%; margin: 0; }
 #sheet {
   position: absolute; z-index: 3; top: 56px; right: 12px; width: min(430px, calc(100% - var(--w) - 24px)); max-height: calc(100% - 80px); box-sizing: border-box; overflow-y: auto; padding: 4px 8px 10px;
   border: 1px solid var(--line); border-radius: var(--r-m); background: var(--ma-bg-solid); box-shadow: 0 8px 26px rgba(0, 0, 0, .55);

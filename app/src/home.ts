@@ -12,14 +12,13 @@ export type Past = {
   exists: boolean;
   /** It runs now. */
   open: boolean;
-  /** One with My PC. */
-  pc?: boolean;
+  /** Whose it is, if it is with an agent that stays: `pc`, or `crew:` and its id. */
+  home?: string | null;
 };
 
 const AGENTS = { omp: "OMP", claude: "Claude Code" };
 /** How many of a folder show until the user asks for the rest. */
 const FEW = 6;
-const MOST_FOLDERS = 12;
 
 function element(tag: string, className: string, ...children: (Node | string)[]): HTMLElement {
   const e = document.createElement(tag);
@@ -73,5 +72,3 @@ export function renderPast(target: HTMLElement, all: Past[], query: string, unfo
   if (!target.childElementCount) target.append(element("p", "nothing", query ? "Nothing found." : "No chats yet."));
 }
 
-/** The folders the user had agents in, the latest first. */
-export const recentFolders = (all: Past[]): string[] => byFolder(all.filter((p) => p.exists), "").map(([folder]) => folder).slice(0, MOST_FOLDERS);

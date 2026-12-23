@@ -410,8 +410,9 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
     };
     let asks = crate::dock::asked(&app, &session);
     let folder = crate::omp::folder(&app, &session);
-    let is_background = folder.is_some();
+    let is_background = folder.is_some() || crate::crew::sleeps(&app, &session);
     let writable = writable || is_background;
+    let member = crate::crew::of(&app, &session).map(|m| format!("crew:{}", m.id));
     *app.state::<Chats>().shown.lock().unwrap() = session.clone();
     let to = app.clone();
     let (this, more) = (session.clone(), app.clone());
@@ -427,7 +428,7 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
             "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
             "quickReplies": quick, "quickDefault": quick_default, "guess": guess,
             "unread": news.places(&this, t), "away": foreground::idle() > AWAY,
-            "asks": its_asks, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "pc": crate::pc::is_its(t.cwd()), "cache": crate::warm::shown(&more, &this, t.cache()),
+            "asks": its_asks, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "home": if crate::pc::is_its(t.cwd()) { Some(crate::pc::RESTING.to_string()) } else { member }, "cache": crate::warm::shown(&more, &this, t.cache()),
         }))
     }).await;
     let (is_new, answer) = match looked {
@@ -475,7 +476,7 @@ pub async fn chat_write(app: AppHandle, session: String, text: String, pictures:
     if let Some(project) = crate::room::project_of(&session) {
         return crate::room::write(&app, project, &text, pictures).await;
     }
-    let session = if session == crate::pc::RESTING { crate::pc::running(&app).await? } else { session };
+    let session = if session == crate::pc::RESTING { crate::pc::running(&app).await? } else { crate::crew::awake(&app, session).await? };
     crate::room::is_spoken_to(&app, &session);
     let (written, from) = (text.clone(), crate::news::extent(&app, &session).await);
     match crate::omp::write(&app, &session, &text, &pictures).await {
