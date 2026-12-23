@@ -478,7 +478,6 @@ pub fn run() {
             updater::get_update_status,
             updater::check_for_update,
             updater::install_update,
-            updater::restart_app,
         ])
         .setup(move |app| {
             settings_window::refresh_addons(&app.state::<settings_window::AppState>());
@@ -564,12 +563,7 @@ pub fn run() {
             welcome::greet(app.handle());
 
             #[cfg(feature = "updater")]
-            {
-                let h = app.handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    updater::run_check_and_store(&h).await;
-                });
-            }
+            tauri::async_runtime::spawn(updater::run(app.handle().clone()));
 
             let presenter = Arc::new(TauriPresenter { app: handle });
             let cloud_presenter = presenter.clone();

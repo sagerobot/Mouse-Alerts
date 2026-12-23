@@ -1,7 +1,9 @@
 {
+  "build": { "features": ["updater"] },
   "bundle": {
     "targets": ["nsis"],
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
+    "windows": { "nsis": { "installerHooks": "installer-hooks.nsh" } },
     "resources": {
       "../../target/dist-hook/release/mouse-alerts-hook.exe": "mouse-alerts-hook.exe"
     }

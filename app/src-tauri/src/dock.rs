@@ -485,6 +485,7 @@ pub fn dock_state(app: AppHandle) -> Value {
         "halves": cfg.dock_halves,
         "halfShows": [cfg.half_first, cfg.half_second],
         "curves": cfg.curves,
+        "update": st.update.lock().unwrap().as_ref().map(|u| &u.version),
     })
 }
 

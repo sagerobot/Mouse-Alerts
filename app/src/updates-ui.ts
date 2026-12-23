@@ -5,7 +5,7 @@ import { escapeHtml } from "./escape";
 
 export type UpdateState =
   | "disabled" | "idle" | "uptodate" | "available"
-  | "checking" | "downloading" | "ready" | "error";
+  | "checking" | "downloading" | "failed" | "error";
 
 export type UpdateStatus = {
   enabled: boolean;
@@ -20,8 +20,8 @@ export function updateStatusText(s: UpdateStatus): string {
   switch (s.state) {
     case "disabled": return "This version doesn't update itself. New ones are on GitHub, under Releases.";
     case "checking": return "Checking for updates…";
-    case "downloading": return `Downloading… ${Math.round(s.progress ?? 0)}%`;
-    case "ready": return "Update ready — restart to finish.";
+    case "downloading": return (s.progress ?? 0) < 100 ? `Downloading… ${Math.round(s.progress ?? 0)}%` : "Installing. Mouse Alerts comes back by itself.";
+    case "failed": return "That didn't work. Try again, or get it on GitHub, under Releases.";
     case "available": return `Update available: v${escapeHtml(s.version ?? "?")}`;
     case "error": return "Update check failed. Try again later.";
     case "uptodate": return "You are up to date.";
@@ -46,11 +46,12 @@ export function buildUpdatesSection(s: UpdateStatus): HTMLElement {
     controls = "";
   } else if (s.state === "available") {
     const notes = s.notes ? `<pre class="sp-updates-notes">${escapeHtml(s.notes)}</pre>` : "";
-    controls = notes + btn("update_install", `Install v${escapeHtml(s.version ?? "")}`) + btn("update_check", "Check again");
+    controls = notes + btn("update_install", `Install v${escapeHtml(s.version ?? "")}`)
+      + `<div class="sp-updates-status">Takes a few seconds. Your agents keep working.</div>`;
   } else if (s.state === "downloading" || s.state === "checking") {
     controls = ""; // in-progress: buttons hidden to prevent double-trigger
-  } else if (s.state === "ready") {
-    controls = btn("update_restart", "Restart now") + btn("update_later", "Later");
+  } else if (s.state === "failed") {
+    controls = btn("update_install", "Try again");
   } else {
     // idle / uptodate / error
     controls = btn("update_check", "Check now");

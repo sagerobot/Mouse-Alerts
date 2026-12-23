@@ -55,7 +55,10 @@ export const panel = buildPanel();
 /** Whether the user has it in front of them. */
 const isShown = () => !document.hidden && !panel.closest("[hidden]");
 /** Look again at what can change without us; call it when it comes into view. */
-export function refreshSettings(): void { refreshCodexCloudStatus(); }
+export function refreshSettings(): void {
+  refreshCodexCloudStatus();
+  if (updStatus.state === "available") showUpdates();
+}
 
 function reflect(s: Settings) {
   panel.querySelectorAll<HTMLButtonElement>(".sp-toggle").forEach((t) => {
@@ -175,15 +178,16 @@ listen<{ version: string; notes: string }>("ma://update-available", (e) => {
 
 // Download progress during install.
 listen<number>("ma://update-progress", (e) => {
-  updStatus = { ...updStatus, state: e.payload >= 100 ? "ready" : "downloading", progress: e.payload };
+  updStatus = { ...updStatus, state: "downloading", progress: e.payload };
   renderUpdates();
 });
 
 // Tray "Install update" opens the panel to the General page (updates live there now).
-listen("ma://focus-updates", () => {
+function showUpdates() {
   navigateTo(panel, "general");
   setTimeout(() => updMount.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
-});
+}
+listen("ma://focus-updates", showUpdates);
 
 // Tray-originated setting change (currently just Game mode) — re-read and reflect.
 listen("ma://settings-changed", () => {
@@ -330,13 +334,8 @@ panel.addEventListener("click", async (e) => {
     try {
       await invoke("install_update");
     } catch {
-      updStatus = { ...updStatus, state: "error" };
+      updStatus = { ...updStatus, state: "failed" };
     }
-    renderUpdates();
-  } else if (action === "update_restart") {
-    await invoke("restart_app");
-  } else if (action === "update_later") {
-    updStatus = { ...updStatus, state: "available" };
     renderUpdates();
   } else if (action === "preview_chime") {
     const vol = Number(panel.querySelector<HTMLInputElement>('.sp-slider[data-setting="sound_volume"]')?.value ?? 0.6);

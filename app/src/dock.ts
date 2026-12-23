@@ -177,7 +177,7 @@ async function refresh(): Promise<void> {
   const fanned = dock.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;
   for (const old of dock.querySelectorAll(".stack, .tools")) old.remove();
   // The card stays put, or its field would lose the keyboard.
-  card.before(...renderStacks(agents, renderAgents(agents, Date.now(), open, icons), fanned), renderTools((view) => { invoke("chat_home", { view }); }));
+  card.before(...renderStacks(agents, renderAgents(agents, Date.now(), open, icons), fanned), renderTools((view) => { invoke("chat_home", { view }); }, state.update));
   loadIcons(agents.map((a) => a.session), refresh);
   arrange();
   dock.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);

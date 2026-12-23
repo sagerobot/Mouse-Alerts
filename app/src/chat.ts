@@ -96,7 +96,7 @@ async function refresh(): Promise<void> {
     b.classList.toggle("picked", b.dataset.session === (isHome(view) ? agents.find((a) => homeOf(a) === view)?.session : session));
     b.addEventListener("contextmenu", () => { pick(b.dataset.session!).then(() => field.focus()); });
   }
-  const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)));
+  const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)), state.update);
   tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
   const nav = $("agents");
   const fanned = nav.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;

@@ -12,35 +12,6 @@ pub struct UpdateInfo {
     pub notes: String,
 }
 
-/// Numeric dotted-version comparison: is `candidate` strictly newer than `current`?
-/// Tolerant of a leading `v` and of trailing non-digits in a segment (treated as that
-/// segment's leading number, else 0). Missing trailing segments count as 0.
-#[cfg_attr(not(feature = "updater"), allow(dead_code))]
-pub fn is_newer(current: &str, candidate: &str) -> bool {
-    let a = version_parts(current);
-    let b = version_parts(candidate);
-    for i in 0..a.len().max(b.len()) {
-        let x = a.get(i).copied().unwrap_or(0);
-        let y = b.get(i).copied().unwrap_or(0);
-        if y != x {
-            return y > x;
-        }
-    }
-    false
-}
-
-#[cfg_attr(not(feature = "updater"), allow(dead_code))]
-fn version_parts(v: &str) -> Vec<u64> {
-    v.trim()
-        .trim_start_matches('v')
-        .split('.')
-        .map(|p| {
-            let digits: String = p.chars().take_while(|c| c.is_ascii_digit()).collect();
-            digits.parse().unwrap_or(0)
-        })
-        .collect()
-}
-
 /// The ordered tray-menu items (id, label). When an update is available an extra
 /// "Install update" item is inserted just above Quit.
 pub fn tray_labels(update: Option<&UpdateInfo>) -> Vec<(&'static str, String)> {
@@ -102,14 +73,14 @@ use tauri::Emitter;
 /// Manual re-check (panel "Check now"). Runs a check, stores the result, refreshes the tray,
 /// and returns the fresh status for the frontend to render.
 #[tauri::command]
-pub async fn check_for_update(app: tauri::AppHandle) -> Value {
+pub async fn check_for_update(app: tauri::AppHandle) -> Result<Value, String> {
     #[cfg(feature = "updater")]
-    run_check_and_store(&app).await;
-    status_value(&app)
+    run_check_and_store(&app).await?;
+    Ok(status_value(&app))
 }
 
-/// Download + install the pending update, emitting `ma://update-progress` (0..100). On success
-/// the frontend shows "restart now?"; nothing restarts here.
+/// Download + install the pending update, emitting `ma://update-progress` (0..100). If that works it never
+/// returns: the installer ends this program, and starts the new one. Agents in the background go on.
 #[tauri::command]
 pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(feature = "updater")]
@@ -123,34 +94,30 @@ pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
     }
 }
 
-/// Relaunch the daemon onto the freshly installed version. Called only after the user confirms.
-#[tauri::command]
-pub fn restart_app(app: tauri::AppHandle) {
-    app.restart();
-}
-
+/// Look for a new version now and then, for as long as the program runs.
 #[cfg(feature = "updater")]
-async fn do_check(app: &tauri::AppHandle) -> Option<UpdateInfo> {
-    use tauri_plugin_updater::UpdaterExt;
-    let updater = app.updater().ok()?;
-    match updater.check().await {
-        Ok(Some(update)) => Some(UpdateInfo {
-            version: update.version.clone(),
-            notes: update.body.clone().unwrap_or_default(),
-        }),
-        Ok(None) => None,
-        Err(e) => {
-            eprintln!("mouse-alerts: update check failed: {e}");
-            None
-        }
+pub async fn run(app: tauri::AppHandle) {
+    const AGAIN: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
+    /// After a check that failed: at login there is often no network yet.
+    const RETRY: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+    loop {
+        let next = match run_check_and_store(&app).await {
+            Ok(()) => AGAIN,
+            Err(e) => {
+                crate::boxlog::log(&format!("update: check failed: {e}"));
+                RETRY
+            }
+        };
+        tokio::time::sleep(next).await;
     }
 }
 
 /// Run a check, store the result in `AppState`, refresh the tray, and notify the panel.
 #[cfg(feature = "updater")]
-pub async fn run_check_and_store(app: &tauri::AppHandle) {
-    let found = do_check(app).await
-        .filter(|info| is_newer(env!("CARGO_PKG_VERSION"), &info.version));
+async fn run_check_and_store(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let found = app.updater().map_err(|e| e.to_string())?.check().await.map_err(|e| e.to_string())?
+        .map(|u| UpdateInfo { version: u.version, notes: u.body.unwrap_or_default() });
     let state = app.state::<AppState>();
     state.update_checked.store(true, Ordering::Relaxed);
     *state.update.lock().unwrap() = found.clone();
@@ -158,6 +125,8 @@ pub async fn run_check_and_store(app: &tauri::AppHandle) {
     if let Some(info) = found {
         let _ = app.emit("ma://update-available", info);
     }
+    crate::dock::changed(app);
+    Ok(())
 }
 
 #[cfg(feature = "updater")]
@@ -184,26 +153,12 @@ async fn install_impl(app: tauri::AppHandle) -> Result<(), String> {
             || {},
         )
         .await
-        .map_err(|e| e.to_string())?;
-
-    let _ = app.emit("ma://update-progress", 100u32);
-    Ok(())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn is_newer_compares_numerically() {
-        assert!(is_newer("0.1.0", "0.2.0"));
-        assert!(is_newer("0.1.0", "0.1.1"));
-        assert!(is_newer("v0.1.0", "v0.10.0")); // 10 > 1, not string order
-        assert!(!is_newer("0.2.0", "0.1.0"));
-        assert!(!is_newer("1.0.0", "1.0.0")); // equal is not newer
-        assert!(!is_newer("1.0.0", "1.0")); // missing segment = 0
-        assert!(is_newer("garbage", "0.0.1")); // malformed current -> [0]
-    }
 
     #[test]
     fn tray_labels_inserts_update_above_quit() {

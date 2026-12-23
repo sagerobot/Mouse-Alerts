@@ -9,7 +9,8 @@ describe("updateStatusText", () => {
     expect(updateStatusText({ ...base, state: "uptodate" })).toMatch(/up to date/i);
     expect(updateStatusText({ ...base, state: "available", version: "0.2.0" })).toMatch(/0\.2\.0/);
     expect(updateStatusText({ ...base, state: "downloading", progress: 42 })).toMatch(/42/);
-    expect(updateStatusText({ ...base, state: "ready" })).toMatch(/ready/i);
+    expect(updateStatusText({ ...base, state: "downloading", progress: 100 })).toMatch(/installing/i);
+    expect(updateStatusText({ ...base, state: "failed" })).toMatch(/GitHub/);
     expect(updateStatusText({ ...base, state: "error" })).toMatch(/error|failed/i);
   });
 });
@@ -34,10 +35,9 @@ describe("buildUpdatesSection", () => {
     expect(el.textContent).toContain("Cool stuff");
   });
 
-  it("shows Restart + Later when ready", () => {
-    const el = buildUpdatesSection({ ...base, state: "ready" });
-    expect(el.querySelector("[data-action='update_restart']")).not.toBeNull();
-    expect(el.querySelector("[data-action='update_later']")).not.toBeNull();
+  it("offers another try when installing failed", () => {
+    const el = buildUpdatesSection({ ...base, state: "failed" });
+    expect(el.querySelector("[data-action='update_install']")).not.toBeNull();
   });
 
   it("shows no buttons while checking", () => {

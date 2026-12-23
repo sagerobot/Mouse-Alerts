@@ -170,6 +170,8 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .instant .tools, [data-still] .tools { transition: none; }
 .tool { width: calc(25px * var(--t)); height: calc(25px * var(--t)); padding: calc(3px * var(--t)); border: 1px solid var(--line); border-radius: var(--shape); background: var(--ma-bg-solid); color: inherit; cursor: pointer; }
 .tool svg { display: block; width: 100%; height: 100%; }
+.tool { position: relative; }
+[data-update] .tool[data-view="settings"]::after { content: ""; position: absolute; top: -2px; right: -2px; width: 32%; height: 32%; border-radius: 50%; background: var(--accent); }
 .tool:hover, .tool.picked { border-color: var(--accent); color: var(--accent); }
 
 .cache { width: fit-content; font-size: calc(11.5px * var(--s)); color: var(--level); }

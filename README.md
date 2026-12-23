@@ -83,7 +83,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ### And
 
-- **Mouse Alerts itself keeps everything on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Talking to an agent and having it read out is done on your PC too. The agents do send your chats to the AI company behind them, just as they do in a terminal. You log in to them yourself; Mouse Alerts never sees or keeps a login.
+- **Mouse Alerts itself keeps everything on your PC.** No account, no tracking. The chat is read from files Claude Code and OMP already keep. Talking to an agent and having it read out is done on your PC too. The agents do send your chats to the AI company behind them, just as they do in a terminal. You log in to them yourself; Mouse Alerts never sees or keeps a login. It asks GitHub for a new version when it starts and twice a day.
 - **It repairs itself.** If an alert fails to come up, the app rebuilds it within seconds, and hands the question to the terminal if it can't.
 - **It starts with Windows** and sits in the tray.
 
@@ -153,8 +153,9 @@ This is a polling integration because the [official Codex Cloud documentation](h
 
 ## Updating
 
-Quit Mouse Alerts from the tray, then download and run the newer installer. The in-app updater is
-written but still switched off ([docs/RELEASING.md](docs/RELEASING.md)).
+From 0.4.1 on, Mouse Alerts tells you when there is a new version: a dot on the ⚙ button. Click it, then **Install**. It takes a few seconds and your agents keep working. Nothing is installed without your click.
+
+On 0.4.0 or older, do it by hand one last time: quit Mouse Alerts from the tray, then download and run the newest installer. A copy you built yourself doesn't update itself.
 
 ---
 

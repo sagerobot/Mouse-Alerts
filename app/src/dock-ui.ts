@@ -175,8 +175,9 @@ const TOOLS: [View, string, string][] = [
   ["settings", "Settings", `<g transform="translate(.7 .7) scale(.775)"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g>`],
 ];
 
-export function renderTools(open: (view: View) => void): HTMLElement {
-  return element("div", "tools", ...TOOLS.map(([view, label, shape]) => {
+export function renderTools(open: (view: View) => void, update?: string | null): HTMLElement {
+  return element("div", "tools", ...TOOLS.map(([view, name, shape]) => {
+    const label = view === "settings" && update ? `Settings: version ${update} is ready to install` : name;
     const button = element("button", "tool");
     button.title = label;
     button.dataset.view = view;
@@ -194,7 +195,9 @@ export type Place = { shape: "side" | "top" | "bottom" | "corner"; right: boolea
 const SPIN_MS = 1200;
 
 /** How everything looks, from `dock_state`. */
-export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean; curves?: Curves };
+export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean; curves?: Curves;
+  /** The version that can be installed. */
+  update?: string | null };
 
 export function applyLook(look: Look): void {
   const root = document.documentElement;
@@ -204,6 +207,7 @@ export function applyLook(look: Look): void {
   root.style.setProperty("--button-scale", String(look.buttonScale ?? 1));
   root.toggleAttribute("data-still", look.reduceMotion);
   root.toggleAttribute("data-voice", !!look.voice);
+  root.toggleAttribute("data-update", !!look.update);
 }
 
 /** Let the styles know; they are the same for the dock and the chat. */
