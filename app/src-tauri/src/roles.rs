@@ -107,12 +107,12 @@ pub async fn start_choices(app: AppHandle) -> Value {
     let omp = if !is_installed("omp") { "missing" } else if crate::settings_window::has_omp_addon(&app) { "ready" } else { "setup" };
     let there = |name| if is_installed(name) { "ready" } else { "missing" };
     json!({
-        "programs": { "omp": omp, "claude": there("claude"), "codex": there("codex") },
+        "programs": { "omp": omp, "antigravity": there("agy"), "claude": there("claude"), "codex": there("codex") },
         "ours": ours(), "own": own, "error": error,
     })
 }
 
-/// Start `program` in `folder` as `role` (empty: as it is). OMP runs without a terminal: returns its session.
+/// Start `program` in `folder` as `role` (empty: as it is). Returns the session of one that runs without a terminal.
 #[tauri::command]
 pub async fn start_agent(app: AppHandle, folder: String, program: String, role: String) -> Result<Option<String>, String> {
     let role = if role.is_empty() { None } else {
@@ -127,7 +127,7 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
     let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
     let path = file.map(|f| f.to_string_lossy().into_owned());
     let run: Vec<String> = match program.as_str() {
-        "omp" => return crate::omp::start_new(&app, &folder, session, Some(&opener)).await.map(Some),
+        id if id == "omp" || crate::acp::kind(id).is_some() => return crate::omp::start_new(&app, &folder, session, Some(&opener), id).await.map(Some),
         "claude" => ["claude", "--session-id", &session].map(String::from).into_iter()
             .chain(path.into_iter().flat_map(|p| ["--append-system-prompt-file".into(), p])).chain([opener]).collect(),
         // It has no way to add to its instructions from a file, so it reads them first.

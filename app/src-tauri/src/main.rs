@@ -3,8 +3,10 @@
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    if args.next().as_deref() == Some(app_lib::host::FLAG) {
-        return app_lib::host::run(args);
+    match args.next().as_deref() {
+        Some(app_lib::host::FLAG) => app_lib::host::run(args, false),
+        Some(app_lib::host::ACP_FLAG) => app_lib::host::run(args, true),
+        Some(app_lib::tools::FLAG) => app_lib::tools::run(args),
+        _ => app_lib::run(),
     }
-    app_lib::run()
 }

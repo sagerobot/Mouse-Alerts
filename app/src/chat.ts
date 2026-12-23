@@ -260,7 +260,9 @@ const projects = new Projects($("home-list"), {
   },
   note: homeNote,
   chat(folder, program) {
-    if (program === "omp") return void start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }));
+    if (program === "omp" || program === "antigravity") {
+      return void start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }), `Starting it in ${folderName(folder)}…`);
+    }
     invoke("start_agent", { folder, program, role: "" })
       .then(() => homeNote(program === "claude" ? "Claude Code opened in a terminal. Its bubble comes when it says hello." : "Codex opened in a terminal."), (error) => homeNote(String(error), true));
   },
@@ -278,7 +280,7 @@ function openPast(past: Past): void {
 }
 
 /** Start an agent, or go on with an old chat. `run` starts it and gives its session. */
-async function start(folder: string, run: () => Promise<string>, saying = `Starting OMP in ${folderName(folder)}…`): Promise<void> {
+async function start(folder: string, run: () => Promise<string>, saying = `Starting it in ${folderName(folder)}…`): Promise<void> {
   if (isBusy) return;
   isBusy = true;
   const note = (text: string, failed = false) => view ? homeNote(text, failed) : tell(text, failed);
@@ -300,7 +302,7 @@ async function start(folder: string, run: () => Promise<string>, saying = `Start
   }
 }
 
-/** OMP in `folder`, going on with `before` if there is one. */
+/** One without a terminal in `folder`, going on with `before` if there is one. */
 const startOmp = (folder: string, before?: string) => start(folder, () => invoke<string>("omp_start", { folder, session: before ?? null }));
 
 search.addEventListener("input", drawHome);
@@ -433,10 +435,13 @@ $("more").addEventListener("click", () => {
   }));
   if (!isClaude && !agent.pc && !agent.crew) all.push(choice("Make this a lasting agent…", "it gets a job, and stays when the chat ends", makeLasting));
   if (agent.crew) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("crew_notes", { id: agent.crew!.id }).catch((error) => tell(String(error), true)); }));
-  if (!isClaude && !homeOf(agent)) all.push(choice("Start a fresh chat", "in the same folder", () => { startOmp(last!.folder!); }));
+  if (!isClaude && !homeOf(agent)) all.push(choice("Start a fresh chat", "in the same folder", () => {
+    const [folder, program] = [last!.folder!, last!.agent ?? "omp"];
+    start(folder, () => invoke<string>("start_agent", { folder, program, role: "" }));
+  }));
   if (agent.pc) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("pc_notes").catch((error) => tell(String(error), true)); }));
   if (!isClaude) all.push(choice(agent.background ? "Restart" : "Move here, close the terminal", agent.background ? "same chat, started again" : "same chat, without a window", () => restart(false), busy));
-  if (isClaude || (agent.background && !agent.pc)) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
+  if (isClaude || (agent.background && !agent.pc && last!.agent === "omp")) all.push(choice(isClaude ? "Restart in a new terminal" : "Move to a terminal", "same chat", () => restart(true), busy));
   all.push(choice("End session", "you find it under earlier chats", async () => { if (await end() && homeOf(agent)) goHome(homeOf(agent)!); }, busy || "Sure? End it"));
   openSheet(name(agent), ...all);
 });
@@ -444,7 +449,7 @@ $("more").addEventListener("click", () => {
 function makeLasting(): void {
   const [which, folder] = [session, last?.folder];
   const agent = agents.find((a) => a.session === which);
-  const fields = aboutForm({ name: agent?.name ?? "", icon: "🤖", job: "" }, 3);
+  const fields = aboutForm({ name: agent?.name ?? "", icon: "🤖", job: "", program: last?.agent ?? "omp" }, 3);
   const form = Object.assign(document.createElement("form"), { className: "start-form" });
   const save = Object.assign(document.createElement("button"), { type: "submit", className: "start-save", textContent: "Make it lasting" });
   const buttons = Object.assign(document.createElement("div"), { className: "start-buttons" });
@@ -731,7 +736,7 @@ function about(news: News): void {
   $("more").hidden = !agent || !!news.room;
   $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent || !!news.room;
-  $("continue").hidden = news.agent !== "omp";
+  $("continue").hidden = news.agent === "claude";
   $("write").hidden = !agent;
   aboutCache(news, agent);
   drawRoom(news.room);

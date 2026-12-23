@@ -436,7 +436,7 @@ function addPcTools(pi) {
 		description: "Open a chat with an agent in a folder: its bubble appears at the screen edge. It says hello, and then does nothing until someone writes to it. With `session`, go on with an earlier chat of that folder.",
 		parameters: z.object({
 			folder: z.string().describe("Full path of the project's folder"),
-			program: z.enum(["omp", "claude", "codex"]).optional().describe("omp unless the user names another; the others open in a terminal"),
+			program: z.enum(["omp", "antigravity", "claude", "codex"]).optional().describe("omp unless the user names another; claude and codex open in a terminal"),
 			role: z.enum(["", "lead", "planner", "fixer", "reviewer"]).optional().describe("Only when the user asks for one"),
 			session: z.string().optional(),
 		}),
@@ -634,9 +634,9 @@ export default function mouseAlerts(pi) {
 			if (!choice) return said(`The user didn't choose. ${stay}`);
 			if (choice === KEEP) return said(`The user keeps it here. ${stay}`);
 			if (choice !== "hire" && choice !== `Hire ${name}`) return said(`Nobody was hired yet. The user says: ${choice}`);
-			const [newIcon = icon, newName = name, newJob = job] = changed;
+			const [newIcon = icon, newName = name, newJob = job, program = ""] = changed;
 			const told = await new Promise(done => send({
-				mod: "hire", session_id: ctx.sessionManager.getSessionId(), folder: folder ?? projectOf(ctx.cwd), name: newName, icon: newIcon, job: newJob, know,
+				mod: "hire", session_id: ctx.sessionManager.getSessionId(), folder: folder ?? projectOf(ctx.cwd), name: newName, icon: newIcon, job: newJob, know, program,
 			}, done));
 			if (!told) return said("Mouse Alerts didn't answer, so nobody was hired.", true);
 			if (told.error) return said(`Not hired: ${told.error}`, true);

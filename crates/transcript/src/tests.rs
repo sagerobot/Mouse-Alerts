@@ -187,7 +187,7 @@ fn lists_the_omp_sub_agents_at_work() {
 #[test]
 fn shows_pictures_from_either_agent() {
     let dir = Folder::new();
-    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude") };
+    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude"), own: dir.0.join("own") };
     std::fs::create_dir_all(homes.omp.join("blobs")).unwrap();
     std::fs::write(homes.omp.join("blobs/ab12"), b"stored").unwrap();
     let image = |data: &str| json!({"type": "image", "data": data, "mimeType": "image/png"});
@@ -256,7 +256,7 @@ fn reads_names_as_words() {
 #[test]
 fn finds_a_session_by_its_id_only() {
     let dir = Folder::new();
-    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude") };
+    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude"), own: dir.0.join("own") };
     let one = dir.write("omp/sessions/-P/2026-01-01T00_ab-12.jsonl", &[]);
     let two = dir.write("claude/projects/C--P/cd-34.jsonl", &[]);
     assert_eq!(homes.find("ab-12"), Some((Agent::Omp, one)));
@@ -292,7 +292,7 @@ fn a_step_tells_what_it_was_given_and_what_came_out() {
 #[test]
 fn lists_past_chats_newest_first_with_what_they_were_about() {
     let dir = Folder::new();
-    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude") };
+    let homes = Homes { omp: dir.0.join("omp"), claude: dir.0.join("claude"), own: dir.0.join("own") };
     let old = dir.write("omp/sessions/-P/2026-01-01T00_ab-12.jsonl", &[
         json!({"type": "title", "title": "Fix the build"}), json!({"type": "session", "id": "ab-12", "cwd": "C:\\P"}), omp(1, 0, asks("it fails")),
     ]);

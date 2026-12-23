@@ -1,7 +1,7 @@
 //! The lasting agents: each has a name, a job in one project, and notes. A chat of theirs may end; the next one
 //! begins with the job and the notes, so it is the same agent.
 //!
-//! They run in OMP without a terminal. One that has nothing to do is ended after a while, which its bubble doesn't
+//! They run without a terminal, in OMP or one of `acp::KINDS`. One that has nothing to do is ended after a while, which its bubble doesn't
 //! show: writing to it goes on with its chat.
 
 use std::path::{Path, PathBuf};
@@ -33,6 +33,8 @@ pub struct Member {
     pub job: String,
     /// What it began as: the id of a role, or empty.
     pub role: String,
+    /// What its new chats run in: `omp` (or empty), or one of `acp::KINDS`.
+    pub program: String,
     /// Who created it, and the chat that was in. Empty: the user.
     pub by: String,
     pub by_session: String,
@@ -68,6 +70,8 @@ pub struct Hire {
     pub icon: String,
     pub job: String,
     pub role: String,
+    /// Empty: what the chat runs in that hires it, or becomes it.
+    pub program: String,
     /// What the agent that hires it passes on.
     pub know: String,
     pub by_session: String,
@@ -252,7 +256,7 @@ async fn start(app: &AppHandle, id: &str, opener: Option<&str>) -> Result<String
         before
     })?;
     let started = match prepare(app, &before, &session) {
-        Ok(()) => crate::omp::start_new(app, &before.folder, session, opener).await,
+        Ok(()) => crate::omp::start_new(app, &before.folder, session, opener, &before.program).await,
         Err(e) => Err(e),
     };
     if started.is_err() {
@@ -286,7 +290,7 @@ pub async fn awake(app: &AppHandle, session: String) -> Result<String, String> {
     crate::omp::omp_start(app.clone(), folder, Some(chat)).await
 }
 
-/// OMP runs `session` now.
+/// `session` runs now.
 pub fn is_now(app: &AppHandle, session: &str) {
     if let Some(m) = of(app, session) {
         let _ = change(app, &m.id, |m| goes_on_with(m, session));
@@ -338,6 +342,11 @@ fn clean(name: &str, icon: &str, job: &str) -> Result<(String, String, String), 
     Ok((name, if icon.is_empty() { "🤖".into() } else { icon }, job.into()))
 }
 
+/// A program that can run without a terminal.
+fn runs_in(program: &str) -> Result<String, String> {
+    if program == "omp" || crate::acp::kind(program).is_some() { Ok(program.into()) } else { Err("A lasting agent can't run in that program.".into()) }
+}
+
 pub async fn hire(app: &AppHandle, ask: Hire) -> Result<Member, String> {
     let (name, icon, job) = clean(&ask.name, &ask.icon, &ask.job)?;
     if !Path::new(&ask.folder).is_dir() {
@@ -361,7 +370,12 @@ pub async fn hire(app: &AppHandle, ask: Hire) -> Result<Member, String> {
             None => crate::roles::role_of(by).map_or_else(|| "Another agent".into(), |(_, name)| name),
         },
     };
-    let mut m = Member { id: uuid::Uuid::new_v4().to_string(), name, icon, folder, job, role: ask.role, by, by_session: ask.by_session, made: now(), ..Default::default() };
+    let program = match (ask.program.as_str(), ask.session.as_deref().unwrap_or(&ask.by_session)) {
+        ("", "") => "omp".into(),
+        ("", other) => crate::omp::program_of(app, other).into(),
+        (chosen, _) => runs_in(chosen)?,
+    };
+    let mut m = Member { program, id: uuid::Uuid::new_v4().to_string(), name, icon, folder, job, role: ask.role, by, by_session: ask.by_session, made: now(), ..Default::default() };
     if !ask.know.trim().is_empty() {
         let from = if m.by.is_empty() { "the user" } else { &m.by };
         write_notes(&m.id, &format!("What {from} passed on when you began:\n{}\n", ask.know.trim()))?;
@@ -408,11 +422,12 @@ pub async fn crew_hire(app: AppHandle, ask: Hire) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: String) -> Result<(), String> {
+pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: String, program: String) -> Result<(), String> {
     let (name, icon, job) = clean(&name, &icon, &job)?;
+    let program = runs_in(&program)?;
     let m = change(&app, &id, |m| {
         let is_renamed = m.name != name;
-        (m.name, m.icon, m.job) = (name, icon, job);
+        (m.name, m.icon, m.job, m.program) = (name, icon, job, program);
         is_renamed.then(|| m.clone())
     })?;
     if let Some(m) = m {
@@ -426,7 +441,7 @@ pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: 
 pub fn rename(app: &AppHandle, m: &Member, name: &str) -> Result<(), String> {
     let name = name.trim().strip_prefix(m.icon.as_str()).unwrap_or(name).trim();
     if name.is_empty() || name == m.name { return Ok(()) }
-    crew_change(app.clone(), m.id.clone(), name.into(), m.icon.clone(), m.job.clone())
+    crew_change(app.clone(), m.id.clone(), name.into(), m.icon.clone(), m.job.clone(), if m.program.is_empty() { "omp".into() } else { m.program.clone() })
 }
 
 /// Send one to rest, or back to work. Resting it has no bubble and no program; its chat stays.

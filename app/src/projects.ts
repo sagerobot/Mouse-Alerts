@@ -5,18 +5,22 @@ import "./projects.css";
 import { describe, hue, type Agent, type Icon } from "./dock-ui";
 import { folderName, renderPast, type Past } from "./home";
 
-type Program = "omp" | "claude" | "codex";
+type Program = "omp" | "antigravity" | "claude" | "codex";
+/** Those that run in the background, so that an agent can last in them. */
+const LASTING: Program[] = ["omp", "antigravity"];
 /** `Role` in `roles.rs`. */
 type Role = { id: string; name: string; icon: string; about: string; brief: string };
 type Choices = { programs: Record<Program, "ready" | "setup" | "missing">; ours: Role[]; own: Role[]; error: string | null };
 /** `Member` in `crew.rs`, and the session that opens it. */
-export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; session: string; resting: boolean; gone: boolean };
+export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; program: string; session: string; resting: boolean; gone: boolean };
 /** `projects` in `crew.rs`. */
 export type Project = { folder: string; name: string; exists: boolean; members: Member[]; kept?: boolean };
-export type About = { name: string; icon: string; job: string };
+/** `program`: empty is OMP. */
+export type About = { name: string; icon: string; job: string; program: string };
 
 const PROGRAMS: Record<Program, { name: string; about: string; hue: number; mark: string }> = {
   omp: { name: "OMP", about: "Runs in the background. You chat with it right here.", hue: 265, mark: `<path d="M5 8h14M9.2 8v9M15 8v6.5c0 1.8.8 2.5 2.3 2.5"/>` },
+  antigravity: { name: "Antigravity", about: "Runs in the background. You chat with it right here.", hue: 215, mark: `<path d="M4 19C7 19 8.500 5 12 5s5 14 8 14M8 14h8"/>` },
   claude: { name: "Claude Code", about: "Opens in a terminal, and gets its bubble here.", hue: 16, mark: `<path d="M12 4v16M4 12h16M6.4 6.400l11.2 11.200M17.6 6.400L6.4 17.6"/>` },
   codex: { name: "Codex", about: "Opens in a terminal. It has no bubble yet.", hue: 170, mark: `<path d="M12 3.500l7.4 4.300v8.400L12 20.500l-7.4-4.300V7.800z"/><path d="M9 10l2.2 2L9 14M12.8 14.200h2.7"/>` },
 };
@@ -69,10 +73,32 @@ function card(icon: HTMLElement, name: string, about: string, click: () => void)
   return button("start-card", click, icon, element("span", "start-text", element("b", "", name), element("small", "", about)));
 }
 
+/** What it runs in, when there is a choice. */
+function programs(now: string): { part: HTMLElement; get: () => string; set: (program: string) => void } {
+  let chosen = now || "omp";
+  const chips = element("div", "starts");
+  const part = element("div", "start-field", element("span", "", "Runs in"), chips);
+  part.hidden = true;
+  const show = () => { for (const chip of chips.children) chip.setAttribute("aria-pressed", String((chip as HTMLElement).dataset.program === chosen)); };
+  invoke<Choices>("start_choices").then((there) => {
+    const ready = LASTING.filter((id) => there.programs[id] === "ready" || id === now);
+    if (!now && !ready.includes("omp") && ready.length) chosen = ready[0];
+    chips.append(...ready.map((id) => {
+      const chip = button("start-chip", () => { chosen = id; show(); }, PROGRAMS[id].name);
+      chip.dataset.program = id;
+      return chip;
+    }));
+    part.hidden = ready.length < 2;
+    show();
+  }, () => {});
+  return { part, get: () => chosen, set: (program) => { chosen = program || "omp"; show(); } };
+}
+
 /** Who an agent is, to fill in. `get` gives what is in it. */
 export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name: HTMLInputElement; job: HTMLTextAreaElement; get: () => About; set: (about: About) => void } {
   const name = Object.assign(document.createElement("input"), { value: about.name, placeholder: "Shop", maxLength: 40 });
   const job = Object.assign(document.createElement("textarea"), { value: about.job, rows, placeholder: "In charge of the shop: what it sells, the prices, and how it looks" });
+  const runs = programs(about.program);
   let icon = about.icon;
   const icons = element("div", "start-icons");
   const drawIcons = () => icons.replaceChildren(...[...new Set([icon, ...ICONS])].map((e) => {
@@ -83,11 +109,12 @@ export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name:
   }));
   drawIcons();
   return {
-    parts: [element("label", "", element("span", "", "Name"), name), element("div", "start-field", element("span", "", "Icon"), icons), element("label", "", element("span", "", "What is it in charge of?"), job)],
+    parts: [element("label", "", element("span", "", "Name"), name), element("div", "start-field", element("span", "", "Icon"), icons), element("label", "", element("span", "", "What is it in charge of?"), job), runs.part],
     name, job,
-    get: () => ({ name: name.value.trim(), icon, job: job.value.trim() }),
+    get: () => ({ name: name.value.trim(), icon, job: job.value.trim(), program: runs.get() }),
     set(next) {
       [name.value, job.value, icon] = [next.name, next.job, next.icon];
+      runs.set(next.program);
       drawIcons();
     },
   };
@@ -215,9 +242,9 @@ export class Projects {
     const back = button("back", () => { this.show(); }, "← All projects");
     const hire = card(drawn(PLUS), "New agent", "Give someone a job here", () => this.edit(p));
     const omp = this.choices?.programs.omp ?? "ready";
-    if (omp !== "ready") {
+    if (!LASTING.some((id) => (this.choices?.programs[id] ?? "ready") === "ready")) {
       hire.disabled = true;
-      hire.querySelector("small")!.textContent = omp === "setup" ? "First connect OMP in the settings, under Agents." : "Needs OMP, which isn't installed on this PC.";
+      hire.querySelector("small")!.textContent = omp === "setup" ? "First connect OMP in the settings, under Agents." : "Needs OMP or Antigravity (its agy program) on this PC.";
     }
     const parts: HTMLElement[] = [back, element("h3", "", "Agents"),
       element("div", "start-cards", ...here.map((m) => this.memberCard(m, agents.find((a) => a.crew?.id === m.id))), hire)];
@@ -277,7 +304,7 @@ export class Projects {
     state.dataset.doing = agent?.asleep || agent?.resting ? "" : agent?.doing ?? "";
     one.querySelector(".start-text")!.append(state);
     one.classList.toggle("rests", m.resting);
-    one.title = `${m.job}${m.by ? `\n\nCreated by ${m.by}` : ""}`;
+    one.title = `${m.job}\n\nRuns in ${PROGRAMS[m.program as Program]?.name ?? "OMP"}${m.by ? `\n\nCreated by ${m.by}` : ""}`;
     const edit = button("start-edit", () => this.edit(this.project!, m));
     edit.title = "Change it, read its notes, or let it go";
     edit.setAttribute("aria-label", `${edit.title}: ${m.name}`);
@@ -289,7 +316,7 @@ export class Projects {
   private edit(p: Project, m?: Member): void {
     this.isEditing = true;
     this.host.note("");
-    const fields = aboutForm(m ?? { name: "", icon: ICONS[0], job: "" });
+    const fields = aboutForm(m ? { ...m, program: m.program || "omp" } : { name: "", icon: ICONS[0], job: "", program: "" });
     const close = () => { this.isEditing = false; this.load(); };
     let role = "";
     const starts = element("div", "starts");
@@ -301,7 +328,7 @@ export class Projects {
         const now = fields.get();
         // What the user wrote themselves stays.
         const isOurs = (text: string, of: (r: Role) => string) => !text || roles.some((o) => of(o) === text);
-        fields.set({ icon: r?.icon ?? ICONS[0], name: isOurs(now.name, (o) => o.name) ? r?.name ?? "" : now.name, job: isOurs(now.job, (o) => o.about) ? r?.about ?? "" : now.job });
+        fields.set({ ...now, icon: r?.icon ?? ICONS[0], name: isOurs(now.name, (o) => o.name) ? r?.name ?? "" : now.name, job: isOurs(now.job, (o) => o.about) ? r?.about ?? "" : now.job });
       };
       starts.append(...[undefined, ...roles].map((r) => {
         const chip: HTMLButtonElement = button("start-chip", () => pick(r, chip), r ? `${r.icon} ${r.name}` : "From scratch");
@@ -324,7 +351,7 @@ export class Projects {
     }
     const form = element<HTMLFormElement>("form", "start-form",
       ...(starts.childElementCount ? [element("div", "start-field", element("span", "", "Begin with"), starts)] : []), ...fields.parts, buttons,
-      ...(m ? [element("small", "form-note", "A change to its job goes into its next chat.")] : []));
+      ...(m ? [element("small", "form-note", "A change to its job, or to what it runs in, goes into its next chat.")] : []));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const about = fields.get();

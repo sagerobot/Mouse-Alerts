@@ -312,7 +312,7 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 
 ## Lasting agents
 
-`crew.rs`, brief in `roles/crew.md`: a name, a job and notes in one project, kept in `crew.json` and `crew\<id>.md`. OMP only.
+`crew.rs`, brief in `roles/crew.md`: a name, a job and notes in one project, kept in `crew.json` and `crew\<id>.md`. It runs in `program`: OMP or Antigravity.
 
 - **Its chats come and go.** `chats` has all of them, `chat` the one it goes on with; none after the user ended it. Then its session
   for the pages is `crew:<id>`, whose page is that of My PC (`goHome`, `Home`). Each new chat gets a new brief: job, others, notes.
@@ -322,6 +322,20 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
   `hire` in it (`renderAsk` makes the card), and after a yes `ModMessage::Hire`. `know` becomes the first notes of the new one.
 - The group chat lists them all with their jobs, also those that sleep or rest.
 - `project:<folder>` as a session means the project's page, for its drawer.
+
+## Antigravity, and other programs that speak ACP
+
+They run in the background like OMP, and to the app they look like an OMP.
+
+- `acp.rs` runs in the host (`--host-acp`) and translates between the Agent Client Protocol and the lines `omp.rs` knows. Another
+  program is a line in `KINDS`, an `Agent` in `transcript`, and its own way to take extra instructions (`_meta` in `open_session`).
+- It writes the chat down in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
+  program's own id of the chat (`own`), to go on with it.
+- They have no extension of ours, so `speak_for` in `omp.rs` does what it would: status, alerts and approvals.
+- Our tools come from `tools.rs` (`--tools`), an MCP server the agent starts itself. Antigravity gives up on a tool after 3 minutes,
+  so the hire card answers with a message when the user takes longer.
+- Antigravity takes no message while an approval is open; `held` keeps it until then.
+- Not there: Keep warm, taking turns with heavy work, and a bubble for an `agy` in a terminal.
 
 ## My PC
 

@@ -1,6 +1,9 @@
 //! The OMP sessions that run without a terminal. Each has a host (`host.rs`) that keeps it alive; this talks
 //! to them: starts and ends them, sends what the user writes, and follows what the agent says as it says it.
 //! Alerts, questions and most approvals come from our extension inside OMP, as they do in a terminal.
+//!
+//! Other agent programs look like an OMP from here, thanks to `acp.rs`. They have no extension, so for those this does
+//! what it would do (`speak_for`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +19,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use tokio::net::windows::named_pipe::ClientOptions;
 use tokio::sync::{mpsc, oneshot, Notify};
 
-use crate::host::{END, FLAG, PIPE};
+use crate::acp::{Kind, Setup};
+use crate::host::{ACP_FLAG, END, FLAG, PIPE};
 use crate::settings_window::AppState;
 
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -30,6 +34,8 @@ const LEAVE: Duration = Duration::from_secs(20);
 const FRAME: Duration = Duration::from_millis(80);
 /// How long our extension may take to list an approval that OMP asks us about too.
 const LISTED: Duration = Duration::from_millis(1500);
+/// When a question that has to be answered was not.
+const ASK_AGAIN: Duration = Duration::from_secs(30);
 const OUTPUT_CHARS: usize = 1500;
 const MOST_NOTES: usize = 20;
 
@@ -37,9 +43,12 @@ const MOST_NOTES: usize = 20;
 pub struct Omps(Mutex<Vec<Arc<Omp>>>);
 
 struct Omp {
+    /// Which program it is, if it isn't OMP.
+    kind: Option<&'static Kind>,
     /// The session it was started with; its host's pipe is called after it.
     key: String,
     folder: String,
+    pid: u32,
     to: mpsc::UnboundedSender<String>,
     calls: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     live: Mutex<Live>,
@@ -194,11 +203,11 @@ impl Omp {
         let _ = self.to.send(args.to_string());
         let answer = tokio::time::timeout(within, rx).await;
         self.calls.lock().unwrap().remove(&id);
-        let answer = answer.map_err(|_| "OMP doesn't answer.")?.map_err(|_| "That agent has stopped.")?;
+        let answer = answer.map_err(|_| format!("{} doesn't answer.", self.name()))?.map_err(|_| "That agent has stopped.")?;
         if answer["success"] == true {
             return Ok(answer["data"].clone());
         }
-        Err(answer["error"].as_str().unwrap_or("OMP refused that.").to_string())
+        Err(answer["error"].as_str().unwrap_or("It refused that.").to_string())
     }
 
     async fn look(&self) -> Result<(), String> {
@@ -206,6 +215,10 @@ impl Omp {
         self.live.lock().unwrap().state(&state);
         self.changed.notify_one();
         Ok(())
+    }
+
+    fn name(&self) -> &'static str {
+        self.kind.map_or("OMP", |k| k.name)
     }
 
     fn session(&self) -> String {
@@ -221,6 +234,19 @@ fn find(app: &AppHandle, session: &str) -> Option<Arc<Omp>> {
 /// Whether `session` runs here, without a terminal.
 pub fn has(app: &AppHandle, session: &str) -> bool {
     find(app, session).is_some()
+}
+
+/// The program that `session` runs in, or ran: `omp`, `claude` or one of `acp::KINDS`.
+pub fn program_of(app: &AppHandle, session: &str) -> &'static str {
+    use server::transcript::Agent;
+    if let Some(omp) = find(app, session) {
+        return omp.kind.map_or("omp", |k| k.id);
+    }
+    match crate::chat::homes().and_then(|h| h.find(session)) {
+        Some((Agent::Claude, _)) => "claude",
+        Some((Agent::Antigravity, _)) => "antigravity",
+        _ => "omp",
+    }
 }
 
 /// The folder `session` was started in, if it runs here.
@@ -275,8 +301,8 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
 
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Start OMP in `folder`, or go on with `session` there. With an `opener` it speaks first. Returns the session.
-async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: Option<&str>) -> Result<String, String> {
+/// Start `program` in `folder`, or go on with `session` there. With an `opener` it speaks first. Returns the session.
+async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: Option<&str>, program_id: &str) -> Result<String, String> {
     if let Some(session) = &session {
         if has(app, session) {
             return Ok(session.clone());
@@ -288,28 +314,45 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
     if !Path::new(folder).is_dir() {
         return Err(format!("The folder is gone: {folder}"));
     }
+    let key = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    if let Some(kind) = crate::acp::kind(program_id) {
+        let exe = program(kind.program).ok_or_else(|| format!("{} isn't installed on this PC.", kind.name))?;
+        let setup = Setup {
+            kind: kind.id.into(), file: crate::chat::homes().ok_or("no home folder")?.own.join(kind.id).join(format!("{key}.jsonl")),
+            brief: crate::roles::brief_of(&key), rule: crate::settings_window::rule_for_agents(app), opener: opener.map(|o| format!("{o} Only read files for that: every command you run now is one the user has to approve first.")),
+            notes: crate::crew::notes_for(app, &key).map(|(_, file)| file),
+        };
+        let setup = serde_json::to_string(&setup).map_err(|e| e.to_string())?;
+        return launch(app, folder, &key, exe, ACP_FLAG, |host| { host.arg(setup); }).await;
+    }
     let omp = program("omp").ok_or("OMP isn't installed on this PC.")?;
     if !crate::settings_window::has_omp_addon(app) {
         return Err("First connect OMP in the settings, under Agents.".into());
     }
-    let key = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    launch(app, folder, &key, omp, opener).await
+    let options = crate::pc::options(folder)?;
+    launch(app, folder, &key, omp, FLAG, |host| {
+        host.args(crate::roles::brief_of(&key).map(|b| format!("--append-system-prompt={}", b.display())))
+            .args(options).envs(crate::pc::notes_for(folder)).envs(crate::crew::notes_for(app, &key))
+            .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))); // for our extension in OMP
+    }).await
 }
 
 /// Start a chat that has its id already, as its brief is kept under it.
-pub async fn start_new(app: &AppHandle, folder: &str, session: String, opener: Option<&str>) -> Result<String, String> {
+pub async fn start_new(app: &AppHandle, folder: &str, session: String, opener: Option<&str>, program: &str) -> Result<String, String> {
     let _turn = ONE_AT_A_TIME.lock().await;
-    start(app, folder, Some(session), opener).await
+    start(app, folder, Some(session), opener, program).await
 }
 
-async fn launch(app: &AppHandle, folder: &str, key: &str, omp: PathBuf, opener: Option<&str>) -> Result<String, String> {
+/// `flag` says how the host treats `exe`, and `more` adds what else it needs.
+async fn launch(
+    app: &AppHandle, folder: &str, key: &str, exe: PathBuf, flag: &str, more: impl FnOnce(&mut std::process::Command),
+) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     let host = tauri::async_runtime::spawn_blocking(host_program).await.map_err(|e| e.to_string())??;
-    command(host).arg(FLAG).arg(key).arg(omp).arg(folder)
-        .args(crate::roles::brief_of(key).map(|b| format!("--append-system-prompt={}", b.display())))
-        .args(crate::pc::options(folder)?).envs(crate::pc::notes_for(folder)).envs(crate::crew::notes_for(app, key))
-        .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))) // for our extension in OMP
-        .current_dir(dirs::home_dir().unwrap_or_default()) // or it would keep `folder` from being moved
+    let mut host = command(host);
+    host.arg(flag).arg(key).arg(exe).arg(folder);
+    more(&mut host);
+    host.current_dir(dirs::home_dir().unwrap_or_default()) // or it would keep `folder` from being moved
         .creation_flags(CREATE_NO_WINDOW)
         .spawn().map_err(|e| format!("Couldn't start it: {e}"))?;
     let omp = connect(app, key, CONNECT).await?;
@@ -343,8 +386,9 @@ async fn connect(app: &AppHandle, key: &str, within: Duration) -> Result<Arc<Omp
         }
     });
     let omp = Arc::new(Omp {
+        kind: hello["agent"].as_str().and_then(crate::acp::kind),
         key: key.into(), folder: hello["folder"].as_str().unwrap_or_default().into(), to, calls: Mutex::default(),
-        live: Mutex::default(), asking: Mutex::default(), changed: Notify::new(),
+        pid: hello["pid"].as_u64().unwrap_or_default() as u32, live: Mutex::default(), asking: Mutex::default(), changed: Notify::new(),
     });
     let (ended, end) = oneshot::channel();
     tauri::async_runtime::spawn({
@@ -372,9 +416,10 @@ async fn connect(app: &AppHandle, key: &str, within: Duration) -> Result<Arc<Omp
         return Err(told.or(error).unwrap_or(e));
     }
     app.state::<Omps>().0.lock().unwrap().push(omp.clone());
-    let project = crate::icons::root(Path::new(&omp.folder));
-    let project = project.file_name().map_or_else(|| omp.folder.clone(), |n| n.to_string_lossy().into_owned());
-    crate::dock::add(app, &omp.session(), &project, hello["pid"].as_u64().unwrap_or_default() as u32);
+    crate::dock::add(app, &omp.session(), &project_name(&omp.folder), omp.pid);
+    if omp.kind.is_some() && omp.live.lock().unwrap().working && omp.asking.lock().unwrap().is_empty() {
+        report(app, &omp, AgentState::Working);
+    }
     if let Ok(all) = omp.call("get_available_commands", json!({}), ANSWER).await {
         omp.live.lock().unwrap().commands = all["commands"].as_array().cloned().unwrap_or_default();
     }
@@ -383,7 +428,7 @@ async fn connect(app: &AppHandle, key: &str, within: Duration) -> Result<Arc<Omp
 
 fn why(exit: &Value) -> String {
     match exit["error"].as_str().unwrap_or_default() {
-        "" => "OMP stopped right away.".into(),
+        "" => "It stopped right away.".into(),
         error => error.to_string(),
     }
 }
@@ -408,7 +453,10 @@ fn take_in(app: &AppHandle, omp: &Arc<Omp>, frame: Value) {
             }
         }
         "extension_ui_request" => asked(app, omp, frame),
-        _ => {
+        kind => {
+            if omp.kind.is_some() && matches!(kind, "agent_start" | "agent_end") {
+                speak_for(app, omp, &frame);
+            }
             let is_stale = omp.live.lock().unwrap().event(&frame);
             omp.changed.notify_one();
             if is_stale {
@@ -417,6 +465,88 @@ fn take_in(app: &AppHandle, omp: &Arc<Omp>, frame: Value) {
             }
         }
     }
+}
+
+// ---- for a program without our extension ----
+
+fn report(app: &AppHandle, omp: &Omp, state: AgentState) {
+    use server::Presenter;
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let title = omp.live.lock().unwrap().name.clone();
+    crate::presenter::TauriPresenter { app: app.clone() }.status(AgentStatus {
+        session_id: omp.session(), state, at, project: project_name(&omp.folder), title, pid: omp.pid,
+    });
+}
+
+/// It began with a message of the user, or is done.
+fn speak_for(app: &AppHandle, omp: &Arc<Omp>, event: &Value) {
+    use server::Presenter;
+    let presenter = crate::presenter::TauriPresenter { app: app.clone() };
+    let session = omp.session();
+    if event["type"] == "agent_start" {
+        presenter.prompted(&session);
+        return report(app, omp, AgentState::Working);
+    }
+    report(app, omp, AgentState::Idle);
+    if event["aborted"] == true {
+        return; // the user stopped it
+    }
+    let root = crate::icons::root(Path::new(&omp.folder));
+    let request = Request {
+        kind: RequestKind::Notification, session_id: session.clone(), project: project_name(&omp.folder), project_dir: root.to_string_lossy().into_owned(),
+        summary: format!("{} is waiting for you", omp.name()), last_message: event["last"].as_str().unwrap_or_default().into(),
+        can_reply: true, can_attach: true, ..Default::default()
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn({
+        let app = app.clone();
+        async move {
+            let cfg = app.state::<AppState>().config.lock().unwrap().clone();
+            server::handle_request(request, &cfg, None, &crate::presenter::TauriPresenter { app: app.clone() }).await;
+        }
+    });
+    // What the user types in the alert.
+    let omp = omp.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let answer = presenter.await_reply(session.clone()).await;
+            if answer.again {
+                continue;
+            }
+            if let Some(text) = answer.reply {
+                if let Err(e) = send(&omp, &text, &answer.pictures).await {
+                    omp.live.lock().unwrap().note(&format!("Your answer didn't arrive. {e}"), true);
+                    omp.changed.notify_one();
+                }
+            }
+            return;
+        }
+    });
+}
+
+/// It wants to do something the user has to agree to.
+fn approval(omp: &Omp, dialog: &Value) -> Request {
+    let text = |key: &str| dialog[key].as_str().unwrap_or_default().to_string();
+    Request {
+        kind: RequestKind::Approval, session_id: omp.session(), tool: text("tool"), summary: text("summary"), detail: text("detail"),
+        for_session: text("session"), project: project_name(&omp.folder), patient: true,
+        project_dir: crate::icons::root(Path::new(&omp.folder)).to_string_lossy().into_owned(), ..Default::default()
+    }
+}
+
+/// What to tell it when the user has answered that; nothing if they haven't.
+fn decided(dialog: &Value, response: &protocol::Response) -> Option<Value> {
+    let decision = match response.decision {
+        Decision::Allow if response.answers.first().is_some_and(|a| a == "session") => "session",
+        Decision::Allow => "allow",
+        Decision::Deny => "deny",
+        Decision::Ask => return None,
+    };
+    Some(json!({ "type": "extension_ui_response", "id": dialog["id"], "decision": decision }))
+}
+
+fn project_name(folder: &str) -> String {
+    crate::icons::root(Path::new(folder)).file_name().map_or_else(|| folder.into(), |n| n.to_string_lossy().into_owned())
 }
 
 /// Pass on to the chat what is new, while it shows this session.
@@ -490,13 +620,40 @@ fn reply_to(dialog: &Value, answer: &str) -> (Value, Option<String>) {
     (reply, None)
 }
 
+/// One of its approvals is off the screen.
+fn answered(app: &AppHandle, omp: &Omp) {
+    if omp.kind.is_some() && omp.asking.lock().unwrap().is_empty() {
+        report(app, omp, AgentState::Working);
+    }
+}
+
 fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
     let id = dialog["id"].as_str().unwrap_or_default().to_string();
     match dialog["method"].as_str().unwrap_or_default() {
         "cancel" => {
             if let Some(asked) = dialog["targetId"].as_str().and_then(|id| omp.asking.lock().unwrap().remove(id)) {
                 asked.abort();
+                answered(app, omp);
             }
+        }
+        "approval" => {
+            let request = approval(omp, &dialog);
+            let (to, asker) = (app.clone(), omp.clone());
+            let task = tauri::async_runtime::spawn(async move {
+                let cfg = to.state::<AppState>().config.lock().unwrap().clone();
+                let presenter = crate::presenter::TauriPresenter { app: to.clone() };
+                let reply = loop {
+                    match decided(&dialog, &server::handle_request(request.clone(), &cfg, None, &presenter).await) {
+                        Some(reply) => break reply,
+                        None => tokio::time::sleep(ASK_AGAIN).await,
+                    }
+                };
+                asker.asking.lock().unwrap().remove(dialog["id"].as_str().unwrap_or_default());
+                let _ = asker.to.send(reply.to_string());
+                answered(&to, &asker);
+            });
+            omp.asking.lock().unwrap().insert(id, task);
+            report(app, omp, AgentState::Waiting);
         }
         "notify" => {
             let message = dialog["message"].as_str().unwrap_or_default();
@@ -526,7 +683,7 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
                 let project = crate::icons::root(Path::new(&asker.folder));
                 let request = Request {
                     kind: RequestKind::Question, session_id: session, summary: "OMP has a question for you".into(),
-                    project: project.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    project: project_name(&asker.folder),
                     project_dir: project.to_string_lossy().into_owned(), questions: vec![question], patient: true,
                     ..Default::default()
                 };
@@ -536,7 +693,7 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
                     let response = server::handle_request(request.clone(), &cfg, None, &presenter).await;
                     match (response.decision, response.answers.into_iter().next()) {
                         (Decision::Allow, Some(answer)) => break answer,
-                        _ => tokio::time::sleep(Duration::from_secs(30)).await,
+                        _ => tokio::time::sleep(ASK_AGAIN).await,
                     }
                 };
                 asker.asking.lock().unwrap().remove(&id);
@@ -622,7 +779,8 @@ pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>) 
     }
     let started = {
         let _turn = ONE_AT_A_TIME.lock().await;
-        start(&app, &folder, session, None).await?
+        let program = session.as_deref().map_or("omp", |s| program_of(&app, s));
+        start(&app, &folder, session, None, program).await?
     };
     if is_pc {
         crate::pc::is_now(&app, &started);
@@ -652,7 +810,7 @@ pub async fn open_in_terminal(app: AppHandle, session: String, folder: String, a
     if !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || !Path::new(&folder).is_dir() {
         return Err("Its folder is gone.".into());
     }
-    if crate::pc::is_its(&folder) {
+    if crate::pc::is_its(&folder) || crate::acp::kind(program_of(&app, &session)).is_some() {
         return Err("This one only runs here.".into());
     }
     if has(&app, &session) {

@@ -149,7 +149,7 @@ async fn start(app: &AppHandle) -> Result<String, String> {
     let folder = make_folder()?;
     let session = uuid::Uuid::new_v4().to_string();
     crate::roles::write_brief(&session, &brief(&folder))?;
-    let session = crate::omp::start_new(app, &folder.to_string_lossy(), session, None).await?;
+    let session = crate::omp::start_new(app, &folder.to_string_lossy(), session, None, "omp").await?;
     is_now(app, &session);
     Ok(session)
 }

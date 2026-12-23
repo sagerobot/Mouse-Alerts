@@ -268,8 +268,8 @@ impl Room {
 #[derive(Default)]
 pub struct Rooms {
     all: Mutex<HashMap<String, Room>>,
-    /// The sessions known to be OMP's, or not.
-    are_omp: Mutex<HashMap<String, bool>>,
+    /// The sessions known to be of a program that can be in a room, or not.
+    can_join: Mutex<HashMap<String, bool>>,
     /// Who just answered here, so that no box says it is done.
     told: Mutex<HashSet<String>>,
 }
@@ -286,17 +286,17 @@ fn file(project: &str) -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("mouse-alerts").join("rooms").join(format!("{project}.json")))
 }
 
-fn is_omp(app: &AppHandle, session: &str) -> bool {
+fn can_be_in(app: &AppHandle, session: &str) -> bool {
     if crate::omp::has(app, session) {
         return true;
     }
     let known = app.state::<Rooms>();
-    let mut known = known.are_omp.lock().unwrap();
+    let mut known = known.can_join.lock().unwrap();
     if let Some(is) = known.get(session) {
         return *is;
     }
     let Some((agent, _)) = crate::chat::homes().and_then(|h| h.find(session)) else { return false }; // no file yet
-    let is = agent == server::transcript::Agent::Omp;
+    let is = agent != server::transcript::Agent::Claude;
     known.insert(session.into(), is);
     is
 }
@@ -304,7 +304,7 @@ fn is_omp(app: &AppHandle, session: &str) -> bool {
 /// The agents that can be in the room of `project`, in the order the dock has them.
 fn members(app: &AppHandle, project: &str) -> Vec<Member> {
     let lasting = crate::crew::in_project(app, project);
-    let mut all: Vec<Member> = crate::dock::of_project(app, project).into_iter().filter(|(session, ..)| is_omp(app, session))
+    let mut all: Vec<Member> = crate::dock::of_project(app, project).into_iter().filter(|(session, ..)| can_be_in(app, session))
         .map(|(session, title, _)| Member { role: crate::roles::role_of(&session), session, title, job: String::new() }).collect();
     for m in lasting {
         let (role, job) = (Some((m.role.clone(), m.name.clone())), short(&m.job));

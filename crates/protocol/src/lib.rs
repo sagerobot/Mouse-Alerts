@@ -87,7 +87,7 @@ pub enum ModMessage {
     /// `session`. Gets a [`Told`] with its session, if it is known yet.
     OpenChat { folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String },
     /// The user agreed to hire a lasting agent in `folder`; `know` is what it should be told. Gets a [`Told`].
-    Hire { session_id: String, folder: String, name: String, icon: String, job: String, #[serde(default)] know: String },
+    Hire { session_id: String, folder: String, name: String, icon: String, job: String, #[serde(default)] know: String, #[serde(default)] program: String },
     /// The agent says something in the group chat of its project. Gets a [`Told`].
     Say { session_id: String, text: String },
     /// The agent, in process `pid`, is about to change these files, given from the project's folder. Gets a [`Told`], with
@@ -202,6 +202,8 @@ pub struct HireCard {
     pub icon: String,
     pub job: String,
     pub why: String,
+    /// What it would run in; empty: OMP.
+    pub program: String,
 }
 
 /// One question; an agent can ask several at once.

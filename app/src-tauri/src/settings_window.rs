@@ -273,6 +273,11 @@ fn home_dir() -> Result<std::path::PathBuf, String> {
     dirs::home_dir().ok_or_else(|| "Could not locate your home folder".to_string())
 }
 
+/// The same, for an agent that doesn't get it from an add-on.
+pub fn rule_for_agents(app: &tauri::AppHandle) -> String {
+    agent_rule(&app.state::<AppState>().config.lock().unwrap()).unwrap_or_default()
+}
+
 /// What to tell agents, going by the settings: nothing of choices if the box wouldn't show the buttons.
 fn agent_rule(cfg: &classify::Config) -> Option<String> {
     let choices = (cfg.agent_choices && cfg.quick_reply.enabled).then(|| CHOICES_RULE.to_string());

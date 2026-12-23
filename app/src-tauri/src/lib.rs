@@ -3,6 +3,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, PhysicalPosition};
 
+pub mod acp;
 mod addon;
 mod boxlog;
 mod chat;
@@ -26,6 +27,7 @@ mod roles;
 mod room;
 mod settings_window;
 mod store;
+pub mod tools;
 mod updater;
 mod jobs;
 mod load;

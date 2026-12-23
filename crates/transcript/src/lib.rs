@@ -34,6 +34,8 @@ pub use past::Past;
 pub enum Agent {
     Omp,
     Claude,
+    /// Its chats are written down by our own host (`acp.rs`), in OMP's form but without going back.
+    Antigravity,
 }
 
 /// Where the agents keep their files.
@@ -43,6 +45,8 @@ pub struct Homes {
     pub omp: PathBuf,
     /// `~/.claude`
     pub claude: PathBuf,
+    /// Those we keep for an agent: a folder for each program.
+    pub own: PathBuf,
 }
 
 impl Homes {
@@ -55,6 +59,10 @@ impl Homes {
         let claude = format!("{session}.jsonl");
         if let Some(file) = folders(self.claude.join("projects")).map(|dir| dir.join(&claude)).find(|f| f.is_file()) {
             return Some((Agent::Claude, file));
+        }
+        let ours = self.own.join("antigravity").join(&claude);
+        if ours.is_file() {
+            return Some((Agent::Antigravity, ours));
         }
         let omp = format!("_{session}.jsonl");
         folders(self.omp.join("sessions")).flat_map(folders)
@@ -710,7 +718,7 @@ impl Transcript {
                     (name.to_string(), about["finished"] == true)
                 }
                 // Its report is written when it is done; it can be put to work again after that.
-                Agent::Omp => {
+                Agent::Omp | Agent::Antigravity => {
                     let reported = modified(&file.with_extension("md"));
                     (spaced(&file.file_stem().unwrap_or_default().to_string_lossy()),
                      reported.is_some_and(|r| touched < r + Duration::from_secs(2)) || has_exited(&file))

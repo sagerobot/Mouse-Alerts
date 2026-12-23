@@ -15,7 +15,7 @@ export type Ask = {
   /** What saying yes for the rest of the session would allow; empty when that isn't offered. */
   forSession: string;
   /** It suggests a lasting agent: `HireCard` in `protocol`. */
-  hire?: { name: string; icon: string; job: string; why: string } | null;
+  hire?: { name: string; icon: string; job: string; why: string; program: string } | null;
 };
 
 export type Answer = (decision: "allow" | "deny", answers: string[]) => Promise<void>;
@@ -59,7 +59,7 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
     };
     const hire = button(`Hire ${about.name}`.slice(0, 30), "ma-btn-allow", () => {
       const now = fields.get();
-      return ["hire", now.icon, now.name, now.job];
+      return ["hire", now.icon, now.name, now.job, now.program];
     });
     const check = () => {
       const now = fields.get();

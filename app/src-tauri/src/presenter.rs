@@ -326,10 +326,10 @@ impl Presenter for TauriPresenter {
         Box::pin(async move { Told { error: crate::chat::chat_write(app, session, text, Vec::new()).await.err(), ..Default::default() } })
     }
 
-    fn hire(&self, session: String, folder: String, name: String, icon: String, job: String, know: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn hire(&self, session: String, folder: String, name: String, icon: String, job: String, know: String, program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            let ask = crate::crew::Hire { folder, name, icon, job, know, by_session: session, ..Default::default() };
+            let ask = crate::crew::Hire { folder, name, icon, job, know, program, by_session: session, ..Default::default() };
             match crate::crew::hire(&app, ask).await {
                 Ok(m) => Told { text: format!("{} is here now, with a bubble of its own. In the group chat it is @{}.", m.name, crate::room::as_name(&m.name)), error: None },
                 Err(e) => Told { error: Some(e), ..Default::default() },

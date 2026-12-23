@@ -33,7 +33,7 @@ classify  = { path = "../../crates/classify" }
 server    = { path = "../../crates/server" }
 foreground = { path = "../../crates/foreground" }
 turns      = { path = "../../crates/turns" }
-tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time", "process", "net", "io-util", "fs", "macros"] }
+tokio     = { version = "1", features = ["rt-multi-thread", "sync", "time", "process", "net", "io-util", "io-std", "fs", "macros"] }
 open      = "5"
 base64    = "0.22"
 uuid      = { version = "1", features = ["v4"] }

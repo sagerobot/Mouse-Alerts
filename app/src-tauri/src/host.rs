@@ -1,4 +1,4 @@
-//! Keeps one OMP running without a terminal. This is a process of its own (a copy of this program, see
+//! Keeps one agent (OMP, or one that `acp.rs` translates for) running without a terminal. This is a process of its own (a copy of this program, see
 //! `omp.rs`), so that the agent goes on working while the app restarts or is replaced.
 //!
 //! It passes lines between OMP (`--mode rpc-ui`: a line of JSON per message, both ways) and whoever is
@@ -14,8 +14,12 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc;
 
+use crate::acp::Setup;
+
 /// How to start this program as a host: `--host <session> <omp.exe> <folder> [<what else to tell OMP>...]`.
 pub const FLAG: &str = "--host";
+/// The same for another agent program: `--host-acp <session> <program> <folder> <what `acp::Setup` says>`.
+pub const ACP_FLAG: &str = "--host-acp";
 pub const PIPE: &str = r"\\.\pipe\mouse-alerts-omp-";
 /// What the app sends to end the session.
 pub const END: &str = r#"{"type":"host_end"}"#;
@@ -27,11 +31,32 @@ const LEAVE: Duration = Duration::from_secs(15);
 const LINGER: Duration = Duration::from_secs(15);
 const ERROR_CHARS: usize = 1000;
 
-pub fn run(mut args: impl Iterator<Item = String>) {
-    let (Some(session), Some(omp), Some(folder)) = (args.next(), args.next(), args.next()) else { return };
+pub fn run(mut args: impl Iterator<Item = String>, is_acp: bool) {
+    let (Some(session), Some(program), Some(folder)) = (args.next(), args.next(), args.next()) else { return };
+    let setup = if is_acp {
+        let Some(setup) = args.next().and_then(|s| serde_json::from_str(&s).ok()) else { return };
+        Some(setup)
+    } else {
+        None
+    };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     if let Ok(runtime) = runtime {
-        runtime.block_on(host(&session, &omp, &folder, args.collect()));
+        runtime.block_on(host(&session, &program, &folder, args.collect(), setup));
+    }
+}
+
+/// Where what the app says goes. The agent ends when this does.
+enum Agent {
+    Omp(ChildStdin),
+    Acp(mpsc::UnboundedSender<Vec<u8>>),
+}
+
+impl Agent {
+    async fn hear(&mut self, line: Vec<u8>) {
+        match self {
+            Agent::Omp(stdin) => { write(stdin, &line).await; }
+            Agent::Acp(to) => { let _ = to.send(line); }
+        }
     }
 }
 
@@ -41,7 +66,7 @@ struct Open(Vec<(String, Vec<u8>)>);
 
 impl Open {
     fn from_omp(&mut self, line: &[u8]) {
-        const DIALOGS: [&str; 5] = ["select", "confirm", "input", "editor", "ask"];
+        const DIALOGS: [&str; 6] = ["select", "confirm", "input", "editor", "ask", "approval"];
         if !line.starts_with(br#"{"type":"extension_ui_request""#) {
             return;
         }
@@ -64,13 +89,17 @@ impl Open {
     }
 }
 
-async fn host(session: &str, omp: &str, folder: &str, options: Vec<String>) {
+async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, setup: Option<Setup>) {
     let name = format!("{PIPE}{session}");
     // Whoever has the name first runs the session: a second host for it must not start another OMP.
     let Ok(mut pipe) = ServerOptions::new().first_pipe_instance(true).create(&name) else { return };
-    let started = Command::new(omp)
-        .args(["--mode", "rpc-ui", "--session-id", session])
-        .args(options)
+    let kind = setup.as_ref().and_then(|s| crate::acp::kind(&s.kind));
+    let mut command = Command::new(program);
+    match kind {
+        Some(kind) => command.args(kind.args),
+        None => command.args(["--mode", "rpc-ui", "--session-id", session]).args(options),
+    };
+    let started = command
         .current_dir(folder)
         .env("MOUSE_ALERTS_BACKGROUND", "1")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
@@ -78,11 +107,17 @@ async fn host(session: &str, omp: &str, folder: &str, options: Vec<String>) {
         .spawn();
     let mut child = match started {
         Ok(child) => child,
-        Err(e) => return say_goodbye(pipe, &format!("OMP didn't start: {e}")).await,
+        Err(e) => return say_goodbye(pipe, &format!("{} didn't start: {e}", kind.map_or("OMP", |k| k.name))).await,
     };
-    let hello = json!({ "type": "host", "pid": child.id(), "folder": folder }).to_string();
-    let mut stdin = child.stdin.take();
-    let mut said = lines(child.stdout.take().unwrap());
+    let hello = json!({ "type": "host", "pid": child.id(), "folder": folder, "agent": kind.map(|k| k.id) }).to_string();
+    let (stdin, said) = (child.stdin.take().unwrap(), lines(child.stdout.take().unwrap()));
+    let (mut said, mut agent) = match setup {
+        Some(setup) => {
+            let (said, to) = crate::acp::speak(setup, session, folder, stdin, said);
+            (said, Agent::Acp(to))
+        }
+        None => (said, Agent::Omp(stdin)),
+    };
     let mut errors = child.stderr.take().unwrap();
     let errors = tokio::spawn(async move {
         let mut tail = Vec::new();
@@ -130,12 +165,10 @@ async fn host(session: &str, omp: &str, folder: &str, options: Vec<String>) {
                 },
                 line = asked.recv() => match line {
                     None => is_there = false,
-                    Some(line) if line == END.as_bytes() => return leave(child, stdin, said).await,
+                    Some(line) if line == END.as_bytes() => return leave(child, agent, said).await,
                     Some(line) => {
                         open.from_app(&line);
-                        if let Some(stdin) = &mut stdin {
-                            write(stdin, &line).await;
-                        }
+                        agent.hear(line).await;
                     }
                 },
             }
@@ -161,8 +194,8 @@ async fn say_goodbye(mut pipe: NamedPipeServer, why: &str) {
 }
 
 /// End the session: OMP stops when its input does.
-async fn leave(mut child: Child, stdin: Option<ChildStdin>, mut said: mpsc::Receiver<Vec<u8>>) {
-    drop(stdin);
+async fn leave(mut child: Child, agent: Agent, mut said: mpsc::Receiver<Vec<u8>>) {
+    drop(agent);
     let gone = async {
         while said.recv().await.is_some() {} // or it waits for us to read
         let _ = child.wait().await;

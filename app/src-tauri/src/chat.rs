@@ -45,7 +45,7 @@ pub struct Chats {
 pub fn homes() -> Option<Homes> {
     let home = dirs::home_dir()?;
     let at = |variable: &str, usual: &str| std::env::var_os(variable).map_or_else(|| home.join(usual), PathBuf::from);
-    Some(Homes { omp: at("PI_CODING_AGENT_DIR", ".omp/agent"), claude: at("CLAUDE_CONFIG_DIR", ".claude") })
+    Some(Homes { omp: at("PI_CODING_AGENT_DIR", ".omp/agent"), claude: at("CLAUDE_CONFIG_DIR", ".claude"), own: dirs::config_dir()?.join("mouse-alerts").join("chats") })
 }
 
 /// Look at what `session` has done up to now.
@@ -412,6 +412,7 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
     let folder = crate::omp::folder(&app, &session);
     let is_background = folder.is_some() || crate::crew::sleeps(&app, &session);
     let writable = writable || is_background;
+    let program = if folder.is_some() { crate::omp::program_of(&app, &session) } else { "omp" };
     let member = crate::crew::of(&app, &session).map(|m| format!("crew:{}", m.id));
     *app.state::<Chats>().shown.lock().unwrap() = session.clone();
     let to = app.clone();
@@ -436,7 +437,7 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
         Err(_) if is_background => return Ok(json!({
             "version": 0, "all": true, "items": [], "work": { "todos": [], "agents": [], "agents_done": 0 }, "writable": true,
             "quickReplies": null, "quickDefault": false, "unread": [], "away": false,
-            "asks": asks, "background": true, "agent": "omp", "folder": folder,
+            "asks": asks, "background": true, "agent": program, "folder": folder,
         })),
         looked => looked?,
     };
