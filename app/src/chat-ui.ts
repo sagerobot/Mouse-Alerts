@@ -58,6 +58,8 @@ export type News = {
   background?: boolean;
   agent?: "omp" | "claude";
   folder?: string;
+  /** It is with My PC. */
+  pc?: boolean;
   cache?: Cache | null;
   /** It is the group chat of a project. */
   room?: { members: Member[]; paused: boolean; clashes?: Clash[] };

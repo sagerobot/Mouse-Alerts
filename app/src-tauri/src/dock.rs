@@ -860,7 +860,7 @@ pub fn dock_clicks(app: AppHandle, only: Option<Vec<crate::viewer::Rect>>, feels
 #[tauri::command]
 pub async fn dock_open(app: AppHandle, session: String) -> Result<(), String> {
     if session == crate::pc::RESTING {
-        return crate::chat::chat_home(app, session).await; // the page starts it
+        return crate::chat::chat_home(app, session).await; // a new chat
     }
     if crate::chat::open(&app, &session).await? {
         seen(&app, &session);

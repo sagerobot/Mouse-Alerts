@@ -321,7 +321,8 @@ whose bubble is always first in the dock (setting `pc_agent`). While it doesn't 
 - **Its own tools** are in the OMP extension, only when `MOUSE_ALERTS_PC` is set: `tell_agent` (`ModMessage::Tell`, asks
   first), `open_chat` (`ModMessage::OpenChat`, doesn't ask: the new chat only says hello) and `keep_notes` (writes only
   `notes.md`, which goes into the brief of each new chat). `pc.md` also explains Mouse Alerts: keep it up to date.
-- It ends after an hour of rest and starts the next time with an empty chat.
+- It ends after an hour of rest. A chat that has ended stays ended: its bubble opens an empty page (`goHome("pc")` in
+  `chat.ts`, `here()` is `pc` there) with the earlier chats, and the first message starts a new one. **+ New chat** opens that page too.
 
 ## The PC meter
 

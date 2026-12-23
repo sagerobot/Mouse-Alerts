@@ -694,6 +694,7 @@ pub async fn past_chats(app: AppHandle) -> Result<Vec<Value>, String> {
             }
             past["exists"] = json!(exists);
             past["open"] = json!(is_open);
+            past["pc"] = json!(crate::pc::is_its(past["cwd"].as_str().unwrap_or_default()));
             past
         }).collect())
     };

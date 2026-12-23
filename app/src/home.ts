@@ -12,6 +12,8 @@ export type Past = {
   exists: boolean;
   /** It runs now. */
   open: boolean;
+  /** One with My PC. */
+  pc?: boolean;
 };
 
 const AGENTS = { omp: "OMP", claude: "Claude Code" };

@@ -17,7 +17,7 @@ use crate::settings_window::AppState;
 pub const RESTING: &str = "pc";
 /// Its bubble and the project of its chats are called after the folder.
 const NAME: &str = "My PC";
-/// Left alone for this long, it starts a new chat: by then going on with the old one costs a full read of it.
+/// Left alone for this long, it ends.
 const REST: Duration = Duration::from_secs(60 * 60);
 const TICK: Duration = Duration::from_secs(60);
 const NOTES_CHARS: usize = 8000;
@@ -137,8 +137,15 @@ fn make_folder() -> Result<PathBuf, String> {
     Ok(folder)
 }
 
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Start it with an empty chat.
 pub async fn fresh(app: &AppHandle) -> Result<String, String> {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    start(app).await
+}
+
+async fn start(app: &AppHandle) -> Result<String, String> {
     let folder = make_folder()?;
     let session = uuid::Uuid::new_v4().to_string();
     crate::roles::write_brief(&session, &brief(&folder))?;
@@ -147,21 +154,22 @@ pub async fn fresh(app: &AppHandle) -> Result<String, String> {
     Ok(session)
 }
 
-/// Have it running: in the chat it was in, or in a new one if that was a while ago. Returns its session.
+/// Start a new chat with it. Returns its session.
 #[tauri::command]
 pub async fn pc_start(app: AppHandle) -> Result<String, String> {
-    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    fresh(&app).await
+}
+
+/// The chat that runs, or a new one. A chat that has ended stays ended until the user goes on with it.
+pub async fn running(app: &AppHandle) -> Result<String, String> {
     let _turn = ONE_AT_A_TIME.lock().await;
-    let Some(last) = current(&app) else { return fresh(&app).await };
-    if crate::omp::has(&app, &last) {
-        crate::dock::hide(&app, &last, false);
-        return Ok(last);
+    match current(app).filter(|last| crate::omp::has(app, last)) {
+        Some(last) => {
+            crate::dock::hide(app, &last, false);
+            Ok(last)
+        }
+        None => start(app).await,
     }
-    let file = crate::chat::homes().and_then(|h| h.find(&last)).and_then(|(_, file)| file.metadata().ok()?.modified().ok());
-    if !file.is_some_and(|at| at.elapsed().is_ok_and(|ago| ago < REST)) {
-        return fresh(&app).await;
-    }
-    crate::omp::omp_start(app, dir().ok_or("no settings folder")?.to_string_lossy().into_owned(), Some(last)).await
 }
 
 /// Take its bubble away. The settings bring it back.
@@ -198,10 +206,17 @@ pub async fn run(app: AppHandle) {
     crate::dock::changed(&app);
     loop {
         tokio::time::sleep(TICK).await;
-        let Some(session) = current(&app).filter(|s| crate::omp::has(&app, s) && !crate::chat::is_showing(&app, s)) else { continue };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        if crate::dock::rests(&app, &session).is_some_and(|since| now.saturating_sub(Duration::from_millis(since)) > REST) {
-            let _ = crate::omp::end(&app, &session).await;
+        let current = current(&app);
+        for session in crate::dock::listed(&app) {
+            if !crate::omp::folder(&app, &session).is_some_and(|f| is_its(&f)) || crate::chat::is_showing(&app, &session) {
+                continue;
+            }
+            // One the user left for a new chat only had to finish, and to be read.
+            let rest = if current.as_ref() == Some(&session) { REST } else { Duration::ZERO };
+            if crate::dock::rests(&app, &session).is_some_and(|since| now.saturating_sub(Duration::from_millis(since)) > rest) {
+                let _ = crate::omp::end(&app, &session).await;
+            }
         }
     }
 }
