@@ -57,11 +57,15 @@ pub struct Acp {
     said: String,
     /// It prints its question too, which we did already.
     is_muted: bool,
+    /// OpenCode works a little differently.
+    is_opencode: bool,
+    /// What it called its steps at first: later that is what they do.
+    names: HashMap<String, String>,
     /// Its steps, and whether each is over.
     steps: HashMap<String, bool>,
     open: Vec<Open>,
-    /// What the user wrote while one was: it takes nothing until that is answered.
-    held: Vec<Vec<Value>>,
+    /// What it can't take yet, and whether the user wrote that: while something is open, or for OpenCode, while it works.
+    held: Vec<(Vec<Value>, bool)>,
     /// It was given an answer, but hasn't gone on yet.
     is_settling: bool,
     options: Value,
@@ -96,6 +100,23 @@ fn changes(old: &str, new: &str) -> String {
         .chain(new[before..new.len() - after].iter().map(|l| line('+', l)))
         .chain(old[end..].iter().take(AROUND).map(|l| line(' ', l)))
         .collect::<Vec<_>>().join("\n")
+}
+
+pub const TOO_OLD: &str = "This OpenCode is too old to run here. Open a terminal and type: opencode upgrade";
+
+/// Why OpenCode can't reach its model, from a line of its log: it tries again and again without a word.
+pub fn trouble(line: &str) -> Option<String> {
+    if !line.contains("message=\"stream error\"") || line.contains("small=true") {
+        return None; // small: it was only thinking of a title
+    }
+    let (_, why) = line.split_once("error.error=\"")?;
+    let why = why.split('"').next()?;
+    let why = match why.split_once(": ") {
+        Some((name, why)) if name.starts_with("AI_") => why,
+        _ => why,
+    };
+    let why = why.split(". ").next()?.trim_end_matches('.');
+    Some(format!("OpenCode keeps trying, but its model doesn't answer: {why}."))
 }
 
 /// What a step is, as OMP would have it: the tool, what it was given, and a few words.
@@ -133,10 +154,11 @@ impl Acp {
     pub fn new(setup: Setup, key: &str, folder: &str) -> Self {
         let name = kind(&setup.kind).map_or("The agent", |k| k.name);
         let (book, before) = Book::open(&setup.file);
+        let is_opencode = setup.kind == "opencode";
         Self {
             setup, name, key: key.into(), folder: folder.into(), book, is_begun: before.own.is_some(), own: before.own, is_ready: false, failed: None, early: Vec::new(),
             calls: HashMap::new(), last: 0, turns: 0, aborted: false, message: None, text: String::new(), said: String::new(),
-            is_muted: false, steps: HashMap::new(), open: Vec::new(), held: Vec::new(), is_settling: false, options: Value::Null, commands: Vec::new(), title: before.title, full: 0.0, out: Out::default(),
+            is_muted: false, is_opencode, names: HashMap::new(), steps: HashMap::new(), open: Vec::new(), held: Vec::new(), is_settling: false, options: Value::Null, commands: Vec::new(), title: before.title, full: 0.0, out: Out::default(),
         }
     }
 
@@ -171,6 +193,13 @@ impl Acp {
 
     fn answered(&mut self, call: Call, result: Result<&Value, &Value>) {
         match (call, result) {
+            // One from before it could go on with a chat gets stuck in other ways too.
+            (Call::Hello, Ok(it)) if self.is_opencode && it["agentCapabilities"]["sessionCapabilities"]["resume"].is_null() => {
+                self.failed = Some(TOO_OLD.into());
+                for asked in std::mem::take(&mut self.early) {
+                    self.asked(asked);
+                }
+            }
             (Call::Hello, Ok(_)) => self.open_session(),
             (Call::Session, Ok(session)) => {
                 self.options = session["configOptions"].clone();
@@ -228,7 +257,7 @@ impl Acp {
         let tools: Vec<Value> = self.setup.tools(&self.key, &self.folder)
             .map(|(exe, args)| json!({ "name": TOOLS, "command": exe, "args": args, "env": [] })).into_iter().collect();
         let mut params = json!({ "cwd": self.folder, "mcpServers": tools });
-        if !more.is_empty() {
+        if !more.is_empty() && !self.is_opencode { // that reads them itself: see `Setup::envs`
             params["_meta"] = json!({ "antigravity": { "systemPrompt": { "append": more } } });
         }
         match &self.own {
@@ -317,11 +346,30 @@ impl Acp {
         }
     }
 
+    /// `call` as Antigravity would tell it.
+    fn named(&self, call: &Value) -> Value {
+        let mut call = call.clone();
+        if let Some(name) = self.names.get(text(&call["toolCallId"])) {
+            if call["title"] == name.as_str() {
+                call["title"] = Value::Null; // that says no more than its name
+            }
+            call["name"] = json!(name.strip_prefix(TOOLS).map_or(name.as_str(), |n| n.trim_start_matches('_')));
+        }
+        call
+    }
+
     fn step(&mut self, call: &Value) {
         let id = text(&call["toolCallId"]).to_string();
+        if self.is_opencode && call["status"] == "pending" {
+            // It doesn't say yet what it is about to do, only with what.
+            self.names.insert(id, text(&call["title"]).into());
+            return;
+        }
+        let call = &self.named(call);
         let status = text(&call["status"]);
         let is_over = status == "completed" || status == "failed";
-        if status != "pending" {
+        // OpenCode says "in_progress" while it waits for the user too.
+        if is_over || (status != "pending" && !self.is_opencode) {
             self.is_settling = false;
             self.drop_open(|o| o.step == id); // answered some other way
         }
@@ -365,6 +413,7 @@ impl Acp {
             self.close(&id, false, String::new(), String::new());
         }
         self.steps.clear();
+        self.names.clear();
         self.drop_open(|_| true);
     }
 
@@ -375,18 +424,25 @@ impl Acp {
         let options = params["options"].as_array().cloned().unwrap_or_default();
         let raw = &call["rawInput"];
         // Our own tools only do what the user sees, and ask themselves where that is needed.
-        if raw["ServerName"] == TOOLS && call["name"] == "call_mcp_tool" {
+        let is_ours = self.names.get(text(&call["toolCallId"])).is_some_and(|n| n.strip_prefix(TOOLS).is_some_and(|n| n.starts_with('_')));
+        if is_ours || (raw["ServerName"] == TOOLS && call["name"] == "call_mcp_tool") {
             return self.choose(request, &options, &["allow_once", "allow_always"]);
         }
+        let call = &self.named(call);
         let (name, args, _) = step_of(call);
         let (tool, wants, detail) = match (text(&call["kind"]), name.as_str()) {
             ("execute", "bash") => ("PowerShell", "run a command".to_string(), command_of(call).to_string()),
+            _ if raw["directories"].is_array() => {
+                let folders: Vec<&str> = raw["directories"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+                (name.as_str(), "go outside the project".into(), format!("{}\n\nin {}", text(&call["title"]), folders.join(", ")))
+            }
             ("edit", _) => ("Edit", "change a file".into(), text(&args["path"]).to_string()),
             _ => (name.as_str(), format!("use {}", name.replace('_', " ")), if args.is_object() { format!("{args:#}") } else { text(&call["title"]).into() }),
         };
         self.last += 1;
         let id = format!("approval-{}", self.last);
-        let always = options.iter().find(|o| o["kind"] == "allow_always").map(|o| text(&o["name"]).to_string());
+        // OpenCode would remember that for good, in the whole project.
+        let always = options.iter().filter(|_| !self.is_opencode).find(|o| o["kind"] == "allow_always").map(|o| text(&o["name"]).to_string());
         let asked = json!({
             "id": id, "method": "approval", "tool": tool, "summary": format!("{} wants to {wants}", self.name), "detail": detail, "session": always,
         });
@@ -442,19 +498,23 @@ impl Acp {
         self.book.next_turn();
         let text = (!message.is_empty()).then(|| json!({ "type": "text", "text": message }));
         let content: Vec<Value> = text.into_iter().chain(images).collect();
-        if is_users {
-            self.is_begun = true;
-            self.book.user(&mut self.out, &content);
-        }
-        self.held.push(content);
+        self.is_begun |= is_users;
+        self.held.push((content, is_users));
         self.send_held();
     }
 
     fn send_held(&mut self) {
-        if !self.open.is_empty() || self.is_settling {
+        if !self.open.is_empty() || self.is_settling || (self.is_opencode && self.turns > 0) {
             return;
         }
-        for content in std::mem::take(&mut self.held) {
+        let mut held = std::mem::take(&mut self.held);
+        if self.is_opencode && !held.is_empty() {
+            self.held = held.split_off(1); // one at a time
+        }
+        for (content, is_users) in held {
+            if is_users {
+                self.book.user(&mut self.out, &content);
+            }
             self.send(content);
         }
     }
@@ -524,10 +584,11 @@ impl Translator for Acp {
                 self.respond(id, Ok(json!({})));
             }
             "abort_and_restore_queue" => {
-                self.held.clear();
+                let back = std::mem::take(&mut self.held);
+                let back: Vec<Value> = back.iter().map(|(c, _)| json!({ "text": text(&c[0]["text"]) })).collect();
                 self.drop_open(|_| true);
                 self.out.0.push(Line::Agent(json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": self.own } }).to_string()));
-                self.respond(id, Ok(json!({})));
+                self.respond(id, Ok(json!({ "steering": back })));
             }
             "get_model_picker" => {
                 let model = self.option("model").cloned().unwrap_or_default();
@@ -702,6 +763,56 @@ mod tests {
         t.app(json!({ "type": "abort_and_restore_queue", "id": "4" }));
         t.acp.send_held();
         assert!(t.sent().0.iter().all(|a| a["method"] != "session/prompt"));
+    }
+
+    #[test]
+    fn opencode_s_log_says_why_it_waits() {
+        let line = |small, why: &str| format!("level=ERROR message=\"stream error\" small={small} mode=primary error.error=\"{why}\"");
+        let limit = "AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai)";
+        assert_eq!(trouble(&line(false, limit)).unwrap(), "OpenCode keeps trying, but its model doesn't answer: Free usage limit reached.");
+        assert_eq!(trouble(&line(false, "AI_APICallError: Upstream request failed: Endpoint is unavailable.")).unwrap(),
+            "OpenCode keeps trying, but its model doesn't answer: Upstream request failed: Endpoint is unavailable.");
+        assert!(trouble(&line(true, limit)).is_none() && trouble("level=ERROR message=other").is_none());
+    }
+
+    #[test]
+    fn opencode_gets_one_message_at_a_time_and_tells_its_steps_later() {
+        let dir = std::env::temp_dir().join(format!("acp-{}", uuid::Uuid::new_v4()));
+        let setup = Setup { kind: "opencode".into(), file: dir.join("opencode").join("key-1.jsonl"), rule: "Be brief".into(), ..Default::default() };
+        let mut t = Test { acp: Acp::new(setup, "key-1", "C:\\Game"), dir };
+        t.acp.begin();
+        t.agent(json!({ "id": 1, "result": { "agentCapabilities": { "sessionCapabilities": { "resume": {} } } } }));
+        assert!(t.sent().0[1]["params"]["_meta"].is_null());
+        t.agent(json!({ "id": 2, "result": { "sessionId": "own-1", "configOptions": [] } }));
+        t.app(json!({ "type": "prompt", "id": "a", "message": "One" }));
+        t.app(json!({ "type": "prompt", "id": "b", "message": "Two" }));
+        t.app(json!({ "type": "prompt", "id": "c", "message": "Three" }));
+        let prompts = |t: &mut Test| {
+            t.acp.send_held();
+            t.sent().0.iter().filter(|a| a["method"] == "session/prompt").map(|a| text(&a["params"]["prompt"][0]["text"]).to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(prompts(&mut t), ["One"]);
+        t.update(json!({ "sessionUpdate": "tool_call", "toolCallId": "s", "title": "bash", "kind": "execute", "status": "pending", "rawInput": {} }));
+        t.agent(json!({ "method": "session/request_permission", "id": 9, "params": { "toolCall": { "toolCallId": "s", "title": "npm test", "kind": "execute", "rawInput": { "command": "npm test" } },
+            "options": [{ "optionId": "once", "kind": "allow_once" }, { "optionId": "always", "kind": "allow_always", "name": "Always allow" }] } }));
+        let asked = t.sent().1.pop().unwrap();
+        assert_eq!((text(&asked["detail"]), &asked["session"]), ("npm test", &Value::Null));
+        t.update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "s", "title": "npm test", "kind": "execute", "status": "in_progress", "rawInput": { "command": "npm test" } }));
+        assert!(t.sent().0.is_empty()); // it still waits for the user
+        t.app(json!({ "type": "extension_ui_response", "id": asked["id"], "decision": "allow" }));
+        t.update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "s", "title": "npm test", "kind": "execute", "status": "in_progress", "rawInput": { "command": "npm test" } }));
+        t.update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "s", "title": "npm test", "status": "completed", "content": [] }));
+        // Our own tools go ahead, others that only sound like it don't.
+        for (id, name, goes) in [(10, "mouse_alerts_keep_notes", true), (11, "mouse_alertsx_do", false)] {
+            t.update(json!({ "sessionUpdate": "tool_call", "toolCallId": name, "title": name, "kind": "other", "status": "pending" }));
+            t.agent(json!({ "method": "session/request_permission", "id": id, "params": { "toolCall": { "toolCallId": name, "title": name, "kind": "other" }, "options": [{ "optionId": "once", "kind": "allow_once" }] } }));
+            assert_eq!(t.sent().0.iter().any(|a| a["id"] == id), goes);
+        }
+        t.agent(json!({ "id": 3, "result": { "stopReason": "end_turn" } }));
+        assert_eq!(prompts(&mut t), ["Two"]);
+        t.app(json!({ "type": "abort_and_restore_queue", "id": "x" }));
+        assert_eq!(t.sent().1[0]["data"], json!({ "steering": [{ "text": "Three" }] }));
+        assert_eq!(t.chat(), ["User One", "Step Running npm test", "User Two"]);
     }
 
     #[test]

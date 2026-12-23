@@ -153,7 +153,8 @@ async function pick(which: string): Promise<void> {
   drawer.look(session);
   invoke<Live | null>("omp_live", { session: which }).then((now) => {
     if (which !== session || !now) return;
-    notesFrom = now.notes.at(-1)?.id ?? 0; // older ones were about something else
+    const last = now.notes.at(-1);
+    notesFrom = last ? last.id - (now.working && last.failed ? 1 : 0) : 0; // older ones were about something else
     takeLive(now);
   });
   await look();
@@ -733,7 +734,7 @@ function about(news: News): void {
   $("more").hidden = !agent || !!news.room;
   $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent || !!news.room;
-  $("in-terminal").hidden = news.agent === "antigravity" || news.agent === "codex";
+  $("in-terminal").hidden = news.agent !== "omp" && news.agent !== "claude";
   $("write").hidden = !agent;
   aboutCache(news, agent);
   drawRoom(news.room);

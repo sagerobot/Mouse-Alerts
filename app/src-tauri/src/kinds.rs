@@ -20,6 +20,7 @@ pub const KINDS: &[Kind] = &[
     Kind { id: "antigravity", name: "Antigravity", program: "agy" },
     Kind { id: "claude", name: "Claude Code", program: "claude" },
     Kind { id: "codex", name: "Codex", program: "codex" },
+    Kind { id: "opencode", name: "OpenCode", program: "opencode" },
 ];
 
 pub fn kind(id: &str) -> Option<&'static Kind> {
@@ -57,6 +58,26 @@ impl Setup {
             _ => crate::acp::ARGS,
         };
         fixed.iter().map(|a| a.to_string()).collect()
+    }
+
+    /// What to have in its environment.
+    pub fn envs(&self) -> Vec<(&'static str, String)> {
+        // It adds the files named there to its own instructions, on top of the user's settings.
+        const SETTINGS: &str = "OPENCODE_CONFIG_CONTENT";
+        if self.kind != "opencode" {
+            return Vec::new();
+        }
+        let mut settings: Value = std::env::var(SETTINGS).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+        let mut files = settings["instructions"].as_array().cloned().unwrap_or_default();
+        files.extend(self.brief.as_ref().map(|b| json!(b)));
+        let rule = self.file.with_file_name("rule.md");
+        let _ = std::fs::create_dir_all(rule.parent().unwrap_or(&rule)); // the first time
+        if !self.rule.is_empty() && crate::store::replace(&rule, self.rule.as_bytes()).is_ok() {
+            files.push(json!(rule));
+        }
+        settings["instructions"] = json!(files);
+        // Only its log says why it keeps trying: see `acp::trouble`.
+        vec![(SETTINGS, settings.to_string()), ("OPENCODE_PRINT_LOGS", "1".into()), ("OPENCODE_LOG_LEVEL", "ERROR".into())]
     }
 
     /// How an agent starts our tools for chat `key`: the program and what to give it.

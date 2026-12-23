@@ -107,7 +107,7 @@ pub async fn start_choices(app: AppHandle) -> Value {
     let omp = if !is_installed("omp") { "missing" } else if crate::settings_window::has_omp_addon(&app) { "ready" } else { "setup" };
     let there = |name| if is_installed(name) { "ready" } else { "missing" };
     json!({
-        "programs": { "omp": omp, "antigravity": there("agy"), "claude": there("claude"), "codex": there("codex") },
+        "programs": { "omp": omp, "antigravity": there("agy"), "claude": there("claude"), "codex": there("codex"), "opencode": there("opencode") },
         "ours": ours(), "own": own, "error": error,
     })
 }

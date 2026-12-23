@@ -1,6 +1,6 @@
 /** A chat of before: `Past` in `transcript`, and what `past_chats` adds. */
 export type Past = {
-  agent: "omp" | "antigravity" | "claude" | "codex";
+  agent: "omp" | "antigravity" | "claude" | "codex" | "opencode";
   session: string;
   cwd: string;
   title: string;
@@ -16,7 +16,7 @@ export type Past = {
   home?: string | null;
 };
 
-const AGENTS = { omp: "OMP", antigravity: "Antigravity", claude: "Claude Code", codex: "Codex" };
+const AGENTS = { omp: "OMP", antigravity: "Antigravity", claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 /** How many of a folder show until the user asks for the rest. */
 const FEW = 6;
 

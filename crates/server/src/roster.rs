@@ -113,8 +113,10 @@ impl Roster {
         if agent.pid != s.pid {
             (agent.pid, agent.started) = (s.pid, started(s.pid)); // resumed in another terminal
         }
-        let renamed = agent.title != s.title;
-        agent.title = s.title;
+        let renamed = !s.title.is_empty() && agent.title != s.title; // it may not know it yet
+        if renamed {
+            agent.title = s.title;
+        }
         // It also goes idle after finishing, which the notification already said.
         if agent.doing == doing || (agent.doing == Doing::Done && doing == Doing::Stopped) {
             return if renamed { Change::Updated } else { Change::None };

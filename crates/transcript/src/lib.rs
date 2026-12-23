@@ -37,10 +37,11 @@ pub enum Agent {
     /// The chats of these are written down by our own host (`book.rs`), in OMP's form but without going back.
     Antigravity,
     Codex,
+    Opencode,
 }
 
 /// Those, and their folders.
-const OWN: [(Agent, &str); 2] = [(Agent::Antigravity, "antigravity"), (Agent::Codex, "codex")];
+const OWN: [(Agent, &str); 3] = [(Agent::Antigravity, "antigravity"), (Agent::Codex, "codex"), (Agent::Opencode, "opencode")];
 
 /// Where the agents keep their files.
 #[derive(Debug, Clone)]
@@ -738,7 +739,7 @@ impl Transcript {
                     (name.to_string(), about["finished"] == true)
                 }
                 // Its report is written when it is done; it can be put to work again after that.
-                Agent::Omp | Agent::Antigravity | Agent::Codex => {
+                Agent::Omp | Agent::Antigravity | Agent::Codex | Agent::Opencode => {
                     let reported = modified(&file.with_extension("md"));
                     (spaced(&file.file_stem().unwrap_or_default().to_string_lossy()),
                      reported.is_some_and(|r| touched < r + Duration::from_secs(2)) || has_exited(&file))

@@ -246,6 +246,7 @@ pub fn program_of(app: &AppHandle, session: &str) -> &'static str {
         Some((Agent::Claude, _)) => "claude",
         Some((Agent::Antigravity, _)) => "antigravity",
         Some((Agent::Codex, _)) => "codex",
+        Some((Agent::Opencode, _)) => "opencode",
         _ => "omp",
     }
 }
@@ -280,12 +281,14 @@ pub fn program(name: &str) -> Option<PathBuf> {
 
 /// The program of `kind` as npm installs it: what is on the PATH is only a script that starts this.
 fn of_npm(kind: &str) -> Option<PathBuf> {
-    let file = match kind {
-        "claude" => "@anthropic-ai/claude-code/bin/claude.exe",
-        "codex" => "@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe",
+    let files: &[&str] = match kind {
+        "claude" => &["@anthropic-ai/claude-code/bin/claude.exe"],
+        "codex" => &["@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe"],
+        "opencode" => &["opencode-ai/bin/opencode.exe", "opencode-ai/node_modules/opencode-windows-x64/bin/opencode.exe"],
         _ => return None,
     };
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|dir| dir.join("node_modules").join(file)).find(|f| f.is_file())
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).map(|dir| dir.join("node_modules"))
+        .flat_map(|dir| files.iter().map(move |f| dir.join(f))).find(|f| f.is_file())
 }
 
 /// A copy of this program to run hosts from: the original has to be free to be replaced.
@@ -340,7 +343,7 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
     if let Some(kind) = crate::kinds::kind(program_id) {
         use server::transcript::Agent;
         let homes = crate::chat::homes().ok_or("no home folder")?;
-        let past = homes.find(&key).filter(|(agent, _)| matches!((agent, kind.id), (Agent::Claude, "claude") | (Agent::Antigravity, "antigravity") | (Agent::Codex, "codex"))).map(|(_, file)| file);
+        let past = homes.find(&key).filter(|(agent, _)| matches!((agent, kind.id), (Agent::Claude, "claude") | (Agent::Antigravity, "antigravity") | (Agent::Codex, "codex") | (Agent::Opencode, "opencode"))).map(|(_, file)| file);
         let exe = program(kind.program).or_else(|| of_npm(kind.id)).ok_or_else(|| format!("{} isn't installed on this PC.", kind.name))?;
         let setup = Setup {
             kind: kind.id.into(), goes_on: past.is_some(), title: past.as_deref().and_then(server::transcript::title_of).unwrap_or_default(),
@@ -349,7 +352,11 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
             notes: crate::crew::notes_for(app, &key).map(|(_, file)| file),
         };
         let setup = serde_json::to_string(&setup).map_err(|e| e.to_string())?;
-        return launch(app, folder, &key, exe, ACP_FLAG, |host| { host.arg(setup); }).await;
+        let started = launch(app, folder, &key, exe, ACP_FLAG, |host| { host.arg(setup); }).await;
+        // One from before it could do this only prints its help.
+        return started.map_err(|e| if kind.id == "opencode" && e.contains("hostname to listen on") {
+            crate::acp::TOO_OLD.into()
+        } else { e });
     }
     let omp = program("omp").ok_or("OMP isn't installed on this PC.")?;
     if !crate::settings_window::has_omp_addon(app) {

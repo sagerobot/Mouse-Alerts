@@ -56,7 +56,7 @@ export type News = {
   asks?: Ask[];
   /** It runs without a terminal. */
   background?: boolean;
-  agent?: "omp" | "antigravity" | "claude" | "codex";
+  agent?: "omp" | "antigravity" | "claude" | "codex" | "opencode";
   folder?: string;
   /** It is with an agent that stays: `pc`, or `crew:` and its id. */
   home?: Home | null;

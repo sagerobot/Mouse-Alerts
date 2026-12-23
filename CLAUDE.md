@@ -323,7 +323,7 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 - The group chat lists them all with their jobs, also those that sleep or rest.
 - `project:<folder>` as a session means the project's page, for its drawer.
 
-## Claude Code, Codex and Antigravity in the background
+## Claude Code, Codex, OpenCode and Antigravity in the background
 
 They run in the host (`--host-acp`), where a `Translator` (`kinds.rs`) turns what they say into the lines `omp.rs` knows, so that to
 the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` in `transcript`, and a translator.
@@ -345,10 +345,12 @@ the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` 
 - A yes for the session is `acceptForSession`. Never send `acceptWithExecpolicyAmendment`: that changes the user's rules for good.
 - Its hook runs with an id we can't know beforehand, so with `--provider codex` any `MOUSE_ALERTS_HOSTED` is enough.
 
-**Antigravity** (`acp.rs`) speaks the Agent Client Protocol.
+**Antigravity** and **OpenCode** (`acp.rs`) speak the Agent Client Protocol.
 
-- Its own way to take extra instructions is `_meta` in `open_session`.
-- It and Codex have the chat written down (`book.rs`) in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
+- Antigravity takes extra instructions as `_meta` in `open_session`; OpenCode as files, in `OPENCODE_CONFIG_CONTENT` (`Setup::envs`).
+- OpenCode gets one message at a time, as newer ones refuse a second. Its "Always allow" is saved for good, so it isn't offered. By its
+  own defaults it asks for nothing. When its model doesn't answer it tries again without a word: only its log says why (`acp::trouble`).
+- They and Codex have the chat written down (`book.rs`) in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
   program's own id of the chat (`own`), to go on with it.
 - They have no extension of ours, so `speak_for` in `omp.rs` does what it would: status, alerts and approvals.
 - Our tools come from `tools.rs` (`--tools`), an MCP server the agent starts itself. Antigravity gives up on a tool after 3 minutes,

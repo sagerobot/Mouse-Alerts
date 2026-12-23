@@ -73,7 +73,7 @@ fn read(agent: Agent, path: &Path, at: SystemTime) -> Option<Past> {
     let name = path.file_stem()?.to_str()?;
     let session = match agent {
         Agent::Omp => name.rsplit_once('_')?.1,
-        Agent::Claude | Agent::Antigravity | Agent::Codex => name,
+        Agent::Claude | Agent::Antigravity | Agent::Codex | Agent::Opencode => name,
     };
     let mut file = File::open(path).ok()?;
     let mut head = Vec::new();

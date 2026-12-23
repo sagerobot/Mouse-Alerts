@@ -3,10 +3,10 @@
 //!
 //! It passes lines between OMP (`--mode rpc-ui`: a line of JSON per message, both ways) and whoever is
 //! connected to its pipe, which is the app. Nobody there? Then OMP's lines are dropped, for what was said is
-//! in the session's file; only questions that are still open are kept, and repeated to the next one.
+//! in the session's file; only questions that are still open and the end of a turn are kept, and repeated to the next one.
 
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -30,6 +30,8 @@ const LEAVE: Duration = Duration::from_secs(15);
 /// How long to wait for someone to tell why OMP ended.
 const LINGER: Duration = Duration::from_secs(15);
 const ERROR_CHARS: usize = 1000;
+/// How often to repeat what is wrong.
+const AGAIN: Duration = Duration::from_secs(10 * 60);
 
 pub fn run(mut args: impl Iterator<Item = String>, is_acp: bool) {
     let (Some(session), Some(program), Some(folder)) = (args.next(), args.next(), args.next()) else { return };
@@ -89,6 +91,21 @@ impl Open {
     }
 }
 
+/// The end of a turn that nobody heard of yet. OMP doesn't need this: our extension in there tells the app itself.
+#[derive(Default)]
+struct Missed(Option<Vec<u8>>);
+
+impl Missed {
+    fn heard(&mut self, line: &[u8]) {
+        let is = |what: &[u8]| line.windows(what.len()).any(|w| w == what);
+        if is(br#""type":"agent_end""#) {
+            self.0 = Some(line.into());
+        } else if is(br#""type":"agent_start""#) {
+            self.0 = None;
+        }
+    }
+}
+
 async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, setup: Option<Setup>) {
     let name = format!("{PIPE}{session}");
     // Whoever has the name first runs the session: a second host for it must not start another OMP.
@@ -97,7 +114,7 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
     let mut command = Command::new(program);
     match &setup {
         // It tells our hook in there that this chat is ours to speak for.
-        Some(setup) => command.args(setup.args(session, folder)).env("MOUSE_ALERTS_HOSTED", session),
+        Some(setup) => command.args(setup.args(session, folder)).envs(setup.envs()).env("MOUSE_ALERTS_HOSTED", session),
         None => command.args(["--mode", "rpc-ui", "--session-id", session]).args(options),
     };
     let started = command
@@ -119,25 +136,39 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
         }
         None => (said, Agent::Omp(stdin)),
     };
-    let mut errors = child.stderr.take().unwrap();
+    let mut errors = lines(child.stderr.take().unwrap());
+    let (to_tell, mut trouble) = mpsc::unbounded_channel::<Vec<u8>>();
     let errors = tokio::spawn(async move {
         let mut tail = Vec::new();
-        let mut some = [0; 4096];
-        while let Ok(n @ 1..) = errors.read(&mut some).await {
-            tail.extend_from_slice(&some[..n]);
+        let mut told: Option<(String, Instant)> = None;
+        while let Some(line) = errors.recv().await {
+            tail.extend_from_slice(&line);
+            tail.push(b'\n');
             tail.drain(..tail.len().saturating_sub(ERROR_CHARS));
+            let why = kind.filter(|k| k.id == "opencode").and_then(|_| crate::acp::trouble(&String::from_utf8_lossy(&line)));
+            if let Some(why) = why.filter(|w| told.as_ref().is_none_or(|(before, at)| before != w || at.elapsed() > AGAIN)) {
+                let note = json!({ "type": "extension_ui_request", "method": "notify", "message": why, "notifyType": "error" });
+                let _ = to_tell.send(note.to_string().into_bytes());
+                told = Some((why, Instant::now()));
+            }
         }
         String::from_utf8_lossy(&tail).trim().to_string()
     });
 
     let mut open = Open::default();
+    let mut missed = Missed::default();
     'someone: loop {
         // Nobody is there.
         loop {
             tokio::select! {
                 connected = pipe.connect() => if connected.is_ok() { break },
                 line = said.recv() => match line {
-                    Some(line) => open.from_omp(&line),
+                    Some(line) => {
+                        open.from_omp(&line);
+                        if kind.is_some() {
+                            missed.heard(&line);
+                        }
+                    }
                     None => break 'someone,
                 },
             }
@@ -146,6 +177,7 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
         let mut asked = lines(from);
         let mut all = vec![hello.clone().into_bytes()];
         all.extend(open.0.iter().map(|(_, line)| line.clone()));
+        all.extend(missed.0.take());
         let mut is_there = true;
         for line in all {
             is_there &= write(&mut to, &line).await;
@@ -156,6 +188,9 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
                     Some(line) => {
                         open.from_omp(&line);
                         is_there = write(&mut to, &line).await;
+                        if !is_there && kind.is_some() {
+                            missed.heard(&line);
+                        }
                     }
                     None => {
                         let why = errors.await.unwrap_or_default();
@@ -164,6 +199,7 @@ async fn host(session: &str, program: &str, folder: &str, options: Vec<String>, 
                         return;
                     }
                 },
+                Some(line) = trouble.recv() => is_there = write(&mut to, &line).await,
                 line = asked.recv() => match line {
                     None => is_there = false,
                     Some(line) if line == END.as_bytes() => return leave(child, agent, said).await,
@@ -246,5 +282,17 @@ mod tests {
         open.from_app(br#"{"type":"extension_ui_response","id":"1","value":"x"}"#);
         open.from_omp(br#"{"type":"extension_ui_request","id":"5","method":"cancel","targetId":"3"}"#);
         assert!(ids(&open).is_empty());
+    }
+
+    #[test]
+    fn remembers_that_a_turn_ended_until_the_next_begins() {
+        let mut missed = Missed::default();
+        missed.heard(br#"{"text":"\"type\":\"agent_end\"","type":"message_update"}"#); // only said
+        assert!(missed.0.is_none());
+        missed.heard(br#"{"aborted":false,"last":"Done.","type":"agent_end"}"#);
+        missed.heard(br#"{"type":"available_commands_update"}"#);
+        assert!(missed.0.is_some());
+        missed.heard(br#"{"type":"agent_start"}"#);
+        assert!(missed.0.is_none());
     }
 }
