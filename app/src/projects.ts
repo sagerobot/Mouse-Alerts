@@ -75,7 +75,7 @@ function card(icon: HTMLElement, name: string, about: string, click: () => void)
 }
 
 /** What it runs in, when there is a choice. */
-function programs(now: string): { part: HTMLElement; get: () => string; set: (program: string) => void } {
+export function programs(now: string): { part: HTMLElement; get: () => string; set: (program: string) => void } {
   let chosen = now || "omp";
   const chips = element("div", "starts");
   const part = element("div", "start-field", element("span", "", "Runs in"), chips);

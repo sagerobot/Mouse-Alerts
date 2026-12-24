@@ -405,7 +405,7 @@ export function filesOf(tool, input, cwd, project) {
 }
 
 /** What only the agent for the whole PC can do. */
-function addPcTools(pi) {
+function addPcTools(pi, choose) {
 	const z = pi.zod;
 	const agents = join(dirname(PC_NOTES), "..", "agents.json");
 	pi.registerTool({
@@ -431,7 +431,46 @@ function addPcTools(pi) {
 		},
 	});
 	pi.registerTool({
+		name: "start_project",
+		loadMode: "essential", // as a command in bash it would be cut off while the user thinks
+		label: "Start a project",
+		description: "Start on something in a chat of its own, in a new project or one that exists: the user sees a card with the folder and the task, may change them, and clicks Start. "
+			+ "Then the folder is made if it is a new project, and an agent there begins on the task at once. Use it whenever the user wants something made or done in a new project or a new chat. "
+			+ "The card asks, so don't ask first yourself, unless you can't tell what they want.",
+		parameters: z.object({
+			folder: z.string().describe("Full path of the project's folder. For a new one: next to the user's other projects, with a short name in plain words"),
+			is_new: z.boolean().describe("Whether this is a new project, whose folder is made first"),
+			task: z.string().describe("The first message to the agent there, as the user would write it: all they said they want, and what you know that it needs. It hasn't read this chat. Don't add wishes they didn't have"),
+			program: z.enum(["omp", "antigravity", "claude", "codex", "opencode"]).optional().describe("omp unless the user names another"),
+		}),
+		approval: "read", // the card asks
+		async execute(id, { folder, is_new, task, program = "omp" }, signal, _onUpdate, ctx) {
+			if (!isAbsolute(folder)) return said("That isn't a full path.", true);
+			if (is_new && existsSync(folder)) return said("That folder exists already. Pick another name, or use is_new: false to work in it.", true);
+			if (!is_new && !existsSync(folder)) return said("That folder doesn't exist. Look for the right one, or use is_new: true.", true);
+			folder = resolve(folder); // it may write some of the slashes the other way
+			const NO = "Not now";
+			const name = basename(folder);
+			const choice = await choose(ctx, id, signal, {
+				tool: "start", summary: is_new ? "Start this new project?" : `Start a new chat in ${name}?`, start: { folder, is_new, task, program },
+				questions: [{
+					question: `${is_new ? "Start the new project" : "Start a new chat in"} ${name}?\n${folder}\n${task}`,
+					options: [{ label: "Start", description: "" }, { label: NO, description: "" }], multi_select: false, selected: [], value: "",
+				}],
+			});
+			const [answer, ...changed] = choice ?? [];
+			if (!answer || answer === NO) return said("The user didn't start it. Nothing was made. Leave it there, or ask what they'd rather have.");
+			if (answer !== "start" && answer !== "Start") return said(`Not started yet. The user says: ${answer}`);
+			const [where = folder, what = task, runs = program] = changed;
+			const told = await new Promise(done => send({ mod: "open_chat", folder: where, program: runs, task: what, is_new }, done));
+			if (!told) return said("Mouse Alerts didn't answer, so it may not have started.", true);
+			if (told.error) return said(`Not started: ${told.error}`, true);
+			return said(`Started in ${where}. Its session: ${told.text}\nIt works on this in its own chat, whose bubble the user sees at the screen edge: ${what}\nThat work is its own now, so do none of it here. Tell the user in one short sentence.`);
+		},
+	});
+	pi.registerTool({
 		name: "open_chat",
+		loadMode: "essential",
 		label: "Open a chat",
 		description: "Open a chat with an agent in a folder: its bubble appears at the screen edge. It says hello, and then does nothing until someone writes to it. With `session`, go on with an earlier chat of that folder.",
 		parameters: z.object({
@@ -487,7 +526,7 @@ function addGroupTool(pi) {
 }
 
 export default function mouseAlerts(pi) {
-	if (PC_NOTES) addPcTools(pi);
+	if (PC_NOTES) addPcTools(pi, (...about) => choose(...about));
 	else addGroupTool(pi);
 	if (PC_NOTES ?? NOTES) addNotesTool(pi, PC_NOTES ?? NOTES);
 
@@ -593,6 +632,19 @@ export default function mouseAlerts(pi) {
 		if (asking.delete(id) && !asking.size) report(ctx, "working");
 	};
 
+	/** Show the user a card with `question` in it, and wait for what they choose. */
+	const choose = async (ctx, id, signal, question) => {
+		asks(ctx, id);
+		const answer = await new Promise(done => {
+			const hangUp = insist({ ...from(ctx), kind: "question", ...question }, done);
+			open.set(id, hangUp);
+			signal?.addEventListener("abort", () => { hangUp(); done(); }, { once: true });
+		});
+		open.delete(id);
+		answered(ctx, id);
+		return answer?.answers;
+	};
+
 	pi.registerTool({
 		name: "suggest_agent",
 		loadMode: "essential", // as a command in bash it would be cut off while the user thinks
@@ -614,22 +666,14 @@ export default function mouseAlerts(pi) {
 		async execute(id, { name, icon, job, why, know, folder }, signal, _onUpdate, ctx) {
 			if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
 			if (!ctx.hasUI) return said("The user isn't here to choose. Go on with it here.", true);
-			asks(ctx, id);
 			const KEEP = "Keep it in this chat";
-			const answer = await new Promise(done => {
-				const hangUp = insist({
-					...from(ctx), kind: "question", tool: "hire", summary: "This could use its own agent", hire: { name, icon, job, why },
-					questions: [{
-						question: `Hire ${icon} ${name}?\n${job.split("\n")[0]}\n${why}`,
-						options: [{ label: `Hire ${name}`, description: "" }, { label: KEEP, description: "" }], multi_select: false, selected: [], value: "",
-					}],
-				}, done);
-				open.set(id, hangUp);
-				signal?.addEventListener("abort", () => { hangUp(); done(); }, { once: true });
-			});
-			open.delete(id);
-			answered(ctx, id);
-			const [choice, ...changed] = answer?.answers ?? [];
+			const [choice, ...changed] = await choose(ctx, id, signal, {
+				tool: "hire", summary: "This could use its own agent", hire: { name, icon, job, why },
+				questions: [{
+					question: `Hire ${icon} ${name}?\n${job.split("\n")[0]}\n${why}`,
+					options: [{ label: `Hire ${name}`, description: "" }, { label: KEEP, description: "" }], multi_select: false, selected: [], value: "",
+				}],
+			}) ?? [];
 			const stay = "Go on with it in this chat, with sub-agents if they help. Don't offer an agent for this again unless the user asks.";
 			if (!choice) return said(`The user didn't choose. ${stay}`);
 			if (choice === KEEP) return said(`The user keeps it here. ${stay}`);

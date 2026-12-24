@@ -371,7 +371,8 @@ whose bubble is always first in the dock (setting `pc_agent`). While it doesn't 
   started in its folder, so going on with an old chat can't lift them. Leave `task`, `eval` and MCP out of its tools:
   what those start doesn't ask.
 - **Its own tools** are in the OMP extension, only when `MOUSE_ALERTS_PC` is set: `tell_agent` (`ModMessage::Tell`, asks
-  first), `open_chat` (`ModMessage::OpenChat`, doesn't ask: the new chat only says hello) and `keep_notes` (writes only
+  first), `open_chat` (`ModMessage::OpenChat`, doesn't ask: the new chat only says hello), `start_project` (the same with a `task`,
+  after a card like that for hiring: `start` in the question; `roles::start_project` makes the folder) and `keep_notes` (writes only
   `notes.md`, which goes into the brief of each new chat). `pc.md` also explains Mouse Alerts: keep it up to date.
 - It ends after an hour of rest. A chat that has ended stays ended: its bubble opens an empty page (`goHome("pc")` in
   `chat.ts`, `here()` is `pc` there) with the earlier chats, and the first message starts a new one. **+ New chat** opens that page too.

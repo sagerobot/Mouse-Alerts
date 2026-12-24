@@ -41,7 +41,7 @@ pub trait Presenter: Send + Sync + 'static {
     fn tell(&self, _session: String, _text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
-    fn open_chat(&self, _folder: String, _program: String, _role: String, _session: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn open_chat(&self, _folder: String, _program: String, _role: String, _session: String, _task: String, _is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
     /// A session says what it is doing.
@@ -183,8 +183,8 @@ where
                     respond(&mut server, &presenter.tell(session_id, text).await).await;
                     return;
                 }
-                Ok(Incoming::Mod(ModMessage::OpenChat { folder, program, role, session })) => {
-                    respond(&mut server, &presenter.open_chat(folder, program, role, session).await).await;
+                Ok(Incoming::Mod(ModMessage::OpenChat { folder, program, role, session, task, is_new })) => {
+                    respond(&mut server, &presenter.open_chat(folder, program, role, session, task, is_new).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Say { session_id, text })) => {

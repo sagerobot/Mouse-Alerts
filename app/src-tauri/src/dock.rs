@@ -248,7 +248,7 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
     let about = if req.helper.is_empty() { about.to_string() } else { format!("{} (a helper) asks: {about}", req.helper) };
     let whole = json!({
         "alert": alert, "kind": req.kind, "helper": req.helper, "tool": req.tool, "summary": req.summary, "detail": req.detail,
-        "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire,
+        "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire, "start": req.start,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
         alert, session: req.session_id.clone(), kind: req.kind, about: about.chars().take(200).collect(), whole,

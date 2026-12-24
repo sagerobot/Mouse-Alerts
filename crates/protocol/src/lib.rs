@@ -63,6 +63,9 @@ pub struct Request {
     /// A question that offers to hire a lasting agent: who, to change before the user says yes.
     #[serde(default)]
     pub hire: Option<HireCard>,
+    /// A question that offers to start on something in a chat of its own, to change the same way.
+    #[serde(default)]
+    pub start: Option<StartCard>,
 }
 
 /// What our add-on inside an agent tells the daemon. See `claude-mod/` and `omp-extension/`.
@@ -88,7 +91,11 @@ pub enum ModMessage {
     Tell { session_id: String, text: String },
     /// The agent for the whole PC opens a chat for the user: `program` in `folder` as `role`, or going on with
     /// `session`. Gets a [`Told`] with its session, if it is known yet.
-    OpenChat { folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String },
+    /// With a `task` it begins on that at once; `is_new`: a project that has no folder yet.
+    OpenChat {
+        folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String,
+        #[serde(default)] task: String, #[serde(default)] is_new: bool,
+    },
     /// The user agreed to hire a lasting agent in `folder`; `know` is what it should be told. Gets a [`Told`].
     Hire { session_id: String, folder: String, name: String, icon: String, job: String, #[serde(default)] know: String, #[serde(default)] program: String },
     /// The agent says something in the group chat of its project. Gets a [`Told`].
@@ -206,6 +213,18 @@ pub struct HireCard {
     pub job: String,
     pub why: String,
     /// What it would run in; empty: OMP.
+    pub program: String,
+}
+
+/// A chat that the agent for the whole PC wants to start.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartCard {
+    pub folder: String,
+    /// That folder is made first.
+    pub is_new: bool,
+    /// What the agent there hears first.
+    pub task: String,
     pub program: String,
 }
 

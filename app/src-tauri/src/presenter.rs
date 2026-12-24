@@ -348,11 +348,13 @@ impl Presenter for TauriPresenter {
         Told { error: crate::files::change(&self.app, &session, pid, files), ..Default::default() }
     }
 
-    fn open_chat(&self, folder: String, program: String, role: String, session: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn open_chat(&self, folder: String, program: String, role: String, session: String, task: String, is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            let opened = if session.is_empty() {
-                crate::roles::start_agent(app, folder, program, role).await
+            let opened = if is_new {
+                crate::roles::start_project(app, folder, program, role, &task).await
+            } else if session.is_empty() {
+                crate::roles::start_on(app, folder, program, role, &task).await
             } else {
                 crate::omp::omp_start(app, folder, Some(session)).await
             };

@@ -115,6 +115,33 @@ pub async fn start_choices(app: AppHandle) -> Value {
 /// Start `program` in `folder` as `role` (empty: as it is). Returns its session.
 #[tauri::command]
 pub async fn start_agent(app: AppHandle, folder: String, program: String, role: String) -> Result<String, String> {
+    start_on(app, folder, program, role, "").await
+}
+
+/// The same for a project that has no folder yet.
+pub async fn start_project(app: AppHandle, folder: String, program: String, role: String, task: &str) -> Result<String, String> {
+    make_folder(Path::new(&folder))?;
+    // So that it can go back to how things were. Without git it does without.
+    let mut git = tokio::process::Command::new("git");
+    let _ = git.arg("init").current_dir(&folder).creation_flags(crate::omp::CREATE_NO_WINDOW).output().await;
+    crate::crew::project_keep(app.clone(), folder.clone(), true)?;
+    start_on(app, folder, program, role, task).await
+}
+
+/// Make the folder of a new project, never on top of something.
+fn make_folder(folder: &Path) -> Result<(), String> {
+    if !folder.is_absolute() {
+        return Err(format!("{} isn't a full path.", folder.display()));
+    }
+    // One that failed halfway only has that in it.
+    if folder.is_file() || std::fs::read_dir(folder).is_ok_and(|all| all.flatten().any(|e| e.file_name() != ".git")) {
+        return Err(format!("{} exists already.", folder.display()));
+    }
+    std::fs::create_dir_all(folder).map_err(|e| format!("Couldn't make {}: {e}", folder.display()))
+}
+
+/// Start `program` in `folder` as `role`, with `task` as the first message. Without one it says hello.
+pub async fn start_on(app: AppHandle, folder: String, program: String, role: String, task: &str) -> Result<String, String> {
     let role = if role.is_empty() { None } else {
         let own = own(&own_file()?)?;
         Some(ours().into_iter().chain(own).find(|r| r.id == role).ok_or("That agent is gone.")?)
@@ -128,5 +155,30 @@ pub async fn start_agent(app: AppHandle, folder: String, program: String, role: 
     if program != "omp" && crate::kinds::kind(&program).is_none() {
         return Err("Not a program this can start.".into());
     }
-    crate::omp::start_new(&app, &folder, session, Some(&opener), &program).await
+    let session = crate::omp::start_new(&app, &folder, session, task.is_empty().then_some(opener.as_str()), &program).await?;
+    if !task.is_empty() {
+        crate::chat::chat_write(app, session.clone(), task.into(), Vec::new()).await
+            .map_err(|e| format!("Its chat is open, but it didn't get the task: {e}"))?;
+    }
+    Ok(session)
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::make_folder;
+
+    #[test]
+    fn a_new_project_never_lands_on_top_of_something() {
+        let dir = std::env::temp_dir().join(format!("ma-start-{}", uuid::Uuid::new_v4()));
+        let new = dir.join("Recipe Box");
+        make_folder(&new).unwrap();
+        // One that failed halfway can be tried again.
+        std::fs::create_dir(new.join(".git")).unwrap();
+        make_folder(&new).unwrap();
+        std::fs::write(new.join("a.txt"), "mine").unwrap();
+        assert!(make_folder(&new).unwrap_err().contains("exists already"));
+        assert!(make_folder(&new.join("a.txt")).unwrap_err().contains("exists already"));
+        assert!(make_folder(std::path::Path::new("Recipe Box")).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -100,6 +100,49 @@ describe("earlier chats", () => {
   });
 });
 
+describe("starting a project from a prompt", () => {
+  const open = (start: Partial<NonNullable<Ask["start"]>> = {}) => {
+    const answer = vi.fn(async () => {});
+    const card = renderAsk(ask({ kind: "question", start: { folder: "C:\\Git Repos\\Recipe Box", is_new: true, task: "Make a recipe site.", program: "omp", ...start } }), answer, {});
+    const [begin, no] = card.querySelectorAll<HTMLButtonElement>(".ask-buttons button");
+    const fields = [...card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+    const type = (i: number, text: string) => { fields[i].value = text; fields[i].dispatchEvent(new Event("input")); };
+    return { answer, begin, no, fields, type };
+  };
+
+  it("starts what the card shows, or what the user made of it", () => {
+    const as = open();
+    as.begin.click();
+    expect(as.answer.mock.calls).toEqual([["allow", ["start", "C:\\Git Repos\\Recipe Box", "Make a recipe site.", "omp"]]]);
+    const own = open();
+    own.type(0, " Cook Book ");
+    own.type(1, "D:\\");
+    own.type(2, "Something else");
+    own.begin.click();
+    expect(own.answer.mock.calls).toEqual([["allow", ["start", "D:\\Cook Book", "Something else", "omp"]]]);
+  });
+
+  it("can't start with a name that no folder can have, or without a task", () => {
+    const { begin, type } = open();
+    for (const bad of ["", "a/b", "..", "what?"]) {
+      type(0, bad);
+      expect(begin.disabled, bad).toBe(true);
+    }
+    type(0, "Fine");
+    expect(begin.disabled).toBe(false);
+    type(2, "  ");
+    expect(begin.disabled).toBe(true);
+  });
+
+  it("keeps the folder of a project that is there already", () => {
+    const { answer, begin, no, fields } = open({ is_new: false });
+    expect(fields.map((f) => f.tagName)).toEqual(["TEXTAREA"]);
+    begin.click();
+    no.click();
+    expect(answer.mock.calls).toEqual([["allow", ["start", "C:\\Git Repos\\Recipe Box", "Make a recipe site.", "omp"]]]);
+  });
+});
+
 describe("an agent without a terminal", () => {
   it("offers commands only while the first word is typed", () => {
     const all = [{ name: "recompact" }, { name: "compact" }, { name: "model" }];
