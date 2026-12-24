@@ -262,6 +262,8 @@ export type Helper = {
   /** The steps before `now`, the last one first. */
   before?: { text: string; failed: boolean }[];
   todos?: Todo[];
+  /** It can't go on without the user's OK. */
+  asks?: boolean;
 };
 
 /** What an agent is up to, from its own files. */
@@ -324,8 +326,9 @@ function todoList(todos: Todo[], most?: number): HTMLElement {
 }
 
 function helpers(g: Glimpse, now: number, most = MOST_HELPERS): HTMLElement {
-  const rows = g.agents.slice(0, most).map((a) =>
-    element("div", "helper", element("b", "", a.name), ` ${step(a.now, now)}`));
+  const inOrder = [...g.agents].sort((a, b) => Number(!!b.asks) - Number(!!a.asks));
+  const rows = inOrder.slice(0, most).map((a) =>
+    element("div", a.asks ? "helper asks" : "helper", element("b", "", a.name), ` ${a.asks ? "Needs your OK" : step(a.now, now)}`));
   const more = g.agents.length - rows.length;
   const count = [`${g.agents.length} at work`, g.agents_done && `${g.agents_done} done`].filter(Boolean).join(", ");
   return element("section", "helpers", element("h3", "", `Helpers: ${count}`), ...rows,

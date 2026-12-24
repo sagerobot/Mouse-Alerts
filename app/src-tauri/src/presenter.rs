@@ -463,30 +463,54 @@ impl Presenter for TauriPresenter {
             alert(app, req, class).await
         })
     }
+
+    fn present_quietly(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            if !crate::dock::is_listed(&app, &req.session_id) {
+                return Decision::Ask.into(); // no bubble to show it on
+            }
+            let (alert, session) = (next_alert(), req.session_id.clone());
+            let (asking, answered) = crate::dock::ask(&app, alert, &req, &class);
+            // Claude Code only asks in the terminal once we let go, so do that when the user is there.
+            tokio::select! {
+                biased;
+                Ok(response) = answered => return response,
+                response = in_box(app.clone(), req, class, alert, true) => if response.decision != Decision::Ask { return response },
+                () = crate::dock::at_terminal(&app, &session) => {}
+            }
+            crate::dock::leave_to_terminal(asking, session);
+            Decision::Ask.into()
+        })
+    }
+}
+
+/// Survives being bumped off the box by an approval, so a half-written reply does too.
+fn next_alert() -> u64 {
+    static ALERTS: AtomicU64 = AtomicU64::new(0);
+    ALERTS.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Get the user's answer to an alert, from the box or the chat.
 async fn alert(app: AppHandle, req: Request, class: Classification) -> Response {
-    // Survives being bumped off the box by an approval, so a half-written reply does too.
-    static ALERTS: AtomicU64 = AtomicU64::new(0);
-    let alert = ALERTS.fetch_add(1, Ordering::Relaxed);
+    let alert = next_alert();
     if req.kind == RequestKind::Notification {
-        return in_box(app, req, class, alert).await;
+        return in_box(app, req, class, alert, false).await;
     }
     let (_asking, answered) = crate::dock::ask(&app, alert, &req, &class);
     tokio::select! {
         biased;
         Ok(response) = answered => response,
-        response = in_box(app, req, class, alert) => response,
+        response = in_box(app, req, class, alert, false) => response,
     }
 }
 
-/// Take an alert through the queue and the box to its answer.
-async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64) -> Response {
+/// Take an alert through the queue and the box to its answer. `quiet`: no box, unless the user asks for it.
+async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64, quiet: bool) -> Response {
     let mut asked_for = false; // the user picked it in the dock
     // The user wants no boxes now.
     let mut is_parked = req.kind != RequestKind::Notification
-        && app.state::<crate::settings_window::AppState>().paused.load(Ordering::Relaxed);
+        && (quiet || app.state::<crate::settings_window::AppState>().paused.load(Ordering::Relaxed));
     // While the bubbles are out, one of them shows it instead. The box comes later, if it is still needed.
     let mut is_held = crate::dock::is_open(&app) && crate::dock::is_listed(&app, &req.session_id)
         && (req.kind != RequestKind::Notification || req.can_reply);
@@ -500,7 +524,8 @@ async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64)
     let _open = req.can_reply.then(|| replies.alert(&req.session_id));
     let park = || async {
         let back = crate::dock::park(&app, alert);
-        if req.patient { back.await } else { tokio::time::timeout_at(started + BACKSTOP, back).await.ok().flatten() }
+        // For a helper it is only listed here, so it stays until its session goes on or its hook gives up.
+        if req.patient || quiet { back.await } else { tokio::time::timeout_at(started + BACKSTOP, back).await.ok().flatten() }
     };
     loop {
         if std::mem::take(&mut is_held) && !is_parked {

@@ -52,7 +52,9 @@ export function renderWorkBar(g: Glimpse): HTMLElement[] {
   if (g.agents.length) {
     const names = g.agents.map((a) => a.name);
     const faces = element("span", "work-faces", ...names.slice(0, 4).map(avatar));
-    const said = names.length === 1 ? `${names[0]} is helping` : `${names.length} helpers at work`;
+    const stuck = g.agents.filter((a) => a.asks);
+    const said = stuck.length === 1 ? `${stuck[0].name} needs your OK` : stuck.length ? `${stuck.length} helpers need your OK`
+      : names.length === 1 ? `${names[0]} is helping` : `${names.length} helpers at work`;
     parts.push(element("span", all.length ? "work-help" : "work-help work-on", faces, all.length ? element("span", "work-said", said) : element("b", "", said)));
   } else if (!all.length && g.agents_done) {
     parts.push(element("span", "work-on", element("b", "", g.agents_done === 1 ? "1 helper is done" : `${g.agents_done} helpers are done`)));
@@ -107,7 +109,7 @@ function helperCard(h: Helper, now: number, opened: Opened): HTMLElement {
   card.dataset.name = h.name;
   card.append(element("div", "helper-top", avatar(h.name), element("b", "", h.name), ...(h.since ? [element("small", "", time(h.since, now))] : [])));
   if (h.task) card.append(element("div", "helper-task", h.task));
-  const doing = element("div", "helper-now", h.now?.text ?? "Thinking");
+  const doing = element("div", h.asks ? "helper-now asks" : "helper-now", h.asks ? "Needs your OK" : h.now?.text ?? "Thinking");
   const busy = h.now ? now - Date.parse(h.now.at) : 0;
   if (busy >= 60_000) doing.append(element("small", busy > LONG_MS ? "long" : "", ` ${ago(busy)}`));
   card.append(doing);

@@ -50,6 +50,13 @@ fn resolve_project(cwd: &str) -> (String, String) {
     resolve_project_with(cwd, |p| p.join(".git").exists())
 }
 
+/// What the sub-agent that raised `v` is called; empty for the main one.
+fn helper_of(v: &Value) -> String {
+    let Some(id) = v["agent_id"].as_str().filter(|id| !id.is_empty()) else { return String::new() };
+    v["transcript_path"].as_str().and_then(|file| transcript::helper_name(file.as_ref(), id))
+        .unwrap_or_else(|| v["agent_type"].as_str().unwrap_or("Helper").to_string())
+}
+
 fn parse_hook_input(v: &Value) -> Request {
     let tool = v["tool_name"].as_str().unwrap_or("").to_string();
     let cwd = v["cwd"].as_str().unwrap_or("").to_string();
@@ -85,6 +92,7 @@ fn parse_hook_input(v: &Value) -> Request {
         kind, project, project_dir, tool, summary, detail, questions,
         session_id: v["session_id"].as_str().unwrap_or("").to_string(),
         agent_id: v["agent_id"].as_str().unwrap_or("").to_string(),
+        helper: helper_of(v),
         ..Default::default()
     }
 }
@@ -506,9 +514,9 @@ mod tests {
             "agent_id": "ab41", "agent_type": "general-purpose",
             "tool_name": "Bash", "cwd": "/p", "tool_input": { "command": "mkdir x" }
         }));
-        assert_eq!((from_sub.session_id.as_str(), from_sub.agent_id.as_str()), ("s1", "ab41"));
+        assert_eq!((from_sub.session_id.as_str(), from_sub.agent_id.as_str(), from_sub.helper.as_str()), ("s1", "ab41", "general-purpose"));
         let main = parse_hook_input(&json!({ "session_id": "s1", "tool_name": "Bash", "cwd": "/p", "tool_input": {} }));
-        assert!(main.agent_id.is_empty());
+        assert!(main.agent_id.is_empty() && main.helper.is_empty());
         let stop = stop_notification(&json!({ "session_id": "s2", "cwd": "/p" }), Provider::Claude, None);
         assert_eq!(stop.session_id, "s2");
     }

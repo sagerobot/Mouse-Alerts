@@ -41,6 +41,9 @@ pub struct Request {
     /// Set when a sub-agent raised this rather than the agent the user is talking to.
     #[serde(default)]
     pub agent_id: String,
+    /// What that sub-agent is called, for the user.
+    #[serde(default)]
+    pub helper: String,
     /// True when the session runs one of our add-ons, so a reply typed in the box can reach it.
     #[serde(default)]
     pub can_reply: bool,

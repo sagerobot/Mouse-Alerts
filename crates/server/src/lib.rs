@@ -16,6 +16,10 @@ pub trait Presenter: Send + Sync + 'static {
     /// the last message happen even when the box is suppressed. Default: no-op.
     fn observe(&self, _req: &Request) {}
     fn present(&self, req: Request, class: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>>;
+    /// The same without an alert: it only shows on the bubble of its session, for the user to come to.
+    fn present_quietly(&self, _req: Request, _class: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+        Box::pin(async { Decision::Ask.into() })
+    }
     /// Our add-on in the agent is holding on for the reply to `session`'s alert.
     fn await_reply(&self, _session: String) -> Pin<Box<dyn Future<Output = ReplyAnswer> + Send>> {
         Box::pin(async { ReplyAnswer::default() })
@@ -68,7 +72,7 @@ pub trait Presenter: Send + Sync + 'static {
     }
 }
 
-/// Whether to stay out of a sub-agent's business: its request is left to the terminal.
+/// Whether a sub-agent's request gets no alert, but only shows on the bubble of its agent.
 pub fn suppress_subagent(req: &Request, cfg: &Config) -> bool {
     !req.agent_id.is_empty() && !cfg.subagent_alerts && !req.patient
 }
@@ -95,7 +99,8 @@ pub async fn handle_request(
     presenter: &dyn Presenter,
 ) -> Response {
     if suppress_subagent(&req, cfg) {
-        return Decision::Ask.into();
+        let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);
+        return presenter.present_quietly(req, class).await;
     }
     presenter.observe(&req);
     if suppress_notification(req.kind, req.has_background_tasks, cfg.suppress_on_background_tasks) {

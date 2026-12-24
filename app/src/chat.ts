@@ -762,7 +762,7 @@ function about(news: News): void {
   aboutCache(news, agent);
   drawRoom(news.room);
   const questions = news.asks ?? [];
-  const now = questions.map((a) => a.alert).join();
+  const now = questions.map((a) => `${a.alert}${a.inTerminal ?? ""}`).join();
   if (now !== asking) {
     asking = now;
     $("asking").replaceChildren(...questions.map((a) => renderAsk(a, async (decision, answers) => {

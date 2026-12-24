@@ -78,7 +78,7 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
   { id: "alerts", title: "Alerts and sound", hint: "When an alert shows", icon: "bell", color: "sp-c-ask", body:
       group("Alerts at your mouse", row("Answer questions in them", toggle("answer_from_box"), "Off: they show the question, and you answer in the terminal.") +
         row("Quiet during background work", toggle("suppress_on_background_tasks"), "No alert while an agent only waits for something it started.") +
-        row("Alerts from helpers", toggle("subagent_alerts"), "Off: a helper that needs permission waits in the terminal.")) +
+        row("Alerts from helpers", toggle("subagent_alerts"), "Off: a helper that needs your OK only shows on its agent's bubble.")) +
       group("Sound", row("Volume", slider("sound_volume", 0, 1)) +
         row("Chime", `${select("sound_chime", [["chime", "Chime"], ["soft", "Soft"], ["ping", "Ping"], ["marimba", "Marimba"]])}<button class="sp-action" data-action="preview_chime" aria-label="Play it">▶</button>`) +
         row("Only when I'm away", toggle("sound_only_when_away"), "Quiet while you're in that agent's window.")) +

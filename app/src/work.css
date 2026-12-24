@@ -49,6 +49,8 @@
 .helper-now { position: relative; padding-left: 18px; color: var(--work); overflow-wrap: anywhere; }
 .helper-now::before { content: ""; position: absolute; left: 1px; top: .28em; box-sizing: border-box; width: 11px; height: 11px; border: 2px solid; border-right-color: transparent; border-radius: 50%; animation: spin 1.2s steps(12) infinite; }
 @keyframes spin { to { rotate: 1turn; } }
+.helper-now.asks { color: var(--ask); }
+.helper-now.asks::before { border: 0; background: currentColor; animation: none; }
 .helper-now small { opacity: .75; }
 .helper-now .long { color: var(--ask); opacity: 1; }
 .helper-card .pieces { margin-top: 1px; }

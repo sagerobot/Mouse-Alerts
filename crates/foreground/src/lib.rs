@@ -202,19 +202,28 @@ pub fn process_started(pid: u32) -> Option<u64> {
 /// The ids of the processes above this one, the nearest first.
 #[cfg(windows)]
 pub fn processes_above() -> Vec<u32> {
-    ancestors().into_iter().map(|(pid, _)| pid).collect()
+    ancestors(std::process::id()).into_iter().map(|(pid, _)| pid).collect()
+}
+
+/// Whether the window in front is a terminal, or otherwise the program that process `pid` runs in.
+#[cfg(windows)]
+pub fn is_at_terminal_of(pid: u32) -> bool {
+    let Some(ForegroundInfo { process_name: front, .. }) = current_foreground() else { return false };
+    let is_front = |name: &str| front.eq_ignore_ascii_case(name);
+    // The desktop starts programs too, but nothing runs in it.
+    TERMINALS.iter().any(|t| is_front(t)) || !is_front("explorer.exe") && ancestors(pid).iter().any(|(_, name)| is_front(name))
 }
 
 /// The process that started this one, not counting shells in between: agents run a hook through one.
 #[cfg(windows)]
 pub fn agent_process() -> Option<u32> {
     const SHELLS: [&str; 6] = ["cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe", "conhost.exe"];
-    ancestors().into_iter().find(|(_, name)| !SHELLS.contains(&name.to_lowercase().as_str())).map(|(pid, _)| pid)
+    ancestors(std::process::id()).into_iter().find(|(_, name)| !SHELLS.contains(&name.to_lowercase().as_str())).map(|(pid, _)| pid)
 }
 
-/// The processes above this one, the nearest first, with the names of their programs.
+/// The processes above `pid`, the nearest first, with the names of their programs.
 #[cfg(windows)]
-fn ancestors() -> Vec<(u32, String)> {
+fn ancestors(mut pid: u32) -> Vec<(u32, String)> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
@@ -232,7 +241,6 @@ fn ancestors() -> Vec<(u32, String)> {
         let _ = CloseHandle(snapshot);
     }
     let mut found = Vec::new();
-    let mut pid = std::process::id();
     while let Some((parent, _)) = all.remove(&pid) {
         let Some((_, name)) = all.get(&parent) else { break };
         found.push((parent, name.clone()));
@@ -244,7 +252,7 @@ fn ancestors() -> Vec<(u32, String)> {
 /// The process that started this one.
 #[cfg(windows)]
 pub fn parent_process() -> Option<u32> {
-    ancestors().first().map(|(pid, _)| *pid)
+    ancestors(std::process::id()).first().map(|(pid, _)| *pid)
 }
 
 /// The window an agent runs in, by the same signs as [`is_watching`]: a terminal only has the title of

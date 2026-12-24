@@ -83,7 +83,7 @@ pub async fn glimpse(app: AppHandle, session: String, chat: Option<bool>) -> Res
     }
     let started = crate::dock::started(&app, &session);
     let writable = app.state::<Pending>().replies.can_reach(&session) || crate::omp::has(&app, &session);
-    let (this, more) = (session.clone(), app.clone());
+    let (this, more, its) = (session.clone(), app.clone(), session.clone());
     let (mut glimpse, unread, recent, cache) = read(&app, session, move |t, _| {
         let news = more.state::<News>();
         (t.glimpse(started), news.messages(&this, t), chat.then(|| news.recent(&this, t)), crate::warm::shown(&more, &this, t.cache()))
@@ -92,6 +92,7 @@ pub async fn glimpse(app: AppHandle, session: String, chat: Option<bool>) -> Res
         *said = said.chars().take(SAID_CHARS).collect();
     }
     let mut glimpse = json!(glimpse);
+    crate::dock::mark_asking(&crate::dock::asked(&app, &its), &mut glimpse);
     glimpse["writable"] = json!(writable);
     glimpse["cache"] = json!(cache);
     glimpse["unread"] = json!(unread);
@@ -425,6 +426,8 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
         let (quick, quick_default) = work.said.as_deref()
             .map_or((None, false), |said| crate::presenter::quick_replies_to(&to, said));
         let (all, items) = t.conversation(since);
+        let mut work = json!(work);
+        crate::dock::mark_asking(&its_asks, &mut work);
         (is_new, json!({
             "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
             "quickReplies": quick, "quickDefault": quick_default, "guess": guess,

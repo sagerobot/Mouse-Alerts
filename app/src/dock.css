@@ -105,6 +105,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .todo[data-progress="doing"]::before { content: "●"; color: var(--work); }
 .helper { color: color-mix(in srgb, var(--ma-fg) 75%, transparent); }
 .helper b { font-weight: 600; color: var(--ma-fg); }
+.helper.asks { color: var(--ask); }
 .more { opacity: .55; }
 
 .notes { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 -7px; padding: 0 7px; font-size: calc(13px * var(--s)); scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; }

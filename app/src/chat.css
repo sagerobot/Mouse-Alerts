@@ -221,6 +221,7 @@ textarea:disabled ~ .attach { visibility: hidden; }
 .ask-detail { max-height: 28vh; overflow: auto; margin: 0 14px 8px; font-size: .92em; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 pre.ask-detail, .detail pre, .output { padding: 8px 10px; border-radius: var(--r-s); background: var(--well); font-family: var(--ma-mono); font-size: .86em; }
 .ask-why { margin: 0 14px 6px; color: var(--ma-danger); font-weight: 600; }
+.ask-who { margin: 0 14px 4px; font-size: .92em; opacity: .75; overflow-wrap: anywhere; }
 .ask .ma-questions { max-height: none; }
 .ask-buttons { display: flex; gap: 8px; margin: 10px 14px 0; }
 .ask-buttons .ma-btn { min-height: 38px; padding: 8px; font-size: 1em; }

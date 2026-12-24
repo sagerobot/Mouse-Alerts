@@ -6,6 +6,10 @@ import { questionForm, sendWith, type Question } from "./question";
 export type Ask = {
   alert: number;
   kind: "approval" | "question" | "notification";
+  /** The helper that asks; empty when it is the agent itself. */
+  helper?: string;
+  /** Its terminal asks too, and only takes the answer there. */
+  inTerminal?: boolean;
   tool: string;
   summary: string;
   detail: string;
@@ -32,6 +36,7 @@ function element(tag: string, className: string, text = ""): HTMLElement {
 export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTMLElement {
   const card = element("section", "ask");
   card.classList.toggle("ma-danger", ask.dangerous);
+  if (ask.helper) card.append(element("div", "ask-who", `Its helper: ${ask.helper}`));
   const buttons = element("div", "ask-buttons");
   if (ask.hire) {
     const { why, ...about } = ask.hire;
@@ -105,7 +110,8 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
     buttons.append(...yes, button("Deny", "ma-btn-deny", "deny"));
     card.append(note);
   }
-  card.append(buttons);
+  if (ask.inTerminal) card.append(element("div", "ask-who", "Answer it in its terminal, where it asks now."));
+  else card.append(buttons);
   // It comes in by itself, where the user may be about to click something else.
   card.inert = true;
   window.setTimeout(() => { card.inert = false; }, GUARD_MS);

@@ -22,7 +22,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
   VS Code); plus a manual pause/play button. "Waiting" notifications pause only on the OK click.
 - **Formatted messages and picture attachments in the alert** (2026-12).
 - **Reply to Claude from the alert** (2026-12): the "waiting for you" alert shows what Claude said and
-  takes a typed or one-click answer. Sub-agent permission requests stay in the terminal by default.
+  takes a typed or one-click answer. Sub-agent permission requests show on their agent's bubble instead of popping up.
 - **Dock** (2026-12): every running Claude Code and OMP session at the screen edge, and what it is doing.
   Point at one for its current step, to-do list and sub-agents; click it for its whole chat, and write to it.
   The chat can be resized, and a right-click sends a quick message. Works over fullscreen video, not in games.
@@ -49,7 +49,6 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 ## Planned (not yet built)
 
 ### 1. More from the dock
-- **Sub-agents that are stuck** on an approval, shown on their agent's mark.
 - The same list on a phone.
 - **Claude Code without a terminal**, as OMP can.
 

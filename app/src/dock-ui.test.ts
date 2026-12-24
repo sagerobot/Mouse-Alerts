@@ -86,6 +86,12 @@ suite("renderCard", () => {
     expect(list.querySelectorAll(".helper").length).toBe(6);
     expect(list.querySelector(".more")!.textContent).toBe("and 2 more");
   });
+
+  it("puts a helper that needs the user before the others", () => {
+    const agents = Array.from({ length: 8 }, (_, i) => ({ name: `Helper ${i}`, now: null, asks: i === 7 }));
+    const [, , list] = renderCard(agent(), glimpse({ agents }), NOW);
+    expect(list.querySelector(".helper")!.textContent).toBe("Helper 7 Needs your OK");
+  });
 });
 
 suite("nearby", () => {

@@ -255,7 +255,11 @@ impl Claude {
             ("WebFetch", _) => "Claude Code wants to open a web page".into(),
             _ => format!("Claude Code wants to use {}", tool.trim_start_matches("mcp__").replace("__", ": ").replace('_', " ")),
         };
-        self.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": means.join("; ") }));
+        let helper = asked["agent_id"].as_str().map(|agent| {
+            let file = crate::chat::homes().and_then(|h| h.find(&self.key));
+            file.and_then(|(_, f)| server::transcript::helper_name(&f, agent)).unwrap_or_else(|| "Helper".into())
+        });
+        self.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": means.join("; "), "helper": helper }));
         self.open.push(open);
     }
 

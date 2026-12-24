@@ -42,6 +42,9 @@ const FRESH_START: &str = "startup|clear|compact";
 /// In seconds. The hook answers well before.
 const TURN_TIMEOUT: u32 = 600;
 
+/// For an approval in Claude Code, which has its own prompt open meanwhile: the user can be away for long. The most it keeps to is a day.
+const APPROVAL_TIMEOUT: u32 = 86_400;
+
 /// A single hook command object with the mandatory `args:[]` (exec-form).
 fn command_obj(hook_exe: &str) -> Value {
     json!({ "type": "command", "command": hook_exe, "args": [] })
@@ -123,8 +126,9 @@ pub fn register(settings: &mut Value, hook_exe: &str) -> bool {
     if !settings.is_object() { *settings = json!({}); }
     let hooks = settings.as_object_mut().unwrap().entry("hooks").or_insert_with(|| json!({}));
     if !hooks.is_object() { *hooks = json!({}); }
-    upsert_event(hooks, "PermissionRequest",
-        json!({ "matcher": PERMISSION_MATCHER, "hooks": [command_obj(hook_exe)] }));
+    let mut approval = command_obj(hook_exe);
+    approval["timeout"] = json!(APPROVAL_TIMEOUT);
+    upsert_event(hooks, "PermissionRequest", json!({ "matcher": PERMISSION_MATCHER, "hooks": [approval] }));
     upsert_event(hooks, "Stop",
         json!({ "hooks": [command_obj(hook_exe)] }));
     register_turns(hooks, command_obj(hook_exe));

@@ -245,8 +245,9 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
         _ if req.detail.is_empty() => &req.summary,
         _ => &req.detail,
     };
+    let about = if req.helper.is_empty() { about.to_string() } else { format!("{} (a helper) asks: {about}", req.helper) };
     let whole = json!({
-        "alert": alert, "kind": req.kind, "tool": req.tool, "summary": req.summary, "detail": req.detail,
+        "alert": alert, "kind": req.kind, "helper": req.helper, "tool": req.tool, "summary": req.summary, "detail": req.detail,
         "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
@@ -257,9 +258,51 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
     (Asking { app: app.clone(), alert }, answered)
 }
 
+/// Resolves once the user is busy at the terminal of `session`, rather than with the bubbles.
+pub async fn at_terminal(app: &AppHandle, session: &str) {
+    const LOOK: Duration = Duration::from_millis(500);
+    /// Long enough to only pass it on the way to the bubbles.
+    const STAYS: Duration = Duration::from_secs(4);
+    let mut busy = Duration::ZERO;
+    while busy < STAYS {
+        tokio::time::sleep(LOOK).await;
+        if is_open(app) || foreground::idle() > LOOK * 2 {
+            continue;
+        }
+        let pid = app.state::<Dock>().roster.lock().unwrap().get(session).map_or(0, |a| a.pid);
+        busy = if foreground::is_at_terminal_of(pid) { busy + LOOK } else { Duration::ZERO };
+    }
+}
+
+/// The agent asks this in its terminal now: keep showing it, without a way to answer, until that is done.
+pub fn leave_to_terminal(asking: Asking, session: String) {
+    /// How long the agent may take to say that it waits.
+    const BEGINS: Duration = Duration::from_secs(3);
+    const LOOK: Duration = Duration::from_millis(250);
+    if let Some(ask) = asking.app.state::<Dock>().asks.lock().unwrap().iter_mut().find(|a| a.alert == asking.alert) {
+        ask.whole["inTerminal"] = json!(true);
+    }
+    tauri::async_runtime::spawn(async move {
+        let waits = || asking.app.state::<Dock>().roster.lock().unwrap().get(&session).is_some_and(|a| a.doing == Doing::Asking);
+        let begins = async { while !waits() { tokio::time::sleep(LOOK).await } };
+        if tokio::time::timeout(BEGINS, begins).await.is_ok() {
+            while waits() {
+                tokio::time::sleep(LOOK).await;
+            }
+        }
+    });
+}
+
 /// What `session` asks the user, oldest first.
 pub fn asked(app: &AppHandle, session: &str) -> Vec<Value> {
     app.state::<Dock>().asks.lock().unwrap().iter().filter(|a| a.session == session).map(|a| a.whole.clone()).collect()
+}
+
+/// Mark the helpers in `work`, a `Glimpse`, that wait for the user with one of `asks`.
+pub fn mark_asking(asks: &[Value], work: &mut Value) {
+    for helper in work["agents"].as_array_mut().into_iter().flatten() {
+        helper["asks"] = json!(asks.iter().any(|ask| ask["helper"] == helper["name"]));
+    }
 }
 
 /// Whether `session` waits for an approval that is listed.

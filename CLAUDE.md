@@ -137,9 +137,12 @@ via `server::suppress_notification` when `classify::Config.suppress_on_backgroun
 are affected (Approval/Question never carry the flag); older Claude Code omits the field, so
 it degrades to always-notify. This is why a `Stop` notification can legitimately show no box.
 
-**Sub-agents:** a hook payload raised inside a sub-agent carries `agent_id`. Those requests are
-left to the terminal (`server::suppress_subagent`) unless `Config.subagent_alerts` (default
-`false`) is on; the cost is that a blocked sub-agent waits unseen. A sub-agent *finishing* fires
+**Sub-agents:** a hook payload raised inside a sub-agent carries `agent_id`. Those requests get no box
+(`server::suppress_subagent`) unless `Config.subagent_alerts` (default `false`) is on. They go to `present_quietly`: listed
+in the dock from the start as if the box had been left, with the name of the `helper`, so its agent's bubble needs the user and
+the chat takes the answer. The `PermissionRequest` hook may wait a day for that (`APPROVAL_TIMEOUT`). **For a sub-agent in the
+background Claude Code shows no prompt of its own until our hook is done**, so `dock::at_terminal` lets go once the user is busy at
+a terminal; from then on it is only shown (`inTerminal`), until the session's "waiting" status ends. OMP's sub-agents never ask: OMP refuses instead. A sub-agent *finishing* fires
 `SubagentStop`, which we don't register. While sub-agents run, the main agent's own `Stop` lists them
 in `background_tasks`, so the suppression above covers it.
 

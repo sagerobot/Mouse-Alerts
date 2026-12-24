@@ -564,7 +564,7 @@ fn approval(omp: &Omp, dialog: &Value) -> Request {
     let text = |key: &str| dialog[key].as_str().unwrap_or_default().to_string();
     Request {
         kind: RequestKind::Approval, session_id: omp.session(), tool: text("tool"), summary: text("summary"), detail: text("detail"),
-        for_session: text("session"), project: project_name(&omp.folder), patient: true,
+        for_session: text("session"), helper: text("helper"), project: project_name(&omp.folder), patient: true,
         project_dir: crate::icons::root(Path::new(&omp.folder)).to_string_lossy().into_owned(), ..Default::default()
     }
 }

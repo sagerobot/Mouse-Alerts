@@ -29,7 +29,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **Dangerous ones turn red**, show the whole command, and hold Approve for a moment so you read it first. That covers deleting files, rewriting git history, installing things or changing the system, and touching secrets or files outside the project. You can edit all four lists.
 - **Your click answers the alert you clicked.** An alert ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
 - **It never approves anything by itself.** If the app isn't running or something breaks, the normal terminal prompt takes over.
-- **One alert at a time**, approvals first. Sub-agents don't pop up alerts, and an agent that finishes ten turns while you're away leaves one notice, not ten.
+- **One alert at a time**, approvals first. Sub-agents don't pop up alerts: one that needs your OK shows on its agent's bubble, and you answer it in the chat. An agent that finishes ten turns while you're away leaves one notice, not ten.
 
 ### Answer from the alert
 
@@ -193,7 +193,7 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
 | `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window, or that OMP session's terminal tab, is focused | `false` (always show the alert) |
-| `subagent_alerts` | If `true`, permission requests from sub-agents pop an alert too. If `false` they wait in the terminal, so a helper can sit there blocked without telling you | `false` |
+| `subagent_alerts` | If `true`, permission requests from sub-agents pop an alert too. If `false` they show on the bubble of their agent and in its chat, where you can answer them, as well as in the terminal | `false` |
 | `codex_cloud_enabled` | Poll signed-in Codex Cloud tasks for attention-worthy changes | `false` |
 
 Matching ignores case. A pattern that starts with a letter must start a word (`rm ` doesn't match `docker run --rm `), and one that starts with a dot must be a whole file extension (`.key` doesn't match `Object.keys`).

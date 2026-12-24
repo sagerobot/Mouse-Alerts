@@ -40,9 +40,10 @@ const WRAPPERS: [&str; 15] = [
     "npx", "bunx", "pnpx", "sudo", "time", "env", "call", "start", "exec", "nohup", "uv", "poetry", "pipenv", "corepack", "&",
 ];
 /// Over in an instant, whatever they are given.
-const LIGHT: [&str; 34] = [
+const LIGHT: [&str; 45] = [
     "cd", "pushd", "popd", "echo", "printf", "ls", "dir", "cat", "type", "head", "tail", "grep", "rg", "find", "git", "gh", "mkdir", "cp",
     "mv", "rm", "touch", "sleep", "pwd", "export", "set", "true", "test", "[", "wc", "sort", "sed", "awk", "jq", "which",
+    "date", "cut", "uniq", "tr", "tee", "seq", "basename", "dirname", "hostname", "whoami", "source",
 ];
 
 pub fn read(command: &str) -> Command {
@@ -262,6 +263,7 @@ mod tests {
             assert_eq!(read(command).kind, None, "{command}");
         }
         assert_eq!(read("cd x && python train.py --epochs 3").key, "python train.py"); // to learn about
+        assert_eq!(read("date +%T; python train.py | tee log").key, "python train.py");
         assert_eq!(read("git status").key, "");
     }
 

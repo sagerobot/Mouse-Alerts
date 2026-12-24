@@ -245,6 +245,7 @@ fn reads_a_claude_session() {
     assert_eq!(g.now.unwrap().text, "Build the app");
     assert_eq!(g.todos, [Todo { text: "Plan".into(), progress: Progress::Done }, Todo { text: "Build".into(), progress: Progress::Todo }]);
     assert_eq!((g.agents[0].name.as_str(), g.agents[0].now.as_ref().unwrap().text.as_str(), g.agents_done), ("Critic", "Searching for fn main", 1));
+    assert_eq!((helper_name(&file, "1").as_deref(), helper_name(&file, "9")), (Some("Critic"), None));
 }
 
 #[test]

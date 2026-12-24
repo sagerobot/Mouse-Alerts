@@ -733,10 +733,8 @@ impl Transcript {
             }
             let (name, is_done) = match self.agent {
                 Agent::Claude => {
-                    let about: Value = std::fs::read(file.with_extension("meta.json")).ok()
-                        .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-                    let name = about["description"].as_str().or(about["agentType"].as_str()).unwrap_or("Helper");
-                    (name.to_string(), about["finished"] == true)
+                    let (name, is_done) = about_claude_sub(&file.with_extension("meta.json"));
+                    (name.unwrap_or_else(|| "Helper".into()), is_done)
                 }
                 // Its report is written when it is done; it can be put to work again after that.
                 Agent::Omp | Agent::Antigravity | Agent::Codex | Agent::Opencode => {
@@ -793,6 +791,17 @@ impl Transcript {
             Sub { file: Transcript { is_sub: true, ..Transcript::new(agent, path.clone()) }, task, since }
         })
     }
+}
+
+/// What a sub-agent of Claude Code is called, and whether it is done, by the file about it.
+fn about_claude_sub(file: &Path) -> (Option<String>, bool) {
+    let about: Value = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    (about["description"].as_str().or(about["agentType"].as_str()).map(String::from), about["finished"] == true)
+}
+
+/// What sub-agent `id` is called in the Claude Code session of `file`: the same as in its [`Glimpse`].
+pub fn helper_name(file: &Path, id: &str) -> Option<String> {
+    about_claude_sub(&file.with_extension("").join("subagents").join(format!("agent-{id}.meta.json"))).0
 }
 
 /// What the sub-agent of `path` was asked to do, and when.
