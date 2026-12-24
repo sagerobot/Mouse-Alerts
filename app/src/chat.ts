@@ -92,7 +92,12 @@ async function refresh(): Promise<void> {
   applyLook(state);
   applyPlace(state.place);
   document.body.classList.remove("corner"); // here they are in the strip at that side
-  const bubbles = renderAgents(agents, Date.now(), (which) => (which === here() ? tuck(true) : pick(which)), icons);
+  const bubbles = renderAgents(agents, Date.now(), (which) => {
+    if (which === here()) return tuck(true);
+    // From the page of its next chat, its bubble leads back to the last one.
+    if (isHome(view) && homeOf(agents.find((a) => a.session === which)) === view) pick(which);
+    else visit(which);
+  }, icons);
   loadIcons(agents.map((a) => a.session), refresh);
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
@@ -134,9 +139,22 @@ const isPcHere = () => (isHome(view) ? view : homeOf(agents.find((a) => a.sessio
 const drawerOf = () => (view === "new" && projects.folder ? `project:${projects.folder}` : here());
 const keepDraft = () => { if (here()) drafts.set(here(), draft); };
 
+/** The agents whose next chat the user was about to begin when they last had them open. */
+const begun = new Set<string>();
+
+/** Go to the agent of `which`: to the message the user was writing for a new chat with it, unless this one has something for them. */
+function visit(which: string): Promise<void> {
+  const agent = agents.find((a) => a.session === which);
+  const home = homeOf(agent);
+  const unsent = home && (home === here() ? draft : drafts.get(home));
+  const isBegun = !!home && begun.has(home) && !!unsent && (!!unsent.text.trim() || !!unsent.pictures.length);
+  return isBegun && agent!.doing !== "asking" && !agent!.unread ? goHome(home) : pick(which);
+}
+
 /** Show the conversation of `which`; resolves once it is there. */
 async function pick(which: string): Promise<void> {
   if (isHome(which)) return goHome(which); // it has no chat now
+  begun.delete(homeOf(agents.find((a) => a.session === which)) ?? "");
   if (which === session) return look();
   keepDraft();
   session = which;
@@ -187,6 +205,7 @@ function setView(which: View | ""): void {
 /** `folder`: of the project to show, or of none. */
 async function goHome(which: View, folder = ""): Promise<void> {
   keepDraft();
+  if (isHome(which)) begun.add(which);
   session = "";
   setView(which);
   refresh();
@@ -275,6 +294,7 @@ function homeNote(text: string, failed = false): void {
 
 /** One that runs gets its bubble back. */
 function openPast(past: Past): void {
+  begun.delete(past.home ?? "");
   if (past.open) invoke("dock_open", { session: past.session }).catch((error) => { $("home-note").textContent = String(error); });
   else pick(past.session);
 }
@@ -982,6 +1002,7 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
   let to = from;
   if (sending || !writable || (!text && !pictures.length)) return false;
   sending = true;
+  const after = isNew ? 0 : items.length; // the agent can have it before we hear that it was sent
   if (isNew) isBusy = true;
   tell(isNew ? "Starting a new chat…" : "Sending…");
   /** The page of the chat that has just begun, unless the user went somewhere else. */
@@ -1004,7 +1025,7 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
       field.value = kept;
       offer(NOTHING);
       notesFrom = live?.notes.at(-1)?.id ?? 0;
-      if (text && !(live && text.startsWith("/"))) sent.push({ text, after: isNew ? 0 : items.length });
+      if (text && !(live && text.startsWith("/"))) sent.push({ text, after });
       tell("");
       showDraft();
       draw();
@@ -1141,7 +1162,7 @@ async function pop(): Promise<void> {
   showLoad();
   document.body.classList.add("out", "instant");
   const { session: which, view: home } = await invoke<Place>("chat_session");
-  await Promise.race([home ? goHome(home) : pick(which), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
+  await Promise.race([home ? goHome(home) : visit(which), new Promise((done) => window.setTimeout(done, WAIT_MS))]);
   level(await invoke<number>("chat_pop"));
   (view === "past" ? search : field).focus();
   // A hidden window has drawn nothing yet: start from a frame that is on the screen.
