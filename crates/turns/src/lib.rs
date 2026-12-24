@@ -198,6 +198,8 @@ pub struct Job {
     pub since: Duration,
     /// The user said it goes first.
     first: bool,
+    /// It went as the quick one, without room for it.
+    squeezed: bool,
     /// Where it is in line: when it came, unless the lead of its project traded places among their own.
     place: Duration,
     /// While it waits: when its agent last held on for it. Its place is kept for a while.
@@ -234,6 +236,8 @@ const KEEP_PLACE: Duration = Duration::from_secs(600);
 const KEEP_TURN: Duration = Duration::from_secs(180);
 /// Smaller jobs may pass one that doesn't fit yet, but not forever.
 const NO_PASSING: Duration = Duration::from_secs(300);
+/// A quick job takes no longer. One of those at a time goes even when the PC is full: it would wait for hours otherwise.
+const QUICK_SECS: u64 = 90;
 
 /// Never a job's own, even when they start during one. Claude Code's add-on keeps one of our hook running.
 const SERVERS: [&str; 5] = ["mouse-alerts-hook.exe", "conhost.exe", "rust-analyzer.exe", "gopls.exe", "clangd.exe"];
@@ -314,7 +318,7 @@ impl Board {
         self.last_id += 1;
         self.jobs.push(Job {
             id: self.last_id, session: ask.session.into(), project: ask.project.into(), agent: ask.agent, key,
-            kind: read.kind, is_heavy, state: if is_heavy { State::Waiting } else { State::Running }, since: now, first: false, place: now, held: now, comes_back: false,
+            kind: read.kind, is_heavy, state: if is_heavy { State::Waiting } else { State::Running }, since: now, first: false, squeezed: false, place: now, held: now, comes_back: false,
             from: clock, expects: known.map_or(guess, |k| k.took), hint: read.hint, processes: HashMap::new(), uses: Need::default(),
             peak: Need::default(), core_secs: 0.0, seen: None, is_done: false, odd: HashMap::new(), told: HashSet::new(),
         });
@@ -479,17 +483,27 @@ impl Board {
         }
     }
 
+    /// Whether it can go as the one quick job next to a full PC. The memory it needs has to be free right now.
+    fn squeezes_in(&self, job: &Job, short: &str, m: &Machine, n: &Now, now: Duration) -> bool {
+        let is_quick = job.expects.secs.max(job.hint.secs.unwrap_or(0)) <= QUICK_SECS && job.expects.ram <= m.ram / 12 && job.expects.vram < GB / 4;
+        is_quick && !matches!(short, "jobs" | "games") // the user's own limits
+            && job.expects.ram + m.ram / 10 <= n.ram_free
+            && !self.jobs.iter().any(|j| j.squeezed && j.state == State::Running && j.holds(now) != Need::default())
+    }
+
     /// Let everyone go whose turn it is. True if anyone was.
     pub fn admit(&mut self, m: &Machine, l: &Limits, n: &Now, now: Duration, clock: u64) -> bool {
-        let mut any = false;
+        let (mut any, mut no_passing) = (false, false);
         for id in self.line(now) {
             let job = self.get(id).unwrap();
-            if job.first || self.lacks(job, m, l, n, now).is_none() {
+            let short = if job.first { None } else { self.lacks(job, m, l, n, now) };
+            let squeezed = (no_passing || short.is_some()) && self.squeezes_in(job, short.unwrap_or_default(), m, n, now);
+            if squeezed || (short.is_none() && !no_passing) {
                 let job = self.get_mut(id).unwrap();
-                (job.state, job.since, job.from) = (State::Running, now, clock);
+                (job.state, job.since, job.from, job.squeezed) = (State::Running, now, clock, squeezed);
                 any = true;
             } else if now.saturating_sub(job.since) > NO_PASSING {
-                break;
+                no_passing = true;
             }
         }
         any
@@ -639,6 +653,44 @@ mod tests {
         b.jobs[0].peak.cores = 5.0;
         b.admit(&BIG, &l, &idle(&BIG), at(400), clock(400));
         assert_eq!(b.get(late).unwrap().state, State::Waiting);
+    }
+
+    #[test]
+    fn a_quick_job_goes_even_when_the_pc_is_full_but_one_at_a_time() {
+        let l = limits(Push::AllOut);
+        let full = Now { ram_free: 16 * GB, vram_free: 0, others: 16.0 };
+        let board = |commands: &[&str]| {
+            let mut b = Board::default();
+            b.history.learn("Game: tsc", Need { cores: 1.0, ram: GB, vram: 0, secs: 14 });
+            ask(&mut b, &BIG, "big", "blender -b x # job: large, 600 min", 0);
+            b.admit(&BIG, &l, &idle(&BIG), at(0), clock(0));
+            b.jobs[0].seen = Some(at(0)); // and there it stays
+            ask(&mut b, &BIG, "next", "blender -b y # job: large, 600 min", 1);
+            let ids: Vec<u64> = commands.iter().enumerate().map(|(i, c)| ask(&mut b, &BIG, &format!("s{i}"), c, 2)).collect();
+            b.jobs.iter_mut().for_each(|j| j.held = at(4000));
+            (b, ids)
+        };
+        let runs = |b: &Board, ids: &[u64]| ids.iter().map(|id| b.get(*id).is_some_and(|j| j.state == State::Running)).collect::<Vec<_>>();
+
+        // Behind a big one that nobody may pass anymore.
+        let (mut b, ids) = board(&["tsc", "cargo test # job: small, 1 min", "cargo test # job: small", "tsc # job: small, 10 min"]);
+        b.admit(&BIG, &l, &full, at(4000), clock(4000));
+        assert_eq!(runs(&b, &ids), [true, false, false, false]);
+        b.admit(&BIG, &l, &full, at(4002), clock(4002));
+        assert_eq!(runs(&b, &ids), [true, false, false, false]);
+        // The next one when that is over, but never one that takes long or doesn't say.
+        for _ in 0..3 {
+            b.jobs.retain(|j| !j.squeezed);
+            b.admit(&BIG, &l, &full, at(4003), clock(4003));
+        }
+        assert_eq!(b.jobs.iter().filter(|j| j.state == State::Waiting).map(|j| j.id).collect::<Vec<_>>(), [2, ids[2], ids[3]]);
+
+        // Not without the memory for it, nor past a limit of the user.
+        let (mut b, ids) = board(&["tsc"]);
+        b.admit(&BIG, &l, &Now { ram_free: 7 * GB, ..full }, at(4000), clock(4000));
+        assert_eq!(runs(&b, &ids), [false]);
+        b.admit(&BIG, &Limits { most_jobs: 1, ..l }, &full, at(4000), clock(4000));
+        assert_eq!(runs(&b, &ids), [false]);
     }
 
     fn process(pid: u32, parent: u32, secs: u64, cores: f64, ram: u64) -> Process {

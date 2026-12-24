@@ -32,7 +32,8 @@ const RULE: &str = "\
 You share this PC with other agents and the user's own programs. Mouse Alerts gives heavy commands (builds, test runs, renders, games, \
 training) their turn, so one may be held for a while before it starts, or refused with what to do instead. That is no error: do as it \
 says, and don't work around it or end other agents' jobs. End each heavy command with a comment on what to expect, like \
-`# job: large, about 10 min, rendering 40 animations` (small, medium or large; how long; what for). A rough guess is fine.";
+`# job: large, about 10 min, rendering 40 animations` (small, medium or large; how long; what for). A rough guess is fine. \
+One of up to 90 seconds gets through even when the PC is full, so run quick checks on their own, not in one command with a long job.";
 
 const TICK: Duration = Duration::from_secs(2);
 /// How long a held command goes without another look at whether it is its turn.

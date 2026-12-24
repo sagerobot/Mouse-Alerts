@@ -390,6 +390,7 @@ numbered files; Critterra Wilds is the only one.
 - **Which are heavy:** `command.rs` knows the usual ones. All others are watched, and those that turn out heavy take turns
   from then on. What was measured (`%APPDATA%\mouse-alerts\jobs.json`) beats the agent's hint (`# job: large, about 10 min, why`).
 - **Shares, not numbers** (`turns::share`), so it fits any PC. One job may always run. A small one passes a big one for 5 minutes at most.
+  A quick one (90 seconds or less, `squeezes_in`) goes even when the PC is full, one at a time, if the memory for it is free.
 - **Fails open:** when the app isn't running or something breaks, commands just run.
 - **Safety** (`safety.rs`): short of memory or hung, it first holds new jobs, then ends the biggest job of an agent, one at a
   time. It never touches what isn't under an agent. Don't try it by filling the memory: it has tests.
