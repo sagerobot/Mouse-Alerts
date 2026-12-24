@@ -228,7 +228,10 @@ pub async fn order(app: AppHandle, pids: Vec<u32>, ids: Vec<u64>) -> Result<Stri
 }
 
 /// An agent is about to run `ask.command`: hold it until its turn, or refuse it when that takes too long.
-pub async fn ask(app: AppHandle, ask: JobAsk) -> Turn {
+pub async fn ask(app: AppHandle, mut ask: JobAsk) -> Turn {
+    if let Some(project) = crate::dock::project_of(&app, &ask.session_id) {
+        ask.project = project; // the folder's name can be that of two
+    }
     let jobs = app.state::<Jobs>();
     let notes = || {
         let mut all = jobs.notes.lock().unwrap().remove(&ask.session_id).unwrap_or_default();

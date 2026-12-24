@@ -9,7 +9,7 @@
     <aside id="drawer" aria-label="Project drawer" hidden></aside>
     <main>
       <header>
-        <div><h1 id="name"></h1><div id="doing"></div></div>
+        <div><div class="called"><h1 id="name"></h1><button id="restyle" type="button" title="Name, color and icon" aria-label="Name, color and icon" hidden></button></div><div id="doing"></div></div>
         <button id="fresh" type="button" title="Start a new chat with it. This one stays under its earlier chats" hidden>+ New chat</button>
         <button id="cache" type="button" hidden></button>
         <button id="terminal" title="Bring its terminal window to the front">Terminal</button>
@@ -29,6 +29,7 @@
       <div id="loads" class="readings" hidden></div>
       <button id="media" type="button" hidden></button>
       <div id="asking" hidden></div>
+      <div id="started" role="status" hidden><span></span><button type="button" class="ma-btn ma-btn-allow">Open its chat</button></div>
       <div id="ended" hidden><span>This chat isn't running.</span><button id="continue" type="button">Continue here</button><button id="in-terminal" type="button">Open in terminal</button></div>
       <form id="write">
         <div id="stale" hidden><span></span><button type="button">Start fresh</button></div>

@@ -262,11 +262,13 @@ free. Finished turns still pop a box; the user wants to be told.
   keyboard. The half only changes once the mouse rests on it, since the way to the card leads over it.
 - **The plan and the helpers** (`work.ts`) are the same in that card and above the chat's message field. What a
   helper was asked is read once from the start of its file, its report from OMP's `<Name>.md`.
+- **What a project is called** (`labels.rs`, `projects.json`): bubbles, group chats and jobs go by it, so a second folder of the same name
+  gets another one, `Website (Work)`. Window titles have the folder's own name: `labels::folder_name`.
 - **The settings** are a view of the chat window (`#settings`), opened by the gear or the tray icon.
 - **Catch me up** (`catchUp` in `chat-ui.ts`) sends a message like any other, and marks all read only once it was sent. It is
   hidden while the agent asks something, since OMP closes its form when a message arrives.
 - **Right-clicking a bubble** puts a field in its card. The dock can't take the keyboard otherwise, so that
-  clicking it leaves the user where they are; `dock_type` lets it for as long as they type.
+  clicking it leaves the user where they are; `dock_type` lets it for as long as they type. In the open chat `bubbleMenu` offers the same.
 - **Starting an agent** (`projects.ts`, `roles.rs`): a chat, or a lasting agent (below). Our roles are in `app/src-tauri/roles/*.md`, the
   user's in `%APPDATA%\mouse-alerts\my-agents.json`. The brief is kept per session in `briefs\<session>.md` and goes
   along as `--append-system-prompt` each time OMP is started for it, or the chat would lose its role. Codex is

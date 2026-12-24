@@ -618,10 +618,10 @@ export default function mouseAlerts(pi) {
 	};
 	const report = (ctx, state) => {
 		if (ctx.agent.kind !== "main" || !ctx.hasUI) return;
-		const { session_id, project, window_title: title } = from(ctx);
+		const { session_id, project, project_dir, window_title: title } = from(ctx);
 		if (listed !== session_id) goodbye();
 		listed = session_id;
-		status(session_id, state, { project, title });
+		status(session_id, state, { project, project_dir, title });
 	};
 	const asks = (ctx, id) => {
 		if (ctx.agent.kind !== "main") return;

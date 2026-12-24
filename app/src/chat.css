@@ -44,6 +44,11 @@ main > * { opacity: 0; translate: -16px; transition: opacity 80ms, translate 200
 .right .side[data-end="-1"] { inset: 2px auto auto 12px; cursor: nwse-resize; }
 header { display: flex; align-items: center; gap: 6px; padding: 12px 16px 10px; border-bottom: 1px solid var(--hair); }
 header > div { flex: 1; min-width: 0; }
+.called { display: flex; align-items: center; gap: 4px; }
+.called h1 { min-width: 0; }
+#restyle { flex: none; width: 24px; height: 24px; padding: 4px; border: 0; border-radius: var(--r-s); background: none; color: inherit; opacity: .6; cursor: pointer; }
+#restyle svg { display: block; width: 16px; height: 16px; }
+#restyle:hover { opacity: 1; background: color-mix(in srgb, var(--ma-fg) 10%, transparent); }
 h1 { margin: 0; font-size: 1.05em; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #doing { opacity: .8; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #doing[data-doing="working"] { color: var(--work); opacity: 1; }
@@ -208,12 +213,22 @@ textarea:disabled ~ .attach { visibility: hidden; }
 #sheet input { width: calc(100% - 20px); margin: 4px 10px 8px; }
 #sheet .look-picker { padding: 4px 10px 10px; }
 #sheet .look-picker input { width: 100%; margin: 0; }
+#sheet h3 { margin: 8px 10px 2px; font-size: .88em; font-weight: 400; opacity: .7; }
+#sheet textarea { display: block; box-sizing: border-box; width: calc(100% - 20px); margin: 4px 10px 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; resize: none; }
+#sheet textarea:focus { outline: 2px solid var(--cat); outline-offset: -1px; }
+#sheet .jotted { margin: 0 12px; font-size: .88em; opacity: .75; }
+#sheet .jotted:not(:empty) { margin-bottom: 6px; }
+#sheet .jotted.failed { color: var(--ma-danger); opacity: 1; }
 #name.tinted { color: color-mix(in srgb, hsl(var(--tint-hue) 85% 66%) 80%, var(--ma-fg)); }
 .emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); padding: 0 6px; }
 .emojis button { padding: 5px 0; border: 0; border-radius: var(--r-s); background: none; font-size: 1.5em; cursor: pointer; }
 .emojis button:hover { background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
 
 /* What it asks. */
+#started { display: flex; align-items: center; gap: 12px; margin: 8px 16px 4px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: var(--r-m); }
+#started[hidden] { display: none; }
+#started span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#started button { flex: none; padding-inline: 16px; }
 #asking { flex: 0 1 auto; display: block; min-height: 120px; max-height: 62%; margin: 8px 16px 4px; padding: 0; overflow-y: auto; border: 1px solid var(--ask); border-radius: var(--r-m); }
 .ask { --cat: var(--ask); padding: 12px 0; }
 .ask + .ask { border-top: 1px solid var(--hair); }

@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
+use crate::labels::key;
+
 /// The session of one for the pages, when it has no chat to show, is this and its id.
 const PREFIX: &str = "crew:";
 /// Left alone for this long, its program ends.
@@ -90,21 +92,12 @@ impl Member {
     }
 
     pub fn project(&self) -> String {
-        name_of(&self.folder)
+        crate::labels::of(Path::new(&self.folder))
     }
 
     fn is(&self, session: &str) -> bool {
         self.chats.iter().any(|c| c == session) || session.strip_prefix(PREFIX) == Some(&self.id)
     }
-}
-
-fn name_of(folder: &str) -> String {
-    Path::new(folder).file_name().map_or_else(|| folder.into(), |n| n.to_string_lossy().into_owned())
-}
-
-/// The same folder can be written in more than one way.
-fn key(folder: &str) -> String {
-    folder.replace('/', "\\").trim_end_matches('\\').to_lowercase()
 }
 
 fn root(folder: &str) -> String {
@@ -444,6 +437,12 @@ pub fn rename(app: &AppHandle, m: &Member, name: &str) -> Result<(), String> {
     crew_change(app.clone(), m.id.clone(), name.into(), m.icon.clone(), m.job.clone(), if m.program.is_empty() { "omp".into() } else { m.program.clone() })
 }
 
+#[tauri::command]
+pub fn crew_icon(app: AppHandle, id: String, icon: String) -> Result<(), String> {
+    let m = change(&app, &id, |m| m.clone())?;
+    crew_change(app, id, m.name, icon, m.job, if m.program.is_empty() { "omp".into() } else { m.program })
+}
+
 /// Send one to rest, or back to work. Resting it has no bubble and no program; its chat stays.
 #[tauri::command]
 pub async fn crew_rest(app: AppHandle, id: String, rest: bool) -> Result<(), String> {
@@ -503,7 +502,7 @@ fn shown(m: &Member) -> Value {
 pub fn projects(app: AppHandle) -> Vec<Value> {
     see(&app, |s| {
         s.projects.iter().map(|folder| json!({
-            "folder": folder, "name": name_of(folder), "exists": Path::new(folder).is_dir(),
+            "folder": folder, "name": crate::labels::of(Path::new(folder)), "exists": Path::new(folder).is_dir(),
             "members": s.members.iter().filter(|m| !m.gone && key(&m.folder) == key(folder)).map(shown).collect::<Vec<_>>(),
         })).collect()
     })
@@ -514,7 +513,7 @@ pub fn projects(app: AppHandle) -> Vec<Value> {
 pub fn project(app: AppHandle, folder: String) -> Value {
     let folder = root(&folder);
     see(&app, |s| json!({
-        "folder": folder, "name": name_of(&folder), "exists": Path::new(&folder).is_dir(), "kept": s.projects.iter().any(|p| key(p) == key(&folder)),
+        "folder": folder, "name": crate::labels::of(Path::new(&folder)), "exists": Path::new(&folder).is_dir(), "kept": s.projects.iter().any(|p| key(p) == key(&folder)),
         "members": s.members.iter().filter(|m| key(&m.folder) == key(&folder)).map(shown).collect::<Vec<_>>(),
     }))
 }

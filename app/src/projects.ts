@@ -28,7 +28,7 @@ const PROGRAMS: Record<Program, { name: string; about: string; hue: number; mark
 const ICONS = ["🤖", "🧭", "🛒", "🎨", "🎮", "🧪", "🔧", "📝", "🚀", "🧹", "🔬", "📊", "🌐", "🎬", "🎵", "🧱", "🛡️", "💡", "🐛", "🦊"];
 const FOLDER = `<path d="M3.5 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>`;
 const PLUS = `<path d="M12 5v14M5 12h14"/>`;
-const PEN = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12.5 4.500l3 3L7 16l-3.5.5L4 13z"/></svg>`;
+export const PEN = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12.5 4.500l3 3L7 16l-3.5.5L4 13z"/></svg>`;
 /** So many recent folders. */
 const MOST_RECENT = 9;
 
@@ -60,14 +60,14 @@ function emoji(text: string): HTMLElement {
   return e;
 }
 
-function folderFace(folder: string, icon: Icon | undefined): HTMLElement {
+function folderFace(folder: string, icon: Icon | undefined, name = folderName(folder)): HTMLElement {
   if (icon?.emoji) return emoji(icon.emoji);
   if (icon?.url) {
     const img = Object.assign(document.createElement("img"), { src: icon.url, alt: "", draggable: false });
     if (icon.crop) img.style.setProperty("object-view-box", icon.crop);
     return element("span", "start-icon picture", img);
   }
-  return drawn(FOLDER, hue(folderName(folder)));
+  return drawn(FOLDER, hue(name));
 }
 
 function card(icon: HTMLElement, name: string, about: string, click: () => void): HTMLButtonElement {
@@ -230,7 +230,7 @@ export class Projects {
     const asks = open.some((a) => a.doing === "asking");
     const count = p.members.length;
     const about = !p.exists ? "Its folder is gone" : asks ? "Someone needs you" : busy ? `${busy} working` : count ? `${count} ${count === 1 ? "agent" : "agents"}` : "No agents yet";
-    const one = card(folderFace(p.folder, this.host.icon(p.folder)), p.name, about, () => { this.show(p.folder); });
+    const one = card(folderFace(p.folder, this.host.icon(p.folder), p.name), p.name, about, () => { this.show(p.folder); });
     if (count) one.querySelector(".start-text")!.append(element("span", "faces", ...p.members.slice(0, 8).map((m) => {
       const face = element("span", m.resting ? "rests" : "", m.icon);
       face.title = m.name;
@@ -250,19 +250,26 @@ export class Projects {
     const others = agents.filter((a) => a.project === p.name && !a.crew && !a.room && !a.pc);
     const room = agents.find((a) => a.room && a.project === p.name);
     const back = button("back", () => { this.show(); }, "← All projects");
+    const isEmpty = !here.length;
+    const drop = async () => { if (await this.act("project_keep", { folder: p.folder, keep: false })) await this.show(); };
     const hire = card(drawn(PLUS), "New agent", "Give someone a job here", () => this.edit(p));
     const omp = this.choices?.programs.omp ?? "ready";
     if (!LASTING.some((id) => (this.choices?.programs[id] ?? "ready") === "ready")) {
       hire.disabled = true;
       hire.querySelector("small")!.textContent = omp === "setup" ? "First connect OMP in the settings, under Agents." : "Needs OMP, Claude Code, Codex, OpenCode or Antigravity (its agy program) on this PC.";
     }
-    const parts: HTMLElement[] = [back, element("h3", "", "Agents"),
-      element("div", "start-cards", ...here.map((m) => this.memberCard(m, agents.find((a) => a.crew?.id === m.id))), hire)];
+    const members = here.map((m) => this.memberCard(m, agents.find((a) => a.crew?.id === m.id)));
+    const parts: HTMLElement[] = p.exists ? [back, element("h3", "", "Agents"), element("div", "start-cards", ...members, hire)] : [back,
+      element("div", "gone", element("b", "", "Its folder is gone"), element("p", "", isEmpty
+        ? "It was moved, renamed or deleted, so nothing can start here. If you only moved it, add it again from its new place."
+        : "It was moved, renamed or deleted, so nothing can start here. Let its agents go to take it off the list."),
+      ...(isEmpty && p.kept ? [button("ma-btn ma-btn-allow", drop, "Take this project off the list")] : [])),
+      ...(isEmpty ? [] : [element("h3", "", "Agents"), element("div", "start-cards", ...members)])];
     if (others.length || room) {
       parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...(room ? [card(emoji("💬"), "Group chat", describe(room, Date.now()), () => this.host.open(room.session))] : []),
         ...others.map((a) => card(emoji("💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
     }
-    parts.push(element("h3", "", "Just a chat, without a lasting job"), element("div", "start-cards", ...(Object.keys(PROGRAMS) as Program[]).map((id) => {
+    if (p.exists) parts.push(element("h3", "", "Just a chat, without a lasting job"), element("div", "start-cards", ...(Object.keys(PROGRAMS) as Program[]).map((id) => {
       const { name, about, hue: color, mark } = PROGRAMS[id];
       const state = this.choices?.programs[id] ?? "ready";
       const one = card(drawn(mark, color), name, { ready: about, setup: "First connect it in the settings, under Agents.", missing: "Not installed on this PC." }[state], () => this.host.chat(p.folder, id));
@@ -286,7 +293,7 @@ export class Projects {
         return one;
       })));
     }
-    if (!here.length) {
+    if (isEmpty && p.exists) {
       const keep = button("quiet", () => { this.act("project_keep", { folder: p.folder, keep: !p.kept }); }, p.kept ? "Take this project off the list" : "Keep this project on the list");
       parts.push(keep);
     }

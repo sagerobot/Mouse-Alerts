@@ -217,9 +217,9 @@ fn notify_daemon(req: &impl serde::Serialize) {
 fn report_status(session_id: String, mut rest: impl Iterator<Item = String>) {
     let Some(Ok(state)) = rest.next().map(|s| serde_json::from_value(json!(s))) else { return };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let (project, project_dir) = resolve_project(&rest.next().unwrap_or_default());
     notify_daemon(&ModMessage::Status(AgentStatus {
-        session_id, state, at,
-        project: resolve_project(&rest.next().unwrap_or_default()).0,
+        session_id, state, at, project, project_dir,
         title: String::new(),
         pid: foreground::parent_process().unwrap_or(0), // Claude Code runs us itself
     }));

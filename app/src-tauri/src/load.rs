@@ -158,7 +158,7 @@ fn command_line(pid: u32) -> Option<String> {
     }
 }
 
-/// Whether `command` is about a file in a folder called `project`.
+/// Whether `command` is about a file in a folder whose path ends with `project`.
 fn is_about(command: &str, project: &str) -> bool {
     !project.is_empty() && command.to_lowercase().replace('/', "\\").contains(&format!("\\{}\\", project.to_lowercase()))
 }
@@ -236,10 +236,13 @@ fn measure(agents: &[(String, u32)], before: Option<&Look>, counters: &mut Count
     };
     // Services that agents leave running are no children of theirs, but mostly work on files of the project.
     let mut names: Vec<&String> = agents.iter().map(|(project, _)| project).collect();
+    names.sort_unstable();
     names.dedup();
+    let mut names: Vec<(&String, String)> = names.into_iter().map(|name| (name, crate::labels::end_of_path(name))).collect();
+    names.sort_by_key(|(_, path)| !path.contains('\\')); // the more exact ones first
     let left_running = everything.iter().filter_map(|(pid, ..)| {
         let command = command_line(*pid)?;
-        names.iter().find(|name| is_about(&command, name)).map(|name| ((*name).clone(), *pid, 0))
+        names.iter().find(|(_, path)| is_about(&command, path)).map(|(name, _)| ((*name).clone(), *pid, 0))
     });
     // An agent that another started comes first, or all it does would count as the other's.
     let mut newest: Vec<&(String, u32)> = agents.iter().collect();

@@ -7,7 +7,7 @@ import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type 
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
 import { applyLook, applyPlace, cacheLeft, doingNow, hue, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Home, type Look, type View } from "./dock-ui";
 import { folderName, renderPast, titleOf, type Past } from "./home";
-import { aboutForm, Projects } from "./projects";
+import { aboutForm, PEN, Projects } from "./projects";
 import { panel, refreshSettings } from "./settings";
 import { renderClashes, renderWho } from "./who";
 import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
@@ -36,6 +36,8 @@ const DRAWER_MS = 1500;
 const WHO_MS = 2000;
 /** How often to see what is on the screen. */
 const SEE_MS = 250;
+/** How long a quick message says that it was sent. */
+const SENT_MS = 900;
 const SLIDE_MS = 230;
 /** A long conversation may come in after the window is out, rather than hold it up. */
 const WAIT_MS = 300;
@@ -102,7 +104,7 @@ async function refresh(): Promise<void> {
   for (const b of bubbles) {
     b.title = b.getAttribute("aria-label")!;
     b.classList.toggle("picked", b.dataset.session === (isHome(view) ? agents.find((a) => homeOf(a) === view)?.session : session));
-    b.addEventListener("contextmenu", () => { pick(b.dataset.session!).then(() => field.focus()); });
+    b.addEventListener("contextmenu", () => bubbleMenu(b));
   }
   const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)), state.update);
   tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
@@ -198,7 +200,8 @@ function setView(which: View | ""): void {
   $("guide").hidden = !!which;
   $("write").hidden = !!which && !isHome(which);
   if (!which) return;
-  for (const id of ["asking", "ended", "terminal", "more", "cache", "room", "fresh", "stale"]) $(id).hidden = true;
+  $("restyle").hidden = !agentHere();
+  for (const id of ["asking", "started", "ended", "terminal", "more", "cache", "room", "fresh", "stale"]) $(id).hidden = true;
   work.hidden = true;
 }
 
@@ -414,9 +417,13 @@ function openSheet(title: string, ...content: HTMLElement[]): void {
 }
 function closeSheet(): void {
   sheet.hidden = true;
+  sheet.removeAttribute("style");
+  delete sheet.dataset.of;
 }
 document.addEventListener("pointerdown", (e) => {
-  if (!sheet.contains(e.target as Node) && !$("more").contains(e.target as Node) && !$("cache").contains(e.target as Node) && !$("room").contains(e.target as Node)) closeSheet();
+  // A second right-click on its bubble closes it by itself.
+  const isItsBubble = e.button === 2 && !!sheet.dataset.of && (e.target as Element).closest<HTMLElement>(".agent")?.dataset.session === sheet.dataset.of;
+  if (!isItsBubble && !sheet.contains(e.target as Node) && !$("restyle").contains(e.target as Node) && !$("more").contains(e.target as Node) && !$("cache").contains(e.target as Node) && !$("room").contains(e.target as Node)) closeSheet();
 });
 
 function choice(label: string, about: string, act: () => void, sure = ""): HTMLElement {
@@ -434,6 +441,74 @@ function choice(label: string, about: string, act: () => void, sure = ""): HTMLE
   return row;
 }
 
+/** The agent whose chat or page is here. */
+const agentHere = () => agents.find((a) => (isHome(view) ? homeOf(a) === view : a.session === session));
+
+/** What right-clicking `bubble` offers, the same as when the chat is away: a quick message, its look, and to end it. */
+function bubbleMenu(bubble: HTMLElement): void {
+  const agent = agents.find((a) => a.session === bubble.dataset.session);
+  const isOpen = sheet.dataset.of === agent?.session;
+  closeSheet();
+  if (!agent || isOpen) return;
+  const which = agent.session;
+  const isHere = agent === agentHere();
+  const parts: HTMLElement[] = isHere ? [] : jot(which);
+  parts.push(choice("Name, color and icon…", "", () => chooseLook(agent)),
+    choice(agent.crew ? "Send it to rest" : "Remove bubble", agent.pc ? "the settings bring it back" : agent.crew ? "you find it on the page of its project" : agent.room ? "it is back with the next message" : "it goes on; you find it under earlier chats", async () => {
+      await invoke("dock_hide", { session: which });
+      if (isHere) tuck(true);
+    }));
+  if (!agent.resting && !agent.room) parts.push(choice("End session", "you find it under earlier chats", async () => {
+    if (which === session) return void (await end() && homeOf(agent) && goHome(homeOf(agent)!));
+    invoke("session_end", { session: which }).then(refresh, (error) => tell(String(error), true));
+  }, agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "Sure? End it"));
+  openSheet(name(agent), ...parts);
+  sheet.dataset.of = which;
+  // Beside its bubble, as far as it fits.
+  const [all, at, own] = [sheet.offsetParent!.getBoundingClientRect(), bubble.getBoundingClientRect(), sheet.getBoundingClientRect()];
+  const within = (start: number, size: number, most: number) => `${Math.max(12, Math.min(start, most - size - 12))}px`;
+  if (document.body.classList.contains("flat")) Object.assign(sheet.style, { right: "auto", left: within(at.left - all.left, own.width, all.width) });
+  else {
+    sheet.style.top = within(at.top - all.top, own.height, all.height);
+    if (!document.body.classList.contains("right")) Object.assign(sheet.style, { right: "auto", left: `${at.right - all.left + 12}px` });
+  }
+  sheet.querySelector("textarea")?.focus();
+}
+
+/** A field for a message to `which`, whose chat isn't here. What isn't sent waits in that chat. */
+function jot(which: string): HTMLElement[] {
+  const about = Object.assign(document.createElement("div"), { className: "jotted" });
+  about.setAttribute("role", "status");
+  const say = (text: string, failed = false) => {
+    about.textContent = text;
+    about.classList.toggle("failed", failed);
+  };
+  const input = Object.assign(document.createElement("textarea"), { rows: 2, value: drafts.get(which)?.text ?? "", placeholder: "Quick message… Enter sends it" });
+  input.setAttribute("aria-label", "Quick message");
+  const keep = (text: string) => drafts.set(which, { text, pictures: drafts.get(which)?.pictures ?? [] });
+  input.addEventListener("input", () => { keep(input.value); say(""); });
+  input.addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || input.readOnly) return;
+    input.readOnly = true;
+    say("Sending…");
+    try {
+      await invoke("chat_write", { session: which, text, pictures: [] });
+      input.value = "";
+      keep("");
+      say("Sent");
+      window.setTimeout(() => { if (sheet.contains(input) && !input.value) closeSheet(); }, SENT_MS);
+    } catch (error) {
+      say(`Not sent. ${error}`, true);
+    } finally {
+      input.readOnly = false;
+    }
+  });
+  return [input, about];
+}
+
 $("more").addEventListener("click", () => {
   const agent = agents.find((a) => a.session === session);
   if (!sheet.hidden || !agent || !last) return closeSheet();
@@ -441,8 +516,6 @@ $("more").addEventListener("click", () => {
   // One in a terminal can't hire, or be hired.
   const isClaude = last.agent === "claude" && !agent.background;
   const all = [
-    choice("Name and color…", agent.crew ? "this agent" : "only this chat", chooseLook),
-    choice("Change icon…", "for all chats of this project", chooseIcon),
     choice(agent.crew ? "Send it to rest" : "Remove bubble", agent.pc ? "the settings bring it back" : agent.crew ? "you find it on the page of its project" : "it goes on; you find it under earlier chats", async () => {
       await invoke("dock_hide", { session });
       tuck(true);
@@ -529,16 +602,28 @@ function openInTerminal(): void {
     .catch((error) => tell(String(error), true));
 }
 
-function chooseLook(): void {
-  const agent = agents.find((a) => a.session === session);
-  if (!agent) return;
+$("restyle").innerHTML = PEN;
+$("restyle").addEventListener("click", () => {
+  const agent = agentHere();
+  if (!sheet.hidden || !agent) return closeSheet();
+  chooseLook(agent);
+});
+
+function chooseLook(agent: Agent): void {
   const picker = lookPicker(agent, (error) => tell(error, true));
-  openSheet("Name and color", picker);
+  const { crew } = agent;
+  const icon = crew ? [heading("Icon"), ...emojis((icon) => invoke("crew_icon", { id: crew.id, icon }))]
+    : agent.room || agent.resting ? [] : [heading(agent.pc ? "Icon" : "Icon, for all chats of this project"), ...projectIcon(agent.session)];
+  if (crew && !agent.resting) icon.push(choice("Picture of the project…", "for all its bubbles", () => openSheet("Picture of the project", ...projectIcon(agent.session))));
+  openSheet(agent === agentHere() ? "Name, color and icon" : name(agent), picker, ...icon);
   picker.querySelector("input")!.focus();
 }
 
-function chooseIcon(): void {
-  const set = (icon: string) => invoke("set_agent_icon", { session, icon }).then(closeSheet, (error) => tell(String(error), true));
+const heading = (textContent: string) => Object.assign(document.createElement("h3"), { textContent });
+
+/** Emoji to choose from, or to type. */
+function emojis(save: (emoji: string) => Promise<unknown>): HTMLElement[] {
+  const set = (emoji: string) => save(emoji).then(closeSheet, (error) => tell(String(error), true));
   const grid = Object.assign(document.createElement("div"), { className: "emojis" });
   grid.append(...EMOJIS.map((emoji) => {
     const button = Object.assign(document.createElement("button"), { textContent: emoji });
@@ -547,6 +632,13 @@ function chooseIcon(): void {
   }));
   const own = Object.assign(document.createElement("input"), { placeholder: "Another emoji, then Enter", maxLength: 12 });
   own.addEventListener("keydown", (e) => { if (e.key === "Enter" && own.value.trim()) set(own.value.trim()); });
+  return [grid, own];
+}
+
+/** Everything the project of `which` can have on its bubbles. */
+function projectIcon(which: string): HTMLElement[] {
+  const save = (icon: string) => invoke("set_agent_icon", { session: which, icon });
+  const set = (icon: string) => save(icon).then(closeSheet, (error) => tell(String(error), true));
   const file = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", hidden: true });
   file.addEventListener("cancel", () => { isBusy = false; });
   file.addEventListener("change", async () => {
@@ -558,10 +650,10 @@ function chooseIcon(): void {
       tell("That isn't a picture this can use.", true);
     }
   });
-  openSheet("Icon", grid, own, file, choice("Choose a picture…", "", () => {
+  return [...emojis(save), file, choice("Choose a picture…", "", () => {
     isBusy = true;
     file.click();
-  }), choice("Automatic", "the project's own icon, or its initials", () => { set(""); }));
+  }), choice("Automatic", "the project's own icon, or its initials", () => { set(""); })];
 }
 
 $("continue").addEventListener("click", () => { if (last?.folder) startOmp(last.folder, session); });
@@ -755,6 +847,7 @@ function about(news: News): void {
   $("doing").dataset.doing = agent?.doing ?? "";
   $("terminal").hidden = !agent || !!news.background;
   $("more").hidden = !agent || !!news.room;
+  $("restyle").hidden = !agent;
   $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent || !!news.room;
   $("in-terminal").hidden = news.agent !== "omp" && news.agent !== "claude";
@@ -771,6 +864,7 @@ function about(news: News): void {
     }, inMessage)));
   }
   $("asking").hidden = !questions.length;
+  drawStarted();
   drawWork();
   if (writable !== news.writable) {
     writable = news.writable;
@@ -780,6 +874,27 @@ function about(news: News): void {
   }
   offer(sent.length ? NOTHING : replies(agent, items, news));
 }
+
+// ---- the chat that the agent for the PC started ----
+
+let started: { session: string; project: string } | undefined;
+function drawStarted(): void {
+  const bar = $("started");
+  bar.hidden = !agents.some((a) => a.session === started?.session) || !agents.some((a) => a.session === session && a.pc);
+  bar.querySelector("span")!.textContent = `${started?.project} has a new chat.`;
+}
+listen<typeof started>("ma://opened", async ({ payload }) => {
+  started = payload;
+  await refresh();
+  drawStarted();
+});
+$("started").querySelector("button")!.addEventListener("click", async () => {
+  const { session: which } = started!;
+  started = undefined;
+  drawStarted();
+  await refresh();
+  await pick(which);
+});
 
 // ---- the group chat of a project ----
 

@@ -19,6 +19,7 @@ mod files;
 mod hook_setup;
 pub mod host;
 mod icons;
+mod labels;
 mod looks;
 mod media;
 mod news;
@@ -392,6 +393,7 @@ pub fn run() {
             crew::crew_start,
             crew::crew_hire,
             crew::crew_change,
+            crew::crew_icon,
             crew::crew_rest,
             crew::crew_let_go,
             crew::crew_notes,

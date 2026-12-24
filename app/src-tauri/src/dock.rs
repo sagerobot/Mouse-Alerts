@@ -6,7 +6,7 @@
 //! session's reply line stays open until the session moves on.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -91,7 +91,10 @@ fn is_on(app: &AppHandle) -> bool {
 // ---- what the agents are doing ----
 
 /// A session says what it is doing. True if whatever it asked was answered in its terminal.
-pub fn status(app: &AppHandle, status: AgentStatus) -> bool {
+pub fn status(app: &AppHandle, mut status: AgentStatus) -> bool {
+    if !status.project_dir.is_empty() {
+        status.project = crate::labels::of(Path::new(&status.project_dir));
+    }
     let dock = app.state::<Dock>();
     let session = status.session_id.clone();
     // Others that are opened but not used yet have no bubble.
@@ -952,7 +955,7 @@ pub fn dock_terminal(app: AppHandle, session: String) -> Result<(), String> {
         let agent = roster.get(&session).ok_or("That session is gone.")?;
         (agent.project.clone(), agent.title.clone())
     };
-    let window = foreground::find_terminal(&project, &title).ok_or("Open its terminal tab")?;
+    let window = foreground::find_terminal(&crate::labels::folder_name(&project), &title).ok_or("Open its terminal tab")?;
     foreground::focus_window(window);
     Ok(())
 }

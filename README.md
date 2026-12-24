@@ -12,14 +12,16 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ## What it does
 
-| | Claude Code | OMP | Codex |
-|---|---|---|---|
-| Approve or deny at your mouse | Yes | Yes | Yes |
-| Tells you when it's done | Yes | Yes | Yes |
-| Answer its questions in the alert | Yes | Yes | In chats started here |
-| Reply from the alert | Yes | Yes | In chats started here |
-| Bubbles and chat at the edge | Yes | Yes | In chats started here |
-| Run it without a terminal | Yes | Yes | Yes |
+| | Claude Code | OMP | Codex | OpenCode | Antigravity |
+|---|---|---|---|---|---|
+| Approve or deny at your mouse | Yes | Yes | Yes | In chats started here* | In chats started here |
+| Tells you when it's done | Yes | Yes | Yes | In chats started here | In chats started here |
+| Answer its questions in the alert | Yes | Yes | In chats started here | As buttons under its message | As buttons under its message |
+| Reply from the alert | Yes | Yes | In chats started here | In chats started here | In chats started here |
+| Bubbles and chat at the edge | Yes | Yes | In chats started here | In chats started here | In chats started here |
+| Run it without a terminal | Yes | Yes | Yes | Yes | Yes |
+
+*OpenCode only asks when its own settings say so. By default it just goes ahead.
 
 ### Approve at your mouse
 
@@ -48,7 +50,8 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **The line above the message field** in the chat shows how far the agent is and who is helping. Click it for the whole plan, and for each helper its task, its current step and what it reported.
 - **Click it** for the whole conversation, and write to it, even while it is working. Press Enter to send, and it tucks itself away once your mouse leaves, or pin it to keep it open. Drag its edges to resize it. Open a step to see the exact command, its output, or the lines it changed. Click a link to open it in your browser, or a folder or file on your PC to see it in Explorer; right-click it to copy it.
 - **Approve and answer right there.** While the bubbles or the chat are out, no alert pops up at your mouse. An arrow points at the bubble that needs you instead. If you leave without looking at it, the alert comes after a few seconds.
-- **Right-click it** for a quick message, without opening the chat, to give that chat a name and a color, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
+- **Right-click it**, whether the chat is open or not, for a quick message without going to that chat, to give that chat a name and a color, or to end the session or remove its bubble. A removed bubble comes back when that agent needs you, or when you open it from the earlier chats.
+- **The pencil** beside the name of an open chat changes its name, color and icon.
 - **My PC** is an agent without a project, always first in the row. Its bubble opens the chat that is going on, or an empty page for a new one with your earlier chats below; **+ New chat** starts over at any time. Tell it "start a new project where we do …": you see a card with the name, the folder and the task, and after **Start** an agent begins there. Ask it anything, have it find a file, look into your other chats or pass one of them a message. It can open a new chat in any of your projects, and knows how Mouse Alerts works. It may look at everything, but asks before it changes, runs or sends anything. It keeps a small notes file about how you like things. Needs OMP; you can take it out in the settings under **Bubbles and chat**.
 - **Several agents in one project** lie on top of each other in one spot. Point at it and they spread out, each with two letters of what it is about. The one that needs you is on top.
 - **Catch me up:** with more than 10 unread messages in a chat, this button shows beside **Mark all read**. It asks the agent for a short summary of what you missed, and marks it all read.

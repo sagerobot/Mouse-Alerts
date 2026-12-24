@@ -47,6 +47,8 @@
 .state[data-doing="done"] { color: var(--ok); opacity: 1; }
 .back, .quiet { padding: 2px 4px; border: 0; background: none; color: inherit; font: inherit; font-size: .92em; opacity: .7; cursor: pointer; }
 :is(.back, .quiet):hover { opacity: 1; text-decoration: underline; }
+.gone { margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-m); }
+.gone p { margin: 4px 0 10px; opacity: .8; }
 .quiet { display: block; margin: 22px auto 6px; }
 .starts { display: flex; flex-wrap: wrap; gap: 6px; }
 .start-chip { padding: 5px 12px; border: 1px solid var(--line); border-radius: 99px; background: none; color: inherit; font: inherit; font-size: .93em; cursor: pointer; }

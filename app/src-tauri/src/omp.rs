@@ -475,7 +475,7 @@ fn gone(app: &AppHandle, omp: &Arc<Omp>) {
         asked.abort();
     }
     crate::dock::status(app, AgentStatus {
-        session_id: omp.session(), state: AgentState::Gone, at: 0, project: String::new(), title: String::new(), pid: 0,
+        session_id: omp.session(), state: AgentState::Gone, at: 0, project: String::new(), project_dir: String::new(), title: String::new(), pid: 0,
     });
 }
 
@@ -509,7 +509,7 @@ fn report(app: &AppHandle, omp: &Omp, state: AgentState) {
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let title = omp.live.lock().unwrap().name.clone();
     crate::presenter::TauriPresenter { app: app.clone() }.status(AgentStatus {
-        session_id: omp.session(), state, at, project: project_name(&omp.folder), title, pid: omp.pid,
+        session_id: omp.session(), state, at, project: project_name(&omp.folder), project_dir: String::new(), title, pid: omp.pid,
     });
 }
 
@@ -581,7 +581,7 @@ fn decided(dialog: &Value, response: &protocol::Response) -> Option<Value> {
 }
 
 fn project_name(folder: &str) -> String {
-    crate::icons::root(Path::new(folder)).file_name().map_or_else(|| folder.into(), |n| n.to_string_lossy().into_owned())
+    crate::labels::of(&crate::icons::root(Path::new(folder)))
 }
 
 /// Pass on to the chat what is new, while it shows this session.

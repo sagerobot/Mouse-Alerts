@@ -154,7 +154,7 @@ mod tests {
 
     fn status(session: &str, state: AgentState, at: u64) -> AgentStatus {
         AgentStatus {
-            session_id: session.into(), state, at, project: "p".into(), title: String::new(), pid: 7,
+            session_id: session.into(), state, at, project: "p".into(), project_dir: String::new(), title: String::new(), pid: 7,
         }
     }
 

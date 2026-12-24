@@ -351,15 +351,20 @@ impl Presenter for TauriPresenter {
     fn open_chat(&self, folder: String, program: String, role: String, session: String, task: String, is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
+            let root = folder.clone();
             let opened = if is_new {
-                crate::roles::start_project(app, folder, program, role, &task).await
+                crate::roles::start_project(app.clone(), folder, program, role, &task).await
             } else if session.is_empty() {
-                crate::roles::start_on(app, folder, program, role, &task).await
+                crate::roles::start_on(app.clone(), folder, program, role, &task).await
             } else {
-                crate::omp::omp_start(app, folder, Some(session)).await
+                crate::omp::omp_start(app.clone(), folder, Some(session)).await
             };
             match opened {
-                Ok(session) => Told { text: session, error: None },
+                Ok(session) => {
+                    let name = crate::labels::of(&crate::icons::root(root.as_ref()));
+                    let _ = app.emit("ma://opened", json!({ "session": session, "project": name }));
+                    Told { text: session, error: None }
+                }
                 Err(e) => Told { error: Some(e), ..Default::default() },
             }
         })
@@ -734,7 +739,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     let payload = json!({
         "id":           id,
         "kind":         kind,
-        "project":      req.project,
+        "project":      if req.project_dir.is_empty() { req.project.clone() } else { crate::labels::of(req.project_dir.as_ref()) },
         "tool":         req.tool,
         "summary":      req.summary,
         "detail":       req.detail,

@@ -151,6 +151,9 @@ pub struct AgentStatus {
     /// When it was sent, in ms since 1970. A later one can arrive first.
     pub at: u64,
     pub project: String,
+    /// Its folder, as two projects can have the same name. Empty from an older add-on.
+    #[serde(default)]
+    pub project_dir: String,
     /// What the session is called; may be empty.
     #[serde(default)]
     pub title: String,
