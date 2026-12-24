@@ -35,7 +35,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ![Replying from the alert](docs/images/reply.webp)
 
-- **Reply** when an agent is done: the alert shows what it said, with a field to answer in and one-click replies. You can attach pictures.
+- **Reply** when an agent is done: the alert shows what it said, with a field to answer in and one-click replies. You can attach pictures. Links, folders and files in it open as in the chat.
 - **Questions with options** show their options, and the pictures that go with them. Pick one, tick several, or type your own answer. When a message lists three or more choices, **Pick several** sends them together.
 - **Going back to the terminal?** Click **OK** and it can pause your video on the way, and drop it out of fullscreen if you turn that on. **Game mode** switches both off.
 

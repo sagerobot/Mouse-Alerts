@@ -10,8 +10,12 @@ import { readPicture } from "./picture";
 import { micButton } from "./voice";
 import { popFrom } from "./zoom";
 import { rightClickPastes } from "./paste";
+import { linkMenu } from "./link-menu";
 
+const openLink = (url: string) => { invoke("open_link", { url }); };
+const showPlace = (path: string) => { invoke("show_place", { path }).catch(console.error); };
 rightClickPastes();
+linkMenu(openLink, showPlace);
 
 const root = document.getElementById("app")!;
 
@@ -62,7 +66,8 @@ let draft: Draft & { alert?: number } = { text: "", pictures: [] };
 
 function messageHandlers(id: number): MessageHandlers {
   return {
-    openLink: (url) => { invoke("open_link", { url }); },
+    openLink, showPlace,
+    findPlace: (text) => invoke("find_place", { alert: id, text }),
     loadPicture: async (path) => URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("load_picture", { id, path })])),
     viewPicture: (path, from) => {
       invoke("view_picture", { id, path, opening: popFrom(from, from.closest(".ma-message")) });

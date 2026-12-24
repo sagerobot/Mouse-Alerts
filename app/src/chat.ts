@@ -1078,7 +1078,7 @@ document.addEventListener("contextmenu", (e) => {
 });
 
 rightClickPastes();
-linkMenu(handlers.openLink!, handlers.showPlace!, tell);
+linkMenu(handlers.openLink!, handlers.showPlace!);
 
 const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
   send,

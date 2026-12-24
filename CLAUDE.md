@@ -179,7 +179,7 @@ The agent's guess at the next message arrives a moment later as `ModMessage::Gue
 `prompt.suggest` hook, and for OMP a read of `composer_prediction_offers` in its `history.db`
 (undocumented; it fails quietly). It goes above the other answers so they don't move.
 
-**Links in the chat:** web addresses also in code and output (`withLinks`), and files and folders that are there (`places.rs`; from the
+**Links in the chat and the box:** web addresses also in code and output (`withLinks`), and files and folders that are there (`places.rs`; from the
 chat's folder in inline code). Those only ever show in Explorer: never open the file, an agent named it. `link-menu.ts` is the right-click menu.
 
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in

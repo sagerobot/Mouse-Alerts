@@ -3,7 +3,7 @@
 use serde::Serialize;
 use std::path::{absolute, Component, Path, PathBuf, Prefix};
 use std::process::Command;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 /// Longer than this no path is.
 const MOST_CHARS: usize = 400;
@@ -50,10 +50,13 @@ fn find(folder: &Path, text: &str) -> Option<Place> {
     })
 }
 
-/// The file or folder that `text` in the chat of `session` begins with.
+/// The file or folder that `text` begins with, in the chat of `session` or in the `alert` in the box.
 #[tauri::command]
-pub async fn find_place(app: AppHandle, session: String, text: String) -> Option<Place> {
-    let folder = crate::icons::folder_of(&app, &session).await.unwrap_or_default();
+pub async fn find_place(app: AppHandle, session: Option<String>, alert: Option<u64>, text: String) -> Option<Place> {
+    let folder = match (session, alert) {
+        (Some(session), _) => crate::icons::folder_of(&app, &session).await.unwrap_or_default(),
+        (None, alert) => app.state::<crate::presenter::Pending>().project_dir(alert?),
+    };
     tauri::async_runtime::spawn_blocking(move || find(folder.as_ref(), &text)).await.ok()?
 }
 

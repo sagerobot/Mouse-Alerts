@@ -85,6 +85,7 @@ function place(words: string, on: MessageHandlers, name = words): Node | string 
     button.dataset.place = found.isFolder ? "folder" : "file";
     button.addEventListener("click", () => on.showPlace?.(found.path));
     span.replaceWith(button, ...withPlaces(words.slice(length), on));
+    on.resized?.(); // a link breaks the line differently
   }, console.error);
   return span;
 }

@@ -1,4 +1,4 @@
-import { showMarkdown, type MessageHandlers } from "./markdown";
+import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 import { answersFor, gist } from "./gist";
 import { pictureButton, type Picture } from "./picture";
 import { questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
@@ -181,7 +181,7 @@ export function renderBox(
   if (p.kind === "question" && p.detail) {
     const context = document.createElement("div");
     context.className = "ma-message";
-    context.textContent = p.detail;
+    context.append(...withLinks(p.detail, reply ?? {}));
     box.appendChild(context);
   }
 

@@ -3,12 +3,12 @@ import { linkMenu } from "./link-menu";
 import { showMarkdown } from "./markdown";
 
 it("opens or copies the link that was right-clicked, and closes before the chat does", async () => {
-  const [open, tell, copy, escaped] = [vi.fn(), vi.fn(), vi.fn(async () => {}), vi.fn()];
+  const [open, copy, escaped] = [vi.fn(), vi.fn(async () => {}), vi.fn()];
   Object.defineProperty(navigator, "clipboard", { value: { writeText: copy }, configurable: true });
   const text = document.body.appendChild(document.createElement("div"));
   showMarkdown(text, "[docs](https://e.com/a) and more", { openLink: open });
   const showPlace = vi.fn();
-  linkMenu(open, showPlace, tell);
+  linkMenu(open, showPlace);
   document.addEventListener("keydown", escaped);
   const menu = document.querySelector<HTMLElement>(".link-menu")!;
   const [openIt, copyIt] = menu.querySelectorAll("button");
@@ -23,8 +23,9 @@ it("opens or copies the link that was right-clicked, and closes before the chat 
 
   rightClick(text.querySelector(".ma-md-link")!);
   copyIt.click();
-  await vi.waitFor(() => expect(tell).toHaveBeenCalledWith("Link copied"));
+  await vi.waitFor(() => expect(copyIt.textContent).toBe("Copied"));
   expect(copy.mock.calls).toEqual([["https://e.com/a"]]);
+  await vi.waitFor(() => expect(menu.hidden).toBe(true), { timeout: 2000 });
 
   rightClick(text.querySelector(".ma-md-link")!);
   const escape = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
