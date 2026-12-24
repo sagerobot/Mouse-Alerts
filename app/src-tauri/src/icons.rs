@@ -52,6 +52,20 @@ pub fn root(folder: &Path) -> PathBuf {
     folder.ancestors().find(|dir| dir.join(".git").exists()).unwrap_or(folder).to_path_buf()
 }
 
+/// The project to list `folder` under: the outermost one it is in, so that a worktree or a repository inside
+/// another counts as that one. A `.git` in the home folder or above it is no project. `None` for a temporary folder.
+pub fn listed_as(folder: &Path) -> Option<PathBuf> {
+    let is_temporary = || Some(folder.canonicalize().ok()?.starts_with(std::env::temp_dir().canonicalize().ok()?));
+    if is_temporary() == Some(true) {
+        return None;
+    }
+    Some(outermost(folder, &dirs::home_dir().unwrap_or_default()))
+}
+
+fn outermost(folder: &Path, home: &Path) -> PathBuf {
+    folder.ancestors().filter(|dir| !home.starts_with(dir) && dir.join(".git").exists()).last().unwrap_or(folder).to_path_buf()
+}
+
 /// The project's own icon: the one nearest its root.
 fn own(project: &Path) -> Option<PathBuf> {
     let mut level = vec![project.to_path_buf()];
@@ -212,5 +226,21 @@ mod tests {
         put(".git/HEAD");
         assert_eq!(root(&dir.join("app/icons")), dir);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn lists_a_worktree_under_its_project_but_not_a_folder_of_projects() {
+        let home = std::env::temp_dir().join(format!("ma-listed-{}", std::process::id()));
+        let game = home.join("Git Repos/Game");
+        let tree = game.join(".worktrees/fix");
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        for git in [home.join(".git"), game.join(".git"), tree.join(".git")] {
+            std::fs::write(git, "x").unwrap();
+        }
+        assert_eq!(outermost(&tree.join("src"), &home), game);
+        assert_eq!(outermost(&game, &home), game);
+        assert_eq!(outermost(&home.join("Git Repos"), &home), home.join("Git Repos"));
+        assert_eq!(listed_as(&tree), None);
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }

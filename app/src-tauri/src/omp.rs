@@ -918,9 +918,12 @@ pub async fn past_chats(app: AppHandle) -> Result<Vec<Value>, String> {
     const MOST: usize = 1500;
     let look = move || {
         let homes = crate::chat::homes().ok_or("no home folder")?;
-        let mut there: HashMap<String, bool> = HashMap::new();
+        let mut there: HashMap<String, (bool, Option<PathBuf>)> = HashMap::new();
         Ok(homes.past(MOST).into_iter().map(|past| {
-            let exists = *there.entry(past.cwd.clone()).or_insert_with(|| Path::new(&past.cwd).is_dir());
+            let (exists, project) = there.entry(past.cwd.clone()).or_insert_with(|| {
+                let cwd = Path::new(&past.cwd);
+                (cwd.is_dir(), crate::icons::listed_as(cwd))
+            }).clone();
             let is_open = crate::dock::is_listed(&app, &past.session);
             let name = crate::looks::name_of(&app, &past.session);
             let mut past = json!(past);
@@ -928,6 +931,7 @@ pub async fn past_chats(app: AppHandle) -> Result<Vec<Value>, String> {
                 past["title"] = json!(name);
             }
             past["exists"] = json!(exists);
+            past["project"] = json!(project);
             past["open"] = json!(is_open);
             past["home"] = if crate::pc::is_its(past["cwd"].as_str().unwrap_or_default()) { json!(crate::pc::RESTING) }
                 else { json!(crate::crew::of(&app, past["session"].as_str().unwrap_or_default()).map(|m| format!("crew:{}", m.id))) };

@@ -3,6 +3,7 @@ import { renderAsk, type Ask } from "./ask";
 import { commandsFor, renderLive, type Live } from "./controls";
 import { cacheLeft } from "./dock-ui";
 import { byFolder, type Past } from "./home";
+import { recentFolders } from "./projects";
 import { quickAnswers } from "./question";
 import { tightest, until, type Limit } from "./usage";
 
@@ -83,11 +84,19 @@ describe("usage", () => {
 
 describe("earlier chats", () => {
   it("finds every word, wherever it is", () => {
-    const past = (cwd: string, title: string, first = ""): Past => ({ agent: "omp", session: title, cwd, title, first, at: 0, exists: true, open: false });
+    const past = (cwd: string, title: string, first = ""): Past => ({ agent: "omp", session: title, cwd, title, first, at: 0, exists: true, project: cwd, open: false });
     const all = [past("C:\\Bed", "Fix alarm"), past("C:\\Site", "Header"), past("c:\\bed", "Icon", "new ALARM icon")];
     expect(byFolder(all, "").map(([folder, chats]) => [folder, chats.length])).toEqual([["C:\\Bed", 2], ["C:\\Site", 1]]);
     expect(byFolder(all, "bed alarm icon")[0][1].map((p) => p.title)).toEqual(["Icon"]);
     expect(byFolder(all, "nope")).toEqual([]);
+  });
+
+  it("offers each project once, without temporary folders and those on the list", () => {
+    const past = (cwd: string, project: string | null = cwd): Past => ({ agent: "omp", session: cwd, cwd, title: "", first: "", at: 0, exists: true, project, open: false });
+    const all = [past("C:\\Temp\\x", null), past("C:\\Git\\Game\\.worktrees\\fix", "C:\\Git\\Game"), past("c:\\git\\game"), past("C:\\Git"), past("C:\\Git\\Site\\app", "C:\\Git\\Site")];
+    expect(recentFolders(all, ["C:\\Git\\Site"])).toEqual(["C:\\Git\\Game", "C:\\Git"]);
+    // A worktree that is on the list itself doesn't bring its project along.
+    expect(recentFolders([all[1]], ["C:\\Git\\Game\\.worktrees\\fix"])).toEqual([]);
   });
 });
 

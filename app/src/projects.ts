@@ -142,6 +142,17 @@ type Host = {
 const plain = (folder: string) => folder.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
 export const isIn = (folder: string, project: string) => `${plain(folder)}\\`.startsWith(`${plain(project)}\\`);
 
+/** The projects of earlier chats that aren't in `known`, the newest first. */
+export function recentFolders(pasts: Past[], known: string[]): string[] {
+  const folders = new Map<string, string>();
+  for (const { cwd, project, exists, home } of pasts) {
+    if (!project || !exists || home || known.some((k) => isIn(cwd, k) || isIn(project, k))) continue;
+    if (!folders.has(plain(project))) folders.set(plain(project), project);
+    if (folders.size === MOST_RECENT) break;
+  }
+  return [...folders.values()];
+}
+
 export class Projects {
   private all: Project[] = [];
   private project?: Project;
@@ -197,9 +208,7 @@ export class Projects {
 
   private drawList(): void {
     this.host.title("Projects", "Where your agents work");
-    const known = this.all.map((p) => p.folder);
-    const recent = [...new Map(this.host.pasts().filter((p) => p.exists && !p.home).map((p) => [plain(p.cwd), p.cwd])).values()]
-      .filter((folder) => !known.some((k) => isIn(folder, k))).slice(0, MOST_RECENT);
+    const recent = recentFolders(this.host.pasts(), this.all.map((p) => p.folder));
     const other = card(drawn(PLUS), "Another folder", "Add a project from this PC", async () => {
       const folder = await this.host.choose();
       if (!folder) return;
@@ -208,7 +217,7 @@ export class Projects {
     });
     this.put(
       element("div", "start-cards projects", ...this.all.map((p) => this.projectCard(p)), other),
-      ...(recent.length ? [element("h3", "", "Other folders you worked in"), element("div", "start-cards", ...recent.map((folder) => {
+      ...(recent.length ? [element("h3", "", "Recent folders, not added yet"), element("div", "start-cards", ...recent.map((folder) => {
         const one = card(folderFace(folder, this.host.icon(folder)), folderName(folder), folder.replace(/[\\/][^\\/]*$/, ""), () => { this.show(folder); });
         one.title = folder;
         return one;

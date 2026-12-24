@@ -10,6 +10,8 @@ export type Past = {
   at: number;
   /** Its folder is still there. */
   exists: boolean;
+  /** The folder of the project it was in, or null when that was only a temporary one. */
+  project: string | null;
   /** It runs now. */
   open: boolean;
   /** Whose it is, if it is with an agent that stays: `pc`, or `crew:` and its id. */
