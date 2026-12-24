@@ -2,6 +2,7 @@
 // Names and jobs are the user's own or an agent's, and go in as text.
 import { invoke } from "@tauri-apps/api/core";
 import "./projects.css";
+import { renderAsked, type Asked } from "./asked";
 import { describe, hue, type Agent, type Icon } from "./dock-ui";
 import { folderName, renderPast, type Past } from "./home";
 
@@ -12,9 +13,9 @@ const LASTING: Program[] = ["omp", "claude", "codex", "antigravity", "opencode"]
 type Role = { id: string; name: string; icon: string; about: string; brief: string };
 type Choices = { programs: Record<Program, "ready" | "setup" | "missing">; ours: Role[]; own: Role[]; error: string | null };
 /** `Member` in `crew.rs`, and the session that opens it. */
-export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; program: string; session: string; resting: boolean; gone: boolean };
+export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; program: string; session: string; leads: boolean; resting: boolean; gone: boolean };
 /** `projects` in `crew.rs`. */
-export type Project = { folder: string; name: string; exists: boolean; members: Member[]; kept?: boolean };
+export type Project = { folder: string; name: string; exists: boolean; members: Member[]; kept?: boolean; asked?: Asked };
 /** `program`: empty is OMP. */
 export type About = { name: string; icon: string; job: string; program: string };
 
@@ -29,6 +30,8 @@ const ICONS = ["🤖", "🧭", "🛒", "🎨", "🎮", "🧪", "🔧", "📝", "
 const FOLDER = `<path d="M3.5 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>`;
 const PLUS = `<path d="M12 5v14M5 12h14"/>`;
 export const PEN = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12.5 4.500l3 3L7 16l-3.5.5L4 13z"/></svg>`;
+/** So many can be hired together: also in `crew.rs`. */
+const MOST_AT_ONCE = 8;
 /** So many recent folders. */
 const MOST_RECENT = 9;
 
@@ -120,6 +123,31 @@ export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name:
     },
   };
 }
+
+export function setLead(chip: HTMLElement, on: boolean): void {
+  chip.setAttribute("aria-pressed", String(on));
+  chip.textContent = on ? "★ Leads" : "Let it lead";
+}
+
+/** Whether an agent leads: a toggle, as `aria-pressed`. */
+export function leadChip(on: boolean, changed: () => void): HTMLButtonElement {
+  const chip: HTMLButtonElement = button("start-chip lead-chip", () => {
+    setLead(chip, chip.getAttribute("aria-pressed") !== "true");
+    changed();
+  });
+  chip.title = "It gets most of what you ask for, hands out the work and puts it together. One leads each project.";
+  setLead(chip, on);
+  return chip;
+}
+
+/** Someone new, while the user fills it in. */
+type Newcomer = {
+  box: HTMLElement;
+  name: HTMLInputElement;
+  lead: HTMLElement;
+  /** For `crew_hire`. */
+  get(): About & { role: string; leads: boolean };
+};
 
 type Host = {
   agents(): Agent[];
@@ -252,7 +280,7 @@ export class Projects {
     const back = button("back", () => { this.show(); }, "← All projects");
     const isEmpty = !here.length;
     const drop = async () => { if (await this.act("project_keep", { folder: p.folder, keep: false })) await this.show(); };
-    const hire = card(drawn(PLUS), "New agent", "Give someone a job here", () => this.edit(p));
+    const hire = card(drawn(PLUS), "New agent", "Give someone a job here, or hire a whole team", () => this.hire(p));
     const omp = this.choices?.programs.omp ?? "ready";
     if (!LASTING.some((id) => (this.choices?.programs[id] ?? "ready") === "ready")) {
       hire.disabled = true;
@@ -265,6 +293,12 @@ export class Projects {
         : "It was moved, renamed or deleted, so nothing can start here. Let its agents go to take it off the list."),
       ...(isEmpty && p.kept ? [button("ma-btn ma-btn-allow", drop, "Take this project off the list")] : [])),
       ...(isEmpty ? [] : [element("h3", "", "Agents"), element("div", "start-cards", ...members)])];
+    if (p.asked?.items.length) {
+      parts.push(element("h3", "", "What you asked for"), element("div", "", ...renderAsked(p.asked, agents, (session) => this.host.open(session), (error) => {
+        this.host.note(error ? String(error) : "", !!error);
+        this.load();
+      })));
+    }
     if (others.length || room) {
       parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...(room ? [card(emoji("💬"), "Group chat", describe(room, Date.now()), () => this.host.open(room.session))] : []),
         ...others.map((a) => card(emoji("💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
@@ -320,6 +354,7 @@ export class Projects {
     const state = element("span", "state", now);
     state.dataset.doing = agent?.asleep || agent?.resting ? "" : agent?.doing ?? "";
     one.querySelector(".start-text")!.append(state);
+    if (m.leads) one.querySelector("b")!.append(element("span", "leads", "Leads"));
     one.classList.toggle("rests", m.resting);
     one.title = `${m.job}\n\nRuns in ${PROGRAMS[m.program as Program]?.name ?? "OMP"}${m.by ? `\n\nCreated by ${m.by}` : ""}`;
     const edit = button("start-edit", () => this.edit(this.project!, m));
@@ -329,17 +364,19 @@ export class Projects {
     return element("div", "start-role", one, edit);
   }
 
-  /** Hire someone, or change `m`. */
-  private edit(p: Project, m?: Member): void {
-    this.isEditing = true;
-    this.host.note("");
-    const fields = aboutForm(m ? { ...m, program: m.program || "omp" } : { name: "", icon: ICONS[0], job: "", program: "" });
-    const close = () => { this.isEditing = false; this.load(); };
+  /** Someone new, to fill in. `leading` when it was made to lead. */
+  private newcomer(leading: () => void, drop: () => void): Newcomer {
+    const fields = aboutForm({ name: "", icon: ICONS[0], job: "", program: "" });
     let role = "";
+    const lead = leadChip(false, leading);
     const starts = element("div", "starts");
     const roles = [...(this.choices?.ours ?? []), ...(this.choices?.own ?? [])];
-    if (!m && roles.length) {
+    if (roles.length) {
       const pick = (r: Role | undefined, chip: HTMLElement) => {
+        if (r?.id === "lead" || role === "lead") {
+          setLead(lead, r?.id === "lead");
+          leading();
+        }
         role = r?.id ?? "";
         for (const other of starts.children) other.setAttribute("aria-pressed", String(other === chip));
         const now = fields.get();
@@ -354,36 +391,89 @@ export class Projects {
         return chip;
       }));
     }
-    const save = Object.assign(element<HTMLButtonElement>("button", "start-save", m ? "Save" : "Hire"), { type: "submit" });
-    const buttons = element("div", "start-buttons", save, button("", close, "Cancel"));
-    if (m) {
-      const go = button("start-delete", async () => {
-        if (go.textContent === "Let go") return void (go.textContent = "Sure? Let it go");
-        this.isEditing = false;
-        await this.act("crew_let_go", { id: m.id, gone: true });
-      }, "Let go");
-      buttons.append(
-        button("", () => { invoke("crew_notes", { id: m.id }).catch((e) => this.host.note(String(e), true)); }, "Its notes"),
-        button("", async () => { this.isEditing = false; await this.act("crew_rest", { id: m.id, rest: !m.resting }); }, m.resting ? "Bring its bubble back" : "Send it to rest"), go);
-    }
-    const form = element<HTMLFormElement>("form", "start-form",
-      ...(starts.childElementCount ? [element("div", "start-field", element("span", "", "Begin with"), starts)] : []), ...fields.parts, buttons,
-      ...(m ? [element("small", "form-note", "A change to its job, or to what it runs in, goes into its next chat.")] : []));
-    form.addEventListener("submit", async (e) => {
+    const box = element("div", "newcomer", element("div", "newcomer-top", element("b", "", "Agent"), button("in-text", drop, "Take out")),
+      ...(starts.childElementCount ? [element("div", "start-field", element("span", "", "Begin with"), starts)] : []), ...fields.parts, lead);
+    return { box, name: fields.name, lead, get: () => ({ ...fields.get(), role, leads: lead.getAttribute("aria-pressed") === "true" }) };
+  }
+
+  /** Hire one or more at once. */
+  private hire(p: Project): void {
+    this.isEditing = true;
+    this.host.note("");
+    const all: Newcomer[] = [];
+    const now = p.members.find((m) => m.leads);
+    const people = element("div", "start-form");
+    const takesOver = element("small", "form-note");
+    const save = Object.assign(element<HTMLButtonElement>("button", "start-save"), { type: "submit" });
+    const draw = () => {
+      people.classList.toggle("many", all.length > 1);
+      save.textContent = all.length > 1 ? `Hire all ${all.length}` : "Hire";
+      const leads = all.some((n) => n.get().leads);
+      takesOver.textContent = leads && now ? `${now.name} leads now. It will write a handover for the new one.`
+        : all.length > 1 ? "They share a group chat. The one that leads says hello, the others start when you or it writes to them." : "";
+    };
+    const add = () => {
+      const one = this.newcomer(() => {
+        if (one.get().leads) for (const other of all) if (other !== one) setLead(other.lead, false);
+        draw();
+      }, () => {
+        all.splice(all.indexOf(one), 1);
+        one.box.remove();
+        draw();
+      });
+      all.push(one);
+      people.append(one.box);
+      if (all.length === 2 && !now && !all.some((n) => n.get().leads)) setLead(all[0].lead, true);
+      draw();
+      one.name.focus();
+    };
+    const more = button("", () => { if (all.length < MOST_AT_ONCE) add(); }, "+ Add another");
+    const form = element<HTMLFormElement>("form", "start-form", people, takesOver, element("div", "start-buttons", save, more, button("", () => { this.isEditing = false; this.load(); }, "Cancel")));
+    form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const about = fields.get();
-      if (!about.name || !about.job) return this.host.note("It needs a name and a job.", true);
-      if (m) {
-        await invoke("crew_change", { id: m.id, ...about }).then(close, (error) => this.host.note(String(error), true));
-        return;
-      }
+      const asks = all.map((n) => ({ folder: p.folder, ...n.get() }));
+      if (asks.some((a) => !a.name || !a.job)) return this.host.note(asks.length > 1 ? "Each needs a name and a job." : "It needs a name and a job.", true);
       save.disabled = true;
-      this.host.begin(`${about.name} is getting ready…`, () => invoke<string>("crew_hire", { ask: { folder: p.folder, role, ...about } }).then((session) => {
+      const first = asks.find((a) => a.leads) ?? asks[0];
+      this.host.begin(`${first.name} is getting ready…`, () => invoke<string>("crew_hire", { asks }).then((session) => {
         this.isEditing = false;
         return session;
       }).finally(() => { save.disabled = false; }));
     });
-    this.host.title(m ? `Change ${m.name}` : "New agent", p.name);
+    this.host.title("New agent", p.name);
+    this.target.replaceChildren(form);
+    this.target.parentElement!.scrollTop = 0;
+    add();
+  }
+
+  /** Change `m`. */
+  private edit(p: Project, m: Member): void {
+    this.isEditing = true;
+    this.host.note("");
+    const fields = aboutForm({ ...m, program: m.program || "omp" });
+    const close = () => { this.isEditing = false; this.load(); };
+    const save = Object.assign(element<HTMLButtonElement>("button", "start-save", "Save"), { type: "submit" });
+    const buttons = element("div", "start-buttons", save, button("", close, "Cancel"));
+    const go = button("start-delete", async () => {
+      if (go.textContent === "Let go") return void (go.textContent = "Sure? Let it go");
+      this.isEditing = false;
+      await this.act("crew_let_go", { id: m.id, gone: true });
+    }, "Let go");
+    const lead = button("", async () => { this.isEditing = false; await this.act("crew_lead", { id: m.id }); }, "Make it the lead");
+    lead.title = "It gets most of what you ask for, hands out the work and puts it together. The one that leads now writes it a handover.";
+    buttons.append(
+      button("", () => { invoke("crew_notes", { id: m.id }).catch((e) => this.host.note(String(e), true)); }, "Its notes"),
+      ...(m.leads ? [] : [lead]),
+      button("", async () => { this.isEditing = false; await this.act("crew_rest", { id: m.id, rest: !m.resting }); }, m.resting ? "Bring its bubble back" : "Send it to rest"), go);
+    const form = element<HTMLFormElement>("form", "start-form", ...fields.parts, buttons,
+      element("small", "form-note", "A change to its job, or to what it runs in, goes into its next chat."));
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const about = fields.get();
+      if (!about.name || !about.job) return this.host.note("It needs a name and a job.", true);
+      await invoke("crew_change", { id: m.id, ...about }).then(close, (error) => this.host.note(String(error), true));
+    });
+    this.host.title(`Change ${m.name}`, p.name);
     this.target.replaceChildren(form);
     this.target.parentElement!.scrollTop = 0;
     fields.name.focus();

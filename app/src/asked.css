@@ -1,0 +1,28 @@
+/* What the user asked for in a project. */
+#asked { flex: none; display: flex; flex-direction: column; max-height: 45%; border-bottom: 1px solid var(--hair); }
+#asked[hidden] { display: none; }
+#asked summary { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 16px; cursor: pointer; list-style: none; font-size: .92em; }
+#asked summary:hover { background: color-mix(in srgb, var(--ma-fg) 6%, transparent); }
+#asked summary b { font-weight: 600; }
+#asked summary span { flex: 1; min-width: 0; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#asked summary::after { content: "▾"; opacity: .6; }
+#asked[open] summary::after { content: "▴"; }
+#asked::details-content { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; }
+#asked .asked-list { padding: 0 8px 8px; }
+.asked-row { display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border-radius: var(--r-s); }
+.asked-row:hover { background: color-mix(in srgb, var(--ma-fg) 6%, transparent); }
+.asked-text { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.asked-text small { display: block; margin-top: 1px; font-size: .88em; opacity: .7; }
+.asked-text .in-text { font-size: inherit; }
+.asked-tick, .asked-drop { flex: none; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.asked-tick { box-sizing: border-box; width: 18px; height: 18px; margin-top: 1px; padding: 0; border: 2px solid color-mix(in srgb, var(--ma-fg) 45%, transparent); border-radius: 50%; }
+.asked-tick:is(:hover, :focus-visible) { border-color: var(--ok); }
+.asked-drop { padding: 0 6px; font-size: 1.15em; line-height: 1.2; opacity: 0; }
+.asked-row:is(:hover, :focus-within) .asked-drop { opacity: .6; }
+.asked-drop:hover { opacity: 1; }
+[data-state="doing"] > .asked-tick { border-color: var(--work); background: radial-gradient(var(--work) 38%, transparent 44%); }
+[data-state="asks"] > .asked-tick { border-color: var(--ask); background: radial-gradient(var(--ask) 38%, transparent 44%); }
+[data-state="asks"] small { color: var(--ask); opacity: 1; }
+.asked-row:is([data-state="done"], [data-state="dropped"]) .asked-text { opacity: .55; }
+.asked-row[data-state="dropped"] .asked-text > span { text-decoration: line-through; }
+[data-state="done"] > .asked-tick { border: 0; background: var(--ok) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="%2311111b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 7.4l2.3 2.3 4.4-5"/></svg>') center / 18px; }

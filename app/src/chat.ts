@@ -3,6 +3,7 @@ import "./chat.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
+import { askedLine, renderAsked } from "./asked";
 import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
 import { applyLook, applyPlace, cacheLeft, doingNow, hue, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Home, type Look, type View } from "./dock-ui";
@@ -203,7 +204,7 @@ function setView(which: View | ""): void {
   $("write").hidden = !!which && !isHome(which);
   if (!which) return;
   $("restyle").hidden = !agentHere();
-  for (const id of ["asking", "started", "ended", "terminal", "more", "cache", "room", "fresh", "stale"]) $(id).hidden = true;
+  for (const id of ["asking", "started", "ended", "terminal", "more", "cache", "room", "asked", "fresh", "stale"]) $(id).hidden = true;
   work.hidden = true;
 }
 
@@ -556,6 +557,9 @@ $("more").addEventListener("click", () => {
     field.focus();
   }));
   if (!isClaude && !agent.pc && !agent.crew) all.push(choice("Make this a lasting agent…", "it gets a job, and stays when the chat ends", makeLasting));
+  if (agent.crew && !agent.crew.leads) all.push(choice("Make it the lead", "it gets most of what you ask for; the one before writes it a handover", () => {
+    invoke("crew_lead", { id: agent.crew!.id }).then(refresh, (error) => tell(String(error), true));
+  }));
   if (agent.crew) all.push(choice("Its notes", "what it remembers; you can change it", () => { invoke("crew_notes", { id: agent.crew!.id }).catch((error) => tell(String(error), true)); }));
   if (!homeOf(agent)) all.push(choice("Start a fresh chat", "in the same folder", () => {
     const [folder, program] = [last!.folder!, last!.agent ?? "omp"];
@@ -581,7 +585,7 @@ function makeLasting(): void {
     e.preventDefault();
     save.disabled = true;
     try {
-      await invoke("crew_hire", { ask: { folder, session: which, ...fields.get() } });
+      await invoke("crew_hire", { asks: [{ folder, session: which, ...fields.get() }] });
       closeSheet();
       tell("");
     } catch (error) {
@@ -886,7 +890,7 @@ function about(news: News): void {
   $("name").textContent = agent ? name(agent) : past ? `${folderName(past.cwd)} · ${titleOf(past)}` : folderName(news.folder ?? "");
   $("name").classList.toggle("tinted", agent?.tint != null);
   if (agent?.tint != null) $("name").style.setProperty("--tint-hue", String(agent.tint));
-  $("doing").textContent = agent ? doingNow(agent, news.work, Date.now()) : "Not running";
+  $("doing").textContent = agent ? `${agent.crew?.leads ? "Leads · " : ""}${doingNow(agent, news.work, Date.now())}` : "Not running";
   $("doing").dataset.doing = agent?.doing ?? "";
   $("terminal").hidden = !agent || !!news.background;
   $("more").hidden = !agent || !!news.room;
@@ -897,6 +901,7 @@ function about(news: News): void {
   $("write").hidden = !agent;
   aboutCache(news, agent);
   drawRoom(news.room);
+  drawAsked(news.asked ?? undefined);
   const questions = news.asks ?? [];
   const now = questions.map((a) => `${a.alert}${a.inTerminal ?? ""}`).join();
   if (now !== asking) {
@@ -938,6 +943,22 @@ $("started").querySelector("button")!.addEventListener("click", async () => {
   await refresh();
   await pick(which);
 });
+
+// ---- what the user asked for in the project ----
+
+let drawnAsked = "";
+function drawAsked(asked: News["asked"]): void {
+  $("asked").hidden = !asked?.items.length;
+  const stamp = asked ? session + JSON.stringify([asked, agents.map((a) => a.session)]) : "";
+  if (stamp === drawnAsked) return;
+  drawnAsked = stamp;
+  if (!asked) return;
+  $("asked").querySelector("summary span")!.textContent = askedLine(asked);
+  $("asked").querySelector(".asked-list")!.replaceChildren(...renderAsked(asked, agents, pick, (error) => {
+    if (error) tell(String(error), true);
+    look();
+  }));
+}
 
 // ---- the group chat of a project ----
 
@@ -1008,7 +1029,10 @@ function openMember(m: Member): void {
       showDraft();
       field.focus();
     }),
-    ...(m.lead ? [] : [choice("Let it lead", "it answers when you name nobody", () => { set({ lead: true }); })]),
+    ...(m.lead || (!m.crew && last?.room?.members.some((o) => o.lead && o.crew)) ? [] : [choice("Let it lead", "it answers when you name nobody, and hands out the work", () => {
+      if (!m.crew) return void set({ lead: true });
+      invoke("crew_lead", { id: m.crew }).then(look, (error) => tell(String(error), true));
+    })]),
     choice("Open its own chat", "to see what it does", () => { pick(m.session); }));
 }
 

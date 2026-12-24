@@ -1,11 +1,13 @@
-//! Our tools for agents that aren't OMP, which has them in our extension: the group chat, hiring and notes. The agent
-//! starts this program itself, as an MCP server: a line of JSON per message, over its input and output.
+//! Our tools for agents that aren't OMP, which has them in our extension: the group chat, the list of what the user asked for,
+//! hiring, chats for one job, passing on the lead, and notes. The agent starts this program itself, as an MCP server: a line of
+//! JSON per message, over its input and output.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use protocol::{Decision, HireCard, ModMessage, QuestionOption, QuestionSpec, Request, RequestKind, Response, Told};
+use protocol::{AskedItem, Decision, HireCard, ModMessage, Newcomer, QuestionOption, QuestionSpec, Request, RequestKind, Response, StartCard, Told};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -15,6 +17,7 @@ use tokio::net::windows::named_pipe::ClientOptions;
 /// How to start this program for that: `--tools <session> <folder> <kind> [<file with its notes>]`.
 pub const FLAG: &str = "--tools";
 const KEEP: &str = "Keep it in this chat";
+const NOT_NOW: &str = "Not now";
 const NOTES_CHARS: usize = 8000;
 /// An agent gives up on a tool after a few minutes. By then the user's choice comes as a message instead.
 const PATIENCE: Duration = Duration::from_secs(100);
@@ -94,6 +97,12 @@ fn arg(args: &Value, key: &str) -> String {
     args[key].as_str().unwrap_or_default().trim().to_string()
 }
 
+/// Send the app something that gets a [`Told`]. `not`: what didn't happen when it doesn't answer.
+async fn tell(message: &ModMessage, not: &str) -> Result<String, String> {
+    let told: Told = converse(message).await.ok_or_else(|| format!("Mouse Alerts didn't answer, so {not}."))?;
+    told.error.map_or(Ok(told.text), Err)
+}
+
 impl Tools {
     async fn answer(self: Arc<Self>, call: &Value) -> Option<Value> {
         match call["method"].as_str()? {
@@ -109,6 +118,9 @@ impl Tools {
                     "group_chat" => self.say(&args).await,
                     "keep_notes" => self.keep(&args),
                     "suggest_agent" => self.suggest(&args).await,
+                    "start_chat" => self.start_chat(&args).await,
+                    "pass_lead" => self.pass_lead(&args).await,
+                    "asked_list" => self.asked(&args).await,
                     other => Err(format!("There is no tool {other}.")),
                 };
                 let (text, failed) = match said { Ok(text) => (text, false), Err(text) => (text, true) };
@@ -120,23 +132,50 @@ impl Tools {
 
     /// The words are those of our extension in OMP.
     fn list(&self) -> Vec<Value> {
-        let tool = |name: &str, about: &str, args: &[(&str, &str)]| {
+        let texts = |args: &[(&str, &str)]| {
             let of: serde_json::Map<String, Value> = args.iter().map(|(k, about)| (k.to_string(), json!({ "type": "string", "description": about }))).collect();
-            json!({ "name": name, "description": about, "inputSchema": { "type": "object", "properties": of, "required": args.iter().map(|(k, _)| k).collect::<Vec<_>>() } })
+            json!({ "type": "object", "properties": of, "required": args.iter().map(|(k, _)| k).collect::<Vec<_>>() })
         };
+        let tool = |name: &str, about: &str, args: &[(&str, &str)]| json!({ "name": name, "description": about, "inputSchema": texts(args) });
+        let mut agent = texts(&[("name", "One or two words the user would call it by, like Shop"), ("icon", "One emoji"),
+            ("job", "What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
+            ("know", "What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat")]);
+        agent["properties"]["leads"] = json!({ "type": "boolean", "description": "It leads the project from now on. One at most, and only when the user wants that" });
         let mut all = vec![
             tool("group_chat", "Post in the group chat with the user and the other agents of this project. Only after a message that begins with \
                 [Group chat], which says how, or when your instructions name the others.",
                 &[("text", "Short. @Name has that agent read it and work")]),
-            tool("suggest_agent", "Offer the user a lasting agent of its own for a part of this project: they see a card and choose between hiring it \
-                and keeping the work in this chat. It gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. \
-                Use it right away when the user asks for an agent, or to hire or put someone in charge of something. \
-                Offer it by yourself only when the work will clearly go on for long, or come back often, AND the user will want to talk it through apart from this chat. \
-                For anything with a clear end, do the work here, with sub-agents if they help, and don't mention this. When in doubt, don't offer it.",
-                &[("name", "One or two words the user would call it by, like Shop"), ("icon", "One emoji"),
-                  ("job", "What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
-                  ("why", "To the user, in a few plain words: why its own agent"),
-                  ("know", "What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat")]),
+            json!({
+                "name": "suggest_agent",
+                "description": "Offer the user a lasting agent of its own for a part of this project, or a whole team at once: they see one card, may change or leave out any of them, \
+                    and choose between hiring and keeping the work in this chat. Each gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. \
+                    Use it right away when the user asks for an agent, to hire or put someone in charge of something, or to split the project up. \
+                    Offer it by yourself only when the work will clearly go on for long, or come back often, AND the user will want to talk it through apart from this chat. \
+                    For anything with a clear end, do the work here, with sub-agents if they help, and don't mention this. When in doubt, don't offer it.",
+                "inputSchema": { "type": "object", "required": ["agents", "why"], "properties": {
+                    "agents": { "type": "array", "minItems": 1, "maxItems": 8, "items": agent },
+                    "why": { "type": "string", "description": "To the user, in a few plain words: why this is better than one chat" },
+                } },
+            }),
+            tool("start_chat", "Offer the user a chat of its own for one big or long job in this project that has an end: they see a card with the task, may change it, and click Start. \
+                It works there on its own, reports to you in the group chat, and closes some time after it is done. Use it when the user asks for that, or when you lead the project and the \
+                job would keep you busy for long. For something small, do it here. For an area that lasts, use suggest_agent.",
+                &[("title", "What to call it: two to four words"),
+                  ("task", "All it needs to do the job, as it hasn't read this chat: the goal in the user's words, the files, what is not part of it, where to work, how to check it")]),
+            tool("pass_lead", "Offer the user to have another lasting agent of this project lead it from now on. They decide. Use it when they ask for that, or when you lead and most of the work is in that agent's area now.",
+                &[("to", "Its name in the group chat"), ("why", "To the user, in a few plain words")]),
+            json!({
+                "name": "asked_list",
+                "description": "The list of what the user asked for in this project: who has it and how far it is. The user sees it, and all agents here share it. Add to it, change it, or read it with no items. \
+                    Mostly the lead keeps it; others keep what they were given right.",
+                "inputSchema": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object", "properties": {
+                    "id": { "type": "integer", "description": "Its number, to change it. Leave it out to add a new one" },
+                    "text": { "type": "string", "description": "What the user wants, short and in their words" },
+                    "who": { "type": "string", "description": "Who has it: a name in the group chat, or me" },
+                    "state": { "type": "string", "enum": ["open", "doing", "asks", "done", "dropped"], "description": "asks: it waits for the user. done: it was checked" },
+                    "note": { "type": "string", "description": "How far it is, in a few words" },
+                } } } } },
+            }),
         ];
         if self.notes.is_some() {
             all.push(tool("keep_notes", "Replace your notes, which you get at the start of every new chat.",
@@ -146,9 +185,12 @@ impl Tools {
     }
 
     async fn say(&self, args: &Value) -> Result<String, String> {
-        let told: Told = converse(&ModMessage::Say { session_id: self.session.clone(), text: arg(args, "text") }).await
-            .ok_or("Mouse Alerts didn't answer, so it wasn't posted.")?;
-        told.error.map_or(Ok(told.text), Err)
+        tell(&ModMessage::Say { session_id: self.session.clone(), text: arg(args, "text") }, "it wasn't posted").await
+    }
+
+    async fn asked(&self, args: &Value) -> Result<String, String> {
+        let items: Vec<AskedItem> = if args["items"].is_null() { Vec::new() } else { serde_json::from_value(args["items"].clone()).map_err(|e| e.to_string())? };
+        tell(&ModMessage::Asked { session_id: self.session.clone(), items }, "the list is as it was").await
     }
 
     fn keep(&self, args: &Value) -> Result<String, String> {
@@ -162,89 +204,144 @@ impl Tools {
     }
 
     async fn suggest(self: &Arc<Self>, args: &Value) -> Result<String, String> {
-        let [name, icon, job, why, know] = ["name", "icon", "job", "why", "know"].map(|k| arg(args, k));
-        if name.is_empty() || job.is_empty() {
-            return Err("It needs a name and a job.".into());
+        let agents: Vec<Newcomer> = serde_json::from_value(args["agents"].clone()).map_err(|e| e.to_string())?;
+        if agents.is_empty() || agents.iter().any(|a| a.name.trim().is_empty() || a.job.trim().is_empty()) {
+            return Err("Each needs a name and a job.".into());
         }
-        let card = HireCard { name, icon, job, why, program: self.kind.clone() };
+        let (this, why) = (self.clone(), arg(args, "why"));
+        self.patiently("the agents you suggested", async move { this.hire(agents, why).await }).await
+    }
+
+    async fn start_chat(self: &Arc<Self>, args: &Value) -> Result<String, String> {
+        let (title, task) = (arg(args, "title"), arg(args, "task"));
+        if title.is_empty() || task.is_empty() {
+            return Err("It needs a title and a task.".into());
+        }
         let this = self.clone();
-        let mut choice = tokio::spawn(async move { this.hire(card, know).await });
+        self.patiently("the chat you suggested", async move {
+            let folder = this.folder.to_string_lossy().into_owned();
+            let card = StartCard { folder: folder.clone(), is_new: false, task: task.clone(), program: this.kind.clone() };
+            let mut request = this.question("start", &format!("Start a chat for this: {title}?"), format!("Start a chat for {title}?\n{task}"), ["Start", NOT_NOW]);
+            request.start = Some(card);
+            let mut answers = this.ask(&request).await.into_iter();
+            match answers.next().unwrap_or_default().as_str() {
+                "start" | "Start" => {}
+                NOT_NOW => return Ok("The user doesn't want a chat for it now. Do it here, or leave it, as they say.".into()),
+                words => return Ok(format!("Not started yet. The user says: {words}")),
+            }
+            let (_, task, program) = (answers.next(), answers.next().unwrap_or(task), answers.next().unwrap_or_else(|| this.kind.clone()));
+            tell(&ModMessage::StartChat { session_id: this.session.clone(), folder, title, task, program }, "it may not have started").await
+        }).await
+    }
+
+    async fn pass_lead(self: &Arc<Self>, args: &Value) -> Result<String, String> {
+        let (to, why) = (arg(args, "to").trim_start_matches('@').to_string(), arg(args, "why"));
+        let this = self.clone();
+        self.patiently("who leads", async move {
+            let yes = format!("{to} leads");
+            let request = this.question("lead", &format!("Should {to} lead from now on?"), format!("Should {to} lead this project from now on?\n{why}"), [&yes, "Leave it as it is"]);
+            let answer = this.ask(&request).await.into_iter().next().unwrap_or_default();
+            if answer != yes {
+                return Ok(format!("The lead stays as it is. The user says: {answer}"));
+            }
+            tell(&ModMessage::PassLead { session_id: this.session.clone(), to }, "the lead stays as it is").await
+        }).await
+    }
+
+    /// What the user chooses comes back if they are quick, and else as a message. `what` the card is about.
+    async fn patiently(&self, what: &'static str, choice: impl Future<Output = Result<String, String>> + Send + 'static) -> Result<String, String> {
+        let mut choice = tokio::spawn(choice);
         if let Ok(done) = tokio::time::timeout(PATIENCE, &mut choice).await {
             return done.unwrap_or_else(|e| Err(e.to_string()));
         }
         let session_id = self.session.clone();
         tokio::spawn(async move {
             if let Ok(Ok(text) | Err(text)) = choice.await {
-                let _: Option<Told> = converse(&ModMessage::Tell { session_id, text: format!("About the agent you suggested: {text}") }).await;
+                let _: Option<Told> = converse(&ModMessage::Tell { session_id, text: format!("About {what}: {text}") }).await;
             }
         });
         Ok("The card is still open, so the user is thinking about it. Their choice comes as a message. Don't start on that work; end your turn now, without asking about it again.".into())
     }
 
-    /// Have the user choose, and hire it if that is what they want. Returns what to tell the agent.
-    async fn hire(&self, card: HireCard, know: String) -> Result<String, String> {
+    /// Have the user choose, and hire those they want. Returns what to tell the agent.
+    async fn hire(&self, mut agents: Vec<Newcomer>, why: String) -> Result<String, String> {
         const STAY: &str = "Go on with it in this chat, with sub-agents if they help. Don't offer an agent for this again unless the user asks.";
-        let request = question(&card, &self.session, &self.folder);
-        let answers = loop {
-            match converse::<Response>(&request).await {
-                Some(Response { decision: Decision::Allow, answers }) if !answers.is_empty() => break answers,
-                _ => tokio::time::sleep(ASK_AGAIN).await, // the app was restarted
-            }
-        };
-        let chosen = match chosen(card, answers) {
-            Ok(chosen) => chosen,
+        for a in &mut agents {
+            a.program = self.kind.clone();
+        }
+        let yes = yes_to(&agents);
+        let lines: Vec<String> = agents.iter().map(|a| format!("{} {}: {}", a.icon, a.name, a.job.lines().next().unwrap_or_default())).collect();
+        let summary = if agents.len() > 1 { "This could use a team" } else { "This could use its own agent" };
+        let mut request = self.question("hire", summary, format!("{yes}?\n{}\n{why}", lines.join("\n")), [&yes, KEEP]);
+        let team = agents.iter().map(|a| HireCard { name: a.name.clone(), icon: a.icon.clone(), job: a.job.clone(), program: a.program.clone(), leads: a.leads, ..Default::default() }).collect();
+        request.hire = Some(HireCard { why, team, ..Default::default() });
+        let agents = match chosen(agents, self.ask(&request).await) {
+            Ok(agents) => agents,
             Err(words) if words == KEEP => return Ok(format!("The user keeps it here. {STAY}")),
             Err(words) => return Ok(format!("Nobody was hired yet. The user says: {words}")),
         };
-        let HireCard { name, icon, job, program, .. } = chosen;
-        let hire = ModMessage::Hire { session_id: self.session.clone(), folder: self.folder.to_string_lossy().into(), name, icon, job: job.clone(), know, program };
-        let told: Told = converse(&hire).await.ok_or("Mouse Alerts didn't answer, so nobody was hired.")?;
-        match told.error {
-            Some(error) => Err(format!("Not hired: {error}")),
-            None => Ok(format!("Hired. {} Its job: {job}\nIt says hello to the user by itself and knows what you passed on. That work is its own now: \
-                leave it alone here, and tell it in the group chat when something you do touches it.", told.text)),
+        let hire = ModMessage::HireTeam { session_id: self.session.clone(), folder: self.folder.to_string_lossy().into(), agents };
+        let text = tell(&hire, "nobody was hired").await.map_err(|e| format!("Not hired: {e}"))?;
+        Ok(format!("Hired. {text} They know what you passed on. That work is theirs now: leave it alone here, and tell them in the group chat when something you do touches it."))
+    }
+
+    fn question(&self, tool: &str, summary: &str, question: String, options: [&str; 2]) -> Request {
+        Request {
+            kind: RequestKind::Question, tool: tool.into(), summary: summary.into(), session_id: self.session.clone(), patient: true,
+            project: self.folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), project_dir: self.folder.to_string_lossy().into_owned(),
+            questions: vec![QuestionSpec {
+                question, options: options.map(|label| QuestionOption { label: label.into(), description: String::new() }).into(), ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    /// Show the user a card, for as long as it takes.
+    async fn ask(&self, request: &Request) -> Vec<String> {
+        loop {
+            match converse::<Response>(request).await {
+                Some(Response { decision: Decision::Allow, answers }) if !answers.is_empty() => return answers,
+                _ => tokio::time::sleep(ASK_AGAIN).await, // the app was restarted
+            }
         }
     }
 }
 
-fn question(card: &HireCard, session: &str, folder: &Path) -> Request {
-    let option = |label: String| QuestionOption { label, description: String::new() };
-    Request {
-        kind: RequestKind::Question, tool: "hire".into(), summary: "This could use its own agent".into(), session_id: session.into(), patient: true,
-        project: folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), project_dir: folder.to_string_lossy().into_owned(),
-        questions: vec![QuestionSpec {
-            question: format!("Hire {} {}?\n{}\n{}", card.icon, card.name, card.job.lines().next().unwrap_or_default(), card.why),
-            options: vec![option(format!("Hire {}", card.name)), option(KEEP.into())], ..Default::default()
-        }],
-        hire: Some(card.clone()), ..Default::default()
+fn yes_to(agents: &[Newcomer]) -> String {
+    match agents {
+        [one] => format!("Hire {}", one.name),
+        all => format!("Hire all {}", all.len()),
     }
 }
 
 /// Who to hire, with what the user changed on the card; else what they said instead.
-fn chosen(card: HireCard, answers: Vec<String>) -> Result<HireCard, String> {
+fn chosen(agents: Vec<Newcomer>, answers: Vec<String>) -> Result<Vec<Newcomer>, String> {
     let mut answers = answers.into_iter();
     let choice = answers.next().unwrap_or_default();
-    if choice != "hire" && choice != format!("Hire {}", card.name) {
-        return Err(choice);
+    if choice != "hire" {
+        return if choice == yes_to(&agents) { Ok(agents) } else { Err(choice) };
     }
-    let mut or = |old: String| answers.next().unwrap_or(old);
-    Ok(HireCard { icon: or(card.icon), name: or(card.name), job: or(card.job), program: or(card.program), why: card.why })
+    /// One of them as `ask.ts` sends it. `at`: which one it was.
+    #[derive(serde::Deserialize)]
+    struct Kept { at: usize, #[serde(flatten)] now: Newcomer }
+    let kept: Vec<Kept> = serde_json::from_str(&answers.next().unwrap_or_default()).map_err(|e| e.to_string())?;
+    Ok(kept.into_iter().map(|k| Newcomer { know: agents.get(k.at).map(|a| a.know.clone()).unwrap_or_default(), ..k.now }).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn card() -> HireCard {
-        HireCard { name: "Shop".into(), icon: "🛒".into(), job: "In charge of the shop\nand prices".into(), why: "It lasts.".into(), program: "antigravity".into() }
+    fn team() -> Vec<Newcomer> {
+        ["Shop", "Snow"].map(|name| Newcomer { name: name.into(), icon: "🛒".into(), job: "All of it".into(), know: format!("about {name}"), ..Default::default() }).into()
     }
 
     #[test]
     fn hires_whom_the_user_agreed_to() {
-        let all = |a: &[&str]| chosen(card(), a.iter().map(|s| s.to_string()).collect());
-        assert_eq!(all(&["Hire Shop"]).unwrap(), card()); // from the box at the mouse
-        let changed = all(&["hire", "🧪", "Store", "Sells", "omp"]).unwrap();
-        assert_eq!((changed.icon.as_str(), changed.name.as_str(), changed.job.as_str(), changed.program.as_str()), ("🧪", "Store", "Sells", "omp"));
+        let all = |a: &[&str]| chosen(team(), a.iter().map(|s| s.to_string()).collect());
+        assert_eq!(all(&["Hire all 2"]).unwrap(), team()); // from the box at the mouse
+        let kept = all(&["hire", r#"[{"at":1,"icon":"🧪","name":"Slope","job":"Snow","program":"omp","leads":true}]"#]).unwrap();
+        assert_eq!(kept, [Newcomer { name: "Slope".into(), icon: "🧪".into(), job: "Snow".into(), know: "about Snow".into(), program: "omp".into(), leads: true }]);
         assert_eq!(all(&[KEEP]).unwrap_err(), KEEP);
         assert_eq!(all(&["call it Store"]).unwrap_err(), "call it Store");
     }
@@ -252,7 +349,7 @@ mod tests {
     #[tokio::test]
     async fn has_notes_only_for_an_agent_that_stays() {
         let mut tools = Tools { session: "s".into(), folder: "C:\\Game".into(), kind: "antigravity".into(), notes: None };
-        assert_eq!(tools.list().len(), 2);
+        assert_eq!(tools.list().len(), 5);
         assert!(tools.keep(&json!({ "text": "x" })).is_err());
         let file = std::env::temp_dir().join(format!("notes-{}.md", uuid::Uuid::new_v4()));
         tools.notes = Some(file.clone());

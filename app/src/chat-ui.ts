@@ -1,4 +1,5 @@
 import type { Ask } from "./ask";
+import type { Asked } from "./asked";
 import { hue, type Agent, type Cache, type Glimpse, type Home } from "./dock-ui";
 import { answersFor, gist } from "./gist";
 import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
@@ -21,6 +22,8 @@ export type Member = {
   session: string;
   name: string;
   lead: boolean;
+  /** Its id, if it is a lasting agent. */
+  crew?: string | null;
   doing: Agent["doing"] | null;
   /** What it changed since it last began to work, given from the project's folder. */
   files?: string[];
@@ -54,6 +57,8 @@ export type News = {
   away: boolean;
   /** What it asks the user. */
   asks?: Ask[];
+  /** What they asked for in the project, for the one that leads and the group chat. */
+  asked?: Asked | null;
   /** It runs without a terminal. */
   background?: boolean;
   agent?: "omp" | "antigravity" | "claude" | "codex" | "opencode";

@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{AgentState, AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Told, Turn};
+use protocol::{AskedItem, Newcomer, AgentState, AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Told, Turn};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
@@ -291,6 +291,13 @@ async fn deliver(app: &AppHandle, payload: &Value, mut shown: oneshot::Receiver<
     false
 }
 
+fn told(done: Result<String, String>) -> Told {
+    match done {
+        Ok(text) => Told { text, error: None },
+        Err(e) => Told { error: Some(e), ..Default::default() },
+    }
+}
+
 pub struct TauriPresenter {
     pub app: AppHandle,
 }
@@ -326,22 +333,32 @@ impl Presenter for TauriPresenter {
         Box::pin(async move { Told { error: crate::chat::chat_write(app, session, text, Vec::new()).await.err(), ..Default::default() } })
     }
 
-    fn hire(&self, session: String, folder: String, name: String, icon: String, job: String, know: String, program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn hire(&self, session: String, folder: String, agents: Vec<Newcomer>) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            let ask = crate::crew::Hire { folder, name, icon, job, know, program, by_session: session, ..Default::default() };
-            match crate::crew::hire(&app, ask).await {
-                Ok(m) => Told { text: format!("{} is here now, with a bubble of its own. In the group chat it is @{}.", m.name, crate::room::as_name(&m.name)), error: None },
-                Err(e) => Told { error: Some(e), ..Default::default() },
-            }
+            let asks = agents.into_iter().map(|a| crate::crew::Hire {
+                folder: folder.clone(), name: a.name, icon: a.icon, job: a.job, know: a.know, program: a.program, leads: a.leads,
+                by_session: session.clone(), ..Default::default()
+            }).collect();
+            told(crate::crew::hire(&app, asks).await.map(|all| crate::crew::who_came(&all)))
         })
     }
 
+    fn start_chat(&self, session: String, folder: String, title: String, task: String, program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        let app = self.app.clone();
+        Box::pin(async move { told(crate::asked::start_chat(&app, &session, &folder, &title, &task, &program).await) })
+    }
+
+    fn pass_lead(&self, session: String, to: String) -> Told {
+        told(crate::crew::pass_lead(&self.app, &session, &to))
+    }
+
+    fn asked(&self, session: String, items: Vec<AskedItem>) -> Told {
+        told(crate::asked::change(&self.app, &session, &items))
+    }
+
     fn say(&self, session: String, text: String) -> Told {
-        match crate::room::speak(&self.app, &session, &text) {
-            Ok(text) => Told { text, error: None },
-            Err(e) => Told { error: Some(e), ..Default::default() },
-        }
+        told(crate::room::speak(&self.app, &session, &text))
     }
 
     fn change(&self, session: String, pid: u32, files: Vec<String>) -> Told {
@@ -381,10 +398,7 @@ impl Presenter for TauriPresenter {
     fn order(&self, pids: Vec<u32>, ids: Vec<u64>) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            match crate::jobs::order(app, pids, ids).await {
-                Ok(text) => Told { text, error: None },
-                Err(e) => Told { error: Some(e), ..Default::default() },
-            }
+            told(crate::jobs::order(app, pids, ids).await)
         })
     }
 

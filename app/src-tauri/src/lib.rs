@@ -9,6 +9,7 @@ mod claude;
 mod codex;
 mod kinds;
 mod addon;
+mod asked;
 mod boxlog;
 mod chat;
 mod cloud_watch;
@@ -339,6 +340,7 @@ pub fn run() {
         .manage(news::News::default())
         .manage(warm::Warm::default())
         .manage(crew::Crew::default())
+        .manage(asked::Asked::default())
         .manage(omp::Omps::default())
         .manage(icons::Icons::default())
         .manage(looks::Looks::default())
@@ -394,6 +396,8 @@ pub fn run() {
             roles::start_agent,
             crew::crew_start,
             crew::crew_hire,
+            crew::crew_lead,
+            asked::asked_set,
             crew::crew_change,
             crew::crew_icon,
             crew::crew_rest,

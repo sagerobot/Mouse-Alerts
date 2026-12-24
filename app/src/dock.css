@@ -16,7 +16,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 :is(.out .swelled, .peeking .swelled:has(.looking)) { opacity: 1; transition: transform 380ms cubic-bezier(.3, 1.25, .5, 1), opacity 0s; }
 .swelled .waits .face::before { content: ""; position: absolute; z-index: 1; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) 85% 66%); pointer-events: none; transition: opacity 90ms; }
 :is(.out, .peeking) .swelled .waits .face::before { opacity: 0; transition: opacity 220ms 130ms; }
-.swelled .agent > :not(.face), .swelled .agent:not(.waits) .face { opacity: 0; transition: opacity 90ms, scale 120ms; }
+.swelled .agent > :not(.face), .swelled .agent:where(:not(.waits)) > .face { opacity: 0; transition: opacity 90ms, scale 120ms; }
 :is(.out, .peeking) .swelled .agent > * { opacity: 1; transition: opacity 180ms 170ms, scale 120ms; }
 .many { --dir: 1; }
 .many .agent { transform: translate(calc(var(--layer) * 4px * var(--b) * var(--lean, 1)), calc(var(--layer) * -5px * var(--b))); transition: transform 220ms cubic-bezier(.2, 1.2, .4, 1); }
@@ -66,6 +66,9 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 }
 .right .count { left: auto; right: calc(36px * var(--b)); }
 .resting .mark { display: none; }
+.leads-mark { position: absolute; left: calc(5px * var(--b)); top: calc(3px * var(--b)); display: grid; place-items: center; width: calc(15px * var(--b)); height: calc(15px * var(--b)); border-radius: 50%; background: var(--ma-bg-solid); color: var(--warn); font-size: calc(10px * var(--b)); line-height: 1; pointer-events: none; }
+.right .leads-mark { left: auto; right: calc(5px * var(--b)); }
+.corner .leads-mark { left: calc(1px * var(--b)); right: auto; }
 .seen .fill { fill: none; stroke: currentColor; stroke-width: 1.8; }
 .seen .on { stroke: currentColor; }
 

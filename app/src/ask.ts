@@ -1,5 +1,5 @@
 import type { MessageHandlers } from "./markdown";
-import { aboutForm, programs } from "./projects";
+import { aboutForm, leadChip, programs, setLead, type About } from "./projects";
 import { questionForm, sendWith, type Question } from "./question";
 
 /** What an agent asks the user: `whole` in `dock.rs`. */
@@ -18,11 +18,13 @@ export type Ask = {
   reasons: string[];
   /** What saying yes for the rest of the session would allow; empty when that isn't offered. */
   forSession: string;
-  /** It suggests a lasting agent: `HireCard` in `protocol`. */
-  hire?: { name: string; icon: string; job: string; why: string; program: string } | null;
+  /** It suggests lasting agents: `HireCard` in `protocol`. Without a `team` it is only one, from an older add-on. */
+  hire?: Suggested & { why: string; team?: Suggested[] } | null;
   /** It wants to start on something in a chat of its own: `StartCard` in `protocol`. */
   start?: { folder: string; is_new: boolean; task: string; program: string } | null;
 };
+
+type Suggested = About & { leads?: boolean };
 
 export type Answer = (decision: "allow" | "deny", answers: string[]) => Promise<void>;
 
@@ -70,6 +72,37 @@ function startForm(card: HTMLElement, { folder, is_new, task, program }: NonNull
   };
 }
 
+/** The agents it suggests, to look over, change or leave out. `get`: those to hire; `at` is the place each had in `team`. */
+function teamForm(card: HTMLElement, team: Suggested[], changed: () => void): () => (Suggested & { at: number })[] {
+  const rows = team.map((about, at) => {
+    const fields = aboutForm(about, 3);
+    const form = element("div", "start-form");
+    form.append(...fields.parts);
+    form.hidden = true;
+    const keep = Object.assign(document.createElement("input"), { type: "checkbox", checked: true, title: "Hire this one" });
+    keep.setAttribute("aria-label", `Hire ${about.name}`);
+    keep.addEventListener("change", changed);
+    const who = element("div", "hire-who");
+    const words = element("div", "");
+    words.append(element("b", "", `${about.icon} ${about.name}`), element("span", "", about.job.split("\n")[0]));
+    const change = element("button", "in-text", team.length > 1 ? "Change" : "Change it first");
+    change.addEventListener("click", () => {
+      [form.hidden, words.hidden, change.hidden] = [false, true, true];
+      fields.name.focus();
+    });
+    const lead = leadChip(!!about.leads, () => {
+      for (const other of rows) if (other.lead !== lead) setLead(other.lead, false);
+      changed();
+    });
+    lead.hidden = team.length < 2 && !about.leads;
+    for (const each of [fields.name, fields.job]) each.addEventListener("input", changed);
+    who.append(...(team.length > 1 ? [keep] : []), words, lead, change);
+    card.append(who, form);
+    return { at, fields, keep, lead };
+  });
+  return () => rows.filter((r) => r.keep.checked).map((r) => ({ at: r.at, ...r.fields.get(), leads: r.lead.getAttribute("aria-pressed") === "true" }));
+}
+
 /** `ask` with the buttons to answer it. Everything the agent wrote goes in as text. */
 export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTMLElement {
   const card = element("section", "ask");
@@ -95,30 +128,21 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
     card.append(note);
     buttons.append(start, button("Not now", "ma-btn-ask", () => ["Not now"]));
   } else if (ask.hire) {
-    const { why, ...about } = ask.hire;
-    const fields = aboutForm(about, 3);
-    const form = element("div", "start-form");
-    form.append(...fields.parts);
-    form.hidden = true;
-    const who = element("div", "hire-who");
-    who.append(element("b", "", `${about.icon} ${about.name}`), element("span", "", about.job.split("\n")[0]));
-    const change = element("button", "in-text", "Change it first") as HTMLButtonElement;
-    change.addEventListener("click", () => {
-      [form.hidden, who.hidden, change.hidden] = [false, true, true];
-      fields.name.focus();
-    });
-    const hire = button(`Hire ${about.name}`.slice(0, 30), "ma-btn-allow", () => {
-      const now = fields.get();
-      return ["hire", now.icon, now.name, now.job, now.program];
+    const { why, team, ...one } = ask.hire;
+    card.classList.add("hire");
+    card.append(element("h2", "", ask.summary), element("div", "hire-why", why));
+    const hire = button("", "ma-btn-allow", () => {
+      const now = get();
+      return team?.length ? ["hire", JSON.stringify(now)] : ["hire", now[0].icon, now[0].name, now[0].job, now[0].program];
     });
     const check = () => {
-      const now = fields.get();
-      hire.textContent = `Hire ${now.name}`.slice(0, 30);
-      hire.disabled = !now.name || !now.job;
+      const now = get();
+      hire.textContent = now.length === 1 ? `Hire ${now[0].name}`.slice(0, 30) : `Hire ${now.length === team?.length ? "all " : ""}${now.length}`;
+      hire.disabled = !now.length || now.some((a) => !a.name || !a.job);
     };
-    for (const each of [fields.name, fields.job]) each.addEventListener("input", check);
-    card.classList.add("hire");
-    card.append(element("h2", "", ask.summary), who, element("div", "hire-why", why), change, form, note);
+    const get = teamForm(card, team?.length ? team : [one], check);
+    check();
+    card.append(note);
     buttons.append(hire, button("Keep it in this chat", "ma-btn-ask", () => ["Keep it in this chat"]));
   } else if (ask.kind === "question") {
     if (ask.questions.length === 1) card.append(element("h2", "", ask.questions[0].question.split("\n")[0]));

@@ -21,7 +21,7 @@ const NAME: &str = "My PC";
 const REST: Duration = Duration::from_secs(60 * 60);
 const TICK: Duration = Duration::from_secs(60);
 const NOTES_CHARS: usize = 8000;
-const TOOLS: &str = "read,grep,glob,find,web_search,ask,todo,wait,bash,edit,write,tell_agent,keep_notes,open_chat,start_project";
+const TOOLS: &str = "read,grep,glob,find,web_search,ask,todo,wait,bash,edit,write,tell_agent,keep_notes,open_chat,start_project,suggest_agent";
 /// Over whatever the user's own OMP settings allow.
 const CONFIG: &str = "# Written by Mouse Alerts: the agent for this PC asks before it does anything but look.
 tools:

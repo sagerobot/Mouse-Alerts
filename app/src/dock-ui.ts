@@ -29,7 +29,7 @@ export type Agent = {
   /** That one, or a lasting one, without a chat: clicking it leads to a new one. */
   resting?: boolean;
   /** A lasting agent of its project: `crew.rs`. */
-  crew?: { id: string; name: string; icon: string; job: string };
+  crew?: { id: string; name: string; icon: string; job: string; leads?: boolean };
   /** One that isn't running, and wakes up when it is written to. */
   asleep?: boolean;
   /** No agent, but the group chat of a project. */
@@ -156,9 +156,9 @@ export function renderAgents(agents: Agent[], now: number, open: (session: strin
     mark.className = "mark";
     mark.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2">${MARKS[a.doing]}</svg>`;
     const news = a.unread ? [element("span", "count", a.unread > MOST_COUNTED ? `${MOST_COUNTED}+` : String(a.unread))] : [];
-    row.setAttribute("aria-label", `${name(a)}: ${describe(a, now)}${a.unread ? `, ${a.unread} unread` : ""}`);
+    row.setAttribute("aria-label", `${name(a)}${a.crew?.leads ? " (leads)" : ""}: ${describe(a, now)}${a.unread ? `, ${a.unread} unread` : ""}`);
     mark.style.setProperty("--turned", `${-(now % SPIN_MS)}ms`); // or it would jump back each time these are made
-    row.append(bubble, mark, ...news);
+    row.append(bubble, mark, ...news, ...(a.crew?.leads ? [element("span", "leads-mark", "★")] : []));
     row.addEventListener("click", () => open(a.session));
     return row;
   });

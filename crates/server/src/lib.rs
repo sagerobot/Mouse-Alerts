@@ -1,6 +1,6 @@
 use classify::{classify, Classification, Config};
 use foreground::{is_watching, ForegroundInfo};
-use protocol::{write_frame, AgentStatus, Decision, Incoming, ModMessage, ReplyAnswer, JobAsk, Request, RequestKind, Response, Told, Turn};
+use protocol::{write_frame, AgentStatus, AskedItem, Decision, Incoming, ModMessage, Newcomer, ReplyAnswer, JobAsk, Request, RequestKind, Response, Told, Turn};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -34,10 +34,23 @@ pub trait Presenter: Send + Sync + 'static {
     fn prompted(&self, _session: &str) {}
     /// The agent expects the user to answer `session`'s alert with `text`.
     fn guessed(&self, _session: &str, _text: String) {}
-    /// Send `text` to `session`, as if the user wrote it.
-    fn hire(&self, _session: String, _folder: String, _name: String, _icon: String, _job: String, _know: String, _program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    /// `session` hires lasting agents for the user.
+    fn hire(&self, _session: String, _folder: String, _agents: Vec<Newcomer>) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told::default() })
     }
+    /// `session` starts a chat for one job.
+    fn start_chat(&self, _session: String, _folder: String, _title: String, _task: String, _program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        Box::pin(async { Told::default() })
+    }
+    /// The agent called `to` leads the project of `session` from now on.
+    fn pass_lead(&self, _session: String, _to: String) -> Told {
+        Told::default()
+    }
+    /// Read or change the list of what the user asked for in the project of `session`.
+    fn asked(&self, _session: String, _items: Vec<AskedItem>) -> Told {
+        Told::default()
+    }
+    /// Send `text` to `session`, as if the user wrote it.
     fn tell(&self, _session: String, _text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
@@ -176,7 +189,24 @@ where
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Hire { session_id, folder, name, icon, job, know, program })) => {
-                    respond(&mut server, &presenter.hire(session_id, folder, name, icon, job, know, program).await).await;
+                    let one = Newcomer { name, icon, job, know, program, leads: false };
+                    respond(&mut server, &presenter.hire(session_id, folder, vec![one]).await).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::HireTeam { session_id, folder, agents })) => {
+                    respond(&mut server, &presenter.hire(session_id, folder, agents).await).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::StartChat { session_id, folder, title, task, program })) => {
+                    respond(&mut server, &presenter.start_chat(session_id, folder, title, task, program).await).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::PassLead { session_id, to })) => {
+                    respond(&mut server, &presenter.pass_lead(session_id, to)).await;
+                    return;
+                }
+                Ok(Incoming::Mod(ModMessage::Asked { session_id, items })) => {
+                    respond(&mut server, &presenter.asked(session_id, items)).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Tell { session_id, text })) => {

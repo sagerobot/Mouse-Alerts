@@ -292,11 +292,12 @@ free. Finished turns still pop a box; the user wants to be told.
 `room.rs`: the OMP agents of one project and the user in one conversation. Its session for the pages is `room:<project>`; every
 command that takes a session looks for that first. Kept in `%APPDATA%\mouse-alerts\rooms\<project>.json`.
 
-- **Who works:** those named with `@`. When the user names nobody: the one who leads, which is the one they chose, else the
-  one with the lead role or a title like `LEAD: …`, else the first. An agent that names nobody speaks to the user.
+- **Who works:** those named with `@`. When the user names nobody: the one who leads, which is the lasting agent that does
+  (`crew.rs`), else the chat they chose, else the one with the lead role or a title like `LEAD: …`, else the first. An agent that names nobody speaks to the user.
 - **An agent reads** what it missed, as one message that begins with `HEAD`. If it had nothing to do, what it answers at the
   end is posted (`owed`), and no box comes for it. If it was busy, it replies with the `group_chat` tool (`ModMessage::Say`).
-- **After `MOST_ALONE` messages** that woke another agent without the user, nobody is woken until the user writes or presses Go on.
+- **After `MOST_ALONE` messages** for each agent that woke another one without the user, nobody is woken until the user presses Go on or
+  writes there. Writing to one of them in its own chat starts the count over, but doesn't lift the pause.
 - **Who does what** (`who.ts`): the page asks `glimpse` for each member, so it costs the agents nothing. An agent that is
   woken reads what the busy ones are on (`others_do`).
 - **Two on one file** (`files.rs`): the OMP extension asks before each `write` and `edit` (`ModMessage::Change`). A change to
@@ -325,10 +326,16 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 
 - **Its chats come and go.** `chats` has all of them, `chat` the one it goes on with; none after the user ended it. Then its session
   for the pages is `crew:<id>`, whose page is that of My PC (`goHome`, `Home`). Each new chat gets a new brief: job, others, notes.
+- **Who leads** is a flag (`leads`), one per project, that the user passes on: `make_lead` keeps it one, `room::lead_passed` asks the old one for a
+  handover and tells the new one. The lead's instructions (`roles/lead.md`) are in its brief only while it leads. An old `role: "lead"` becomes the flag at load.
+- **A team** is hired in one go (`crew::hire`). Only the lead, or the first, starts and says hello; the others have no chat until someone writes to them.
+- **What the user asked for** (`asked.rs`, `asked.ts`): a list per project in `asked\<project>.json`, which agents change with the tool `asked_list` and the user ticks off.
+- **A chat for one job** (`asked::start_chat`, brief in `roles/errand.md`) comes from the tool `start_chat`, after a card (`start` in the question). It is an entry on
+  that list (`session`), is in the group chat, and ends after an hour of rest once the entry is over.
 - **Asleep:** after an hour of rest its program ends, but `dock_state` still lists its chat, and `crew::awake` starts it when the user
   or the group chat writes to it. **Resting** is what the user does: no bubble, only on the project's page.
-- **Hiring from a chat:** the tool `suggest_agent` in the OMP extension, whose description says when to offer it. It is a question with
-  `hire` in it (`renderAsk` makes the card), and after a yes `ModMessage::Hire`. `know` becomes the first notes of the new one.
+- **Hiring from a chat:** the tool `suggest_agent` in the OMP extension and `tools.rs`, whose description says when to offer it. It is a question with
+  `hire` in it (`renderAsk` makes the card), and after a yes `ModMessage::HireTeam`; `Hire` is that of an add-on from before 0.4.4. `know` becomes the first notes of the new one.
 - The group chat lists them all with their jobs, also those that sleep or rest.
 - `project:<folder>` as a session means the project's page, for its drawer.
 

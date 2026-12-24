@@ -22,6 +22,7 @@ const TICK: Duration = Duration::from_secs(60);
 const NAME_CHARS: usize = 40;
 const JOB_CHARS: usize = 60_000;
 const NOTES_CHARS: usize = 8000;
+const MOST_AT_ONCE: usize = 8;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -35,6 +36,8 @@ pub struct Member {
     pub job: String,
     /// What it began as: the id of a role, or empty.
     pub role: String,
+    /// It leads its project. One at most does: `make_lead`.
+    pub leads: bool,
     /// What its new chats run in: `omp` (or empty), or one of `kinds::KINDS`.
     pub program: String,
     /// Who created it, and the chat that was in. Empty: the user.
@@ -71,7 +74,9 @@ pub struct Hire {
     pub name: String,
     pub icon: String,
     pub job: String,
+    /// `lead` is the same as `leads`.
     pub role: String,
+    pub leads: bool,
     /// Empty: what the chat runs in that hires it, or becomes it.
     pub program: String,
     /// What the agent that hires it passes on.
@@ -100,7 +105,7 @@ impl Member {
     }
 }
 
-fn root(folder: &str) -> String {
+pub fn root(folder: &str) -> String {
     crate::icons::root(Path::new(folder)).to_string_lossy().replace('/', "\\").trim_end_matches('\\').into()
 }
 
@@ -116,10 +121,32 @@ fn dir() -> Option<PathBuf> {
 
 fn load(file: &Path) -> Saved {
     let Ok(bytes) = std::fs::read(file) else { return Saved::default() };
-    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+    let mut saved = serde_json::from_slice(&bytes).unwrap_or_else(|_| {
         let _ = std::fs::copy(file, file.with_extension("broken")); // saving would wipe it
         Saved::default()
-    })
+    });
+    // To lead was a role until 0.4.3, which one had for good.
+    let leads: Vec<String> = saved.members.iter_mut().filter(|m| m.role == "lead").filter_map(|m| {
+        m.role.clear();
+        (!m.gone).then(|| m.id.clone())
+    }).collect();
+    for id in leads.iter().rev() {
+        make_lead(&mut saved, id); // the first of a project is the last one here, and stays it
+    }
+    saved
+}
+
+/// Have `id` lead its project. Returns who did before, if it was another one.
+fn make_lead(saved: &mut Saved, id: &str) -> Option<String> {
+    let folder = key(&saved.members.iter().find(|m| m.id == id)?.folder);
+    let mut before = None;
+    for m in saved.members.iter_mut().filter(|m| key(&m.folder) == folder) {
+        if m.leads && m.id != id {
+            before = Some(m.id.clone());
+        }
+        m.leads = m.id == id;
+    }
+    before
 }
 
 fn file() -> Option<PathBuf> {
@@ -187,7 +214,7 @@ fn write_notes(id: &str, text: &str) -> Result<PathBuf, String> {
 pub fn add_to(app: &AppHandle, agents: &mut Vec<Value>) {
     let members = see(app, |s| s.members.clone());
     for m in members.iter().filter(|m| !m.gone) {
-        let who = json!({ "id": m.id, "name": m.name, "icon": m.icon, "job": m.job.lines().next().unwrap_or_default() });
+        let who = json!({ "id": m.id, "name": m.name, "icon": m.icon, "job": m.job.lines().next().unwrap_or_default(), "leads": m.leads });
         let mut runs = false;
         for agent in agents.iter_mut().filter(|a| a["session"].as_str().is_some_and(|s| m.is(s))) {
             agent["crew"] = who.clone();
@@ -206,15 +233,21 @@ pub fn add_to(app: &AppHandle, agents: &mut Vec<Value>) {
 
 // ---- their chats ----
 
-/// What it is told in each new chat.
-fn brief(m: &Member, all: &[Member], notes: &str, file: &Path) -> String {
+/// What it is told in each new chat. `asked`: what is open on the list of what the user asked for.
+fn brief(m: &Member, all: &[Member], notes: &str, file: &Path, asked: Option<&str>) -> String {
     let others: Vec<String> = all.iter().filter(|o| o.id != m.id && !o.gone && key(&o.folder) == key(&m.folder)).map(|o| {
         let by = if o.is(&m.by_session) { " (It created you.)" } else if m.is(&o.by_session) { " (You created it.)" } else { "" };
-        format!("- {}: {}{by}", o.name, o.job.lines().next().unwrap_or_default())
+        format!("- {}{}: {}{by}", o.name, if o.leads { " (leads)" } else { "" }, o.job.lines().next().unwrap_or_default())
     }).collect();
     let creator = if m.by.is_empty() || all.iter().any(|o| o.is(&m.by_session)) { String::new() } else { format!("{} created you, in a chat with the user.\n", m.by) };
     let others = if others.is_empty() { "Nobody else yet.".into() } else { others.join("\n") };
-    let role = crate::roles::brief_for(&m.role).map(|b| format!("\n# How you work\n{b}\n")).unwrap_or_default();
+    let mut role = crate::roles::brief_for(&m.role).map(|b| format!("\n# How you work\n{b}\n")).unwrap_or_default();
+    if m.leads {
+        role += &format!("\n{}\n", crate::roles::LEAD);
+        if let Some(asked) = asked {
+            role += &format!("\n## What the user asked for, and is still open\n{asked}\n");
+        }
+    }
     let notes: String = notes.trim().chars().take(NOTES_CHARS).collect();
     include_str!("../roles/crew.md")
         .replace("{name}", &m.name).replace("{project}", &m.project()).replace("{others}", &(creator + &others))
@@ -226,7 +259,8 @@ fn prepare(app: &AppHandle, m: &Member, session: &str) -> Result<(), String> {
     let notes = write_notes(&m.id, "")?;
     let known = std::fs::read_to_string(&notes).unwrap_or_default();
     let all = see(app, |s| s.members.clone());
-    let file = crate::roles::write_brief(session, &brief(m, &all, &known, &notes))?;
+    let asked = crate::asked::open_ones(app, &m.project());
+    let file = crate::roles::write_brief(session, &brief(m, &all, &known, &notes, asked.as_deref()))?;
     std::fs::write(file.with_extension("role"), json!([m.role, m.name]).to_string()).map_err(|e| e.to_string()) // for the group chat
 }
 
@@ -307,12 +341,16 @@ pub async fn run(app: AppHandle) {
     loop {
         tokio::time::sleep(TICK).await;
         for session in crate::dock::listed(&app) {
-            let Some(m) = of(&app, &session) else { continue };
+            // One the user left for a new chat only had to finish, and to be read. One that was there for a job ends once that is done.
+            let rest = match of(&app, &session) {
+                Some(m) if m.chat.as_ref() == Some(&session) => REST,
+                Some(_) => Duration::ZERO,
+                None if crate::asked::is_done(&app, &session) => REST,
+                None => continue,
+            };
             if !crate::omp::has(&app, &session) || crate::chat::is_showing(&app, &session) || crate::warm::is_kept(&app, &session) {
                 continue;
             }
-            // One the user left for a new chat only had to finish, and to be read.
-            let rest = if m.chat.as_ref() == Some(&session) { REST } else { Duration::ZERO };
             if crate::dock::rests(&app, &session).is_some_and(|since| now().saturating_sub(since) > rest.as_millis() as u64) {
                 let _ = crate::omp::end(&app, &session).await;
             }
@@ -340,7 +378,8 @@ fn runs_in(program: &str) -> Result<String, String> {
     if program == "omp" || crate::kinds::kind(program).is_some() { Ok(program.into()) } else { Err("A lasting agent can't run in that program.".into()) }
 }
 
-pub async fn hire(app: &AppHandle, ask: Hire) -> Result<Member, String> {
+/// Who `ask` is about, if that can be. `with`: those that are hired together with it.
+fn newcomer(app: &AppHandle, ask: &Hire, with: &[Member]) -> Result<Member, String> {
     let (name, icon, job) = clean(&ask.name, &ask.icon, &ask.job)?;
     if !Path::new(&ask.folder).is_dir() {
         return Err(format!("The folder is gone: {}", ask.folder));
@@ -349,9 +388,10 @@ pub async fn hire(app: &AppHandle, ask: Hire) -> Result<Member, String> {
     if crate::pc::is_its(&folder) {
         return Err("Choose the folder of a project.".into());
     }
-    let is_taken = see(app, |s| s.members.iter().any(|m| !m.gone && key(&m.folder) == key(&folder) && m.name.to_lowercase() == name.to_lowercase()));
+    let is_taken = see(app, |s| s.members.iter().chain(with).any(|m| !m.gone && key(&m.folder) == key(&folder) && m.name.to_lowercase() == name.to_lowercase()));
     if is_taken {
-        return Err(format!("There is a {name} in this project already."));
+        return Err(if with.iter().any(|m| m.name.to_lowercase() == name.to_lowercase()) { format!("Two of them are called {name}.") }
+            else { format!("There is a {name} in this project already.") });
     }
     if ask.session.as_deref().is_some_and(|s| of(app, s).is_some()) {
         return Err("That chat has an agent already.".into());
@@ -368,34 +408,145 @@ pub async fn hire(app: &AppHandle, ask: Hire) -> Result<Member, String> {
         ("", other) => crate::omp::program_of(app, other).into(),
         (chosen, _) => runs_in(chosen)?,
     };
-    let mut m = Member { program, id: uuid::Uuid::new_v4().to_string(), name, icon, folder, job, role: ask.role, by, by_session: ask.by_session, made: now(), ..Default::default() };
-    if !ask.know.trim().is_empty() {
-        let from = if m.by.is_empty() { "the user" } else { &m.by };
-        write_notes(&m.id, &format!("What {from} passed on when you began:\n{}\n", ask.know.trim()))?;
+    let leads = ask.leads || ask.role == "lead";
+    let role = if ask.role == "lead" { String::new() } else { ask.role.clone() };
+    Ok(Member { program, id: uuid::Uuid::new_v4().to_string(), name, icon, folder, job, role, leads, by, by_session: ask.by_session.clone(), made: now(), ..Default::default() })
+}
+
+/// Hire all of `asks`, for one project. The one that leads, or the first, says hello; the others start when someone writes to them.
+pub async fn hire(app: &AppHandle, asks: Vec<Hire>) -> Result<Vec<Member>, String> {
+    if asks.is_empty() || asks.len() > MOST_AT_ONCE {
+        return Err(format!("Hire one to {MOST_AT_ONCE} agents at once."));
     }
-    if let Some(session) = &ask.session {
-        goes_on_with(&mut m, session);
+    let mut new: Vec<Member> = Vec::new();
+    for ask in &asks {
+        let mut m = newcomer(app, ask, &new)?;
+        m.leads &= !new.iter().any(|o| o.leads);
+        new.push(m);
     }
-    with(app, |s| {
-        s.members.push(m.clone());
-        if !s.projects.iter().any(|p| key(p) == key(&m.folder)) {
-            s.projects.push(m.folder.clone());
+    for (m, ask) in new.iter_mut().zip(&asks) {
+        if !ask.know.trim().is_empty() {
+            let from = if m.by.is_empty() { "the user" } else { &m.by };
+            write_notes(&m.id, &format!("What {from} passed on when you began:\n{}\n", ask.know.trim()))?;
         }
+        if let Some(session) = &ask.session {
+            goes_on_with(m, session);
+        }
+    }
+    let first = new.iter().position(|m| m.leads).unwrap_or(0);
+    let (id, project, leads) = (new[first].id.clone(), new[first].project(), new[first].leads);
+    let led = leads.then(|| crate::room::chosen_lead(app, &project)).flatten();
+    let before = with(app, |s| {
+        s.members.extend(new.iter().cloned());
+        if !s.projects.iter().any(|p| key(p) == key(&new[0].folder)) {
+            s.projects.push(new[0].folder.clone());
+        }
+        leads.then(|| make_lead(s, &id)).flatten()
     });
-    let done = match &ask.session {
-        Some(session) => take_over(app, &m, session).await,
+    let done = match &asks[first].session {
+        Some(session) => take_over(app, &new[first], session).await.map(|()| session.clone()),
         None => {
             let _turn = ONE_AT_A_TIME.lock().await;
-            start(app, &m.id, Some(crate::roles::OPENER)).await.map(|_| ())
+            let team = if new.len() > 1 {
+                " The others who were hired with you have not started yet: each wakes up when you name it in the group chat. Give them nothing to do before the user has answered."
+            } else { "" };
+            start(app, &id, Some(&format!("{}{team}", crate::roles::OPENER))).await
         }
     };
-    if let Err(e) = done {
-        with(app, |s| s.members.retain(|o| o.id != m.id));
-        crate::dock::changed(app);
-        return Err(e);
+    let session = match done {
+        Ok(session) => session,
+        Err(e) => {
+            with(app, |s| {
+                s.members.retain(|o| !new.iter().any(|m| m.id == o.id));
+                if let Some(before) = &before {
+                    make_lead(s, before);
+                }
+            });
+            crate::dock::changed(app);
+            return Err(e);
+        }
+    };
+    if new.len() > 1 {
+        let names: Vec<String> = new.iter().map(|m| format!("{} @{}", m.icon, crate::room::as_name(&m.name))).collect();
+        crate::room::note(app, &project, &format!("New here: {}. Write to all of them, or name one with @.", names.join(", ")));
+    }
+    if leads {
+        if let Some(before) = before.and_then(|id| of(app, &format!("{PREFIX}{id}"))) {
+            brief_again(app, &before);
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { crate::room::lead_passed(&app, &project, led, &session, (false, true)).await });
     }
     crate::dock::changed(app);
-    of(app, &format!("{PREFIX}{}", m.id)).ok_or_else(|| "That agent is gone.".into())
+    Ok(see(app, |s| new.iter().filter_map(|m| s.members.iter().find(|o| o.id == m.id).cloned()).collect()))
+}
+
+/// What the agent that hired them is told.
+pub fn who_came(all: &[Member]) -> String {
+    let names: Vec<String> = all.iter().map(|m| format!("{} (@{} in the group chat{})", m.name, crate::room::as_name(&m.name), if m.leads { ", leads" } else { "" })).collect();
+    let then = if all.len() > 1 { " The first to speak is the one that leads, or the first of them; the others wake up when someone writes to them." } else { "" };
+    format!("Here now, each with a bubble of its own: {}.{then}", names.join(", "))
+}
+
+/// The brief of its chat says who leads. It is read again when that wakes up.
+fn brief_again(app: &AppHandle, m: &Member) {
+    if let Some(chat) = &m.chat {
+        let _ = prepare(app, m, chat);
+    }
+}
+
+/// Have the agent with this `id` lead its project. `old_knows`: the one that did writes the handover by itself.
+fn lead(app: &AppHandle, id: &str, old_knows: bool) -> Result<(), String> {
+    let m = see(app, |s| s.members.iter().find(|m| m.id == id && !m.gone).cloned()).ok_or("That agent is gone.")?;
+    if m.leads {
+        return Err(format!("{} leads already.", m.name));
+    }
+    let project = m.project();
+    let led = crate::room::chosen_lead(app, &project);
+    let before = with(app, |s| {
+        let before = make_lead(s, id);
+        s.members.iter_mut().filter(|m| m.id == id).for_each(|m| m.resting = false);
+        before
+    });
+    for id in before.iter().map(String::as_str).chain([id]) {
+        if let Some(m) = of(app, &format!("{PREFIX}{id}")) {
+            brief_again(app, &m);
+        }
+    }
+    let (app, session) = (app.clone(), m.session());
+    // One without a chat reads it when it gets one.
+    let knows = m.chat.is_none();
+    tauri::async_runtime::spawn(async move { crate::room::lead_passed(&app, &project, led, &session, (old_knows, knows)).await });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn crew_lead(app: AppHandle, id: String) -> Result<(), String> {
+    lead(&app, &id, false)
+}
+
+/// The agent of `session` asked the user to have the one called `to` lead, and they agreed. Returns what it has to do now.
+pub fn pass_lead(app: &AppHandle, session: &str, to: &str) -> Result<String, String> {
+    let project = project_of(app, session).ok_or("Mouse Alerts doesn't know your project.")?;
+    let to = crate::room::as_name(to.trim_start_matches('@')).to_lowercase();
+    let all = in_project(app, &project);
+    let m = all.iter().find(|m| crate::room::as_name(&m.name).to_lowercase() == to)
+        .ok_or_else(|| format!("No lasting agent here is called that. There are: {}.", all.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let is_own = crate::room::chosen_lead(app, &project).is_some_and(|(lead, _)| lead == session);
+    lead(app, &m.id, is_own)?;
+    if m.is(session) {
+        let guide = crate::roles::lead_guide()?;
+        return Ok(format!("You lead now. How that works is in {}: read it. The one that led before writes you a handover.", guide.display()));
+    }
+    let name = crate::room::as_name(&m.name);
+    Ok(if is_own {
+        crate::room::handover(&name, &format!("Send it with the group_chat tool, beginning with @{name}. Then tell the user in a sentence that {} leads now.", m.name))
+    } else { format!("{} leads now, and was told.", m.name) })
+}
+
+/// The project that `session` works in, also while it sleeps.
+pub fn project_of(app: &AppHandle, session: &str) -> Option<String> {
+    crate::dock::project_of(app, session).or_else(|| of(app, session).map(|m| m.project()))
 }
 
 /// The chat `session` becomes `m`. It knows nothing of that yet, and has to write its first notes.
@@ -410,8 +561,9 @@ async fn take_over(app: &AppHandle, m: &Member, session: &str) -> Result<(), Str
 }
 
 #[tauri::command]
-pub async fn crew_hire(app: AppHandle, ask: Hire) -> Result<String, String> {
-    hire(&app, ask).await.map(|m| m.session())
+pub async fn crew_hire(app: AppHandle, asks: Vec<Hire>) -> Result<String, String> {
+    let all = hire(&app, asks).await?;
+    all.iter().find(|m| m.leads).or(all.first()).map(Member::session).ok_or_else(|| "That agent is gone.".into())
 }
 
 #[tauri::command]
@@ -470,7 +622,7 @@ pub async fn crew_let_go(app: AppHandle, id: String, gone: bool) -> Result<(), S
     if gone {
         stop(&app, &m).await?;
     }
-    change(&app, &id, |m| (m.gone, m.resting) = (gone, !gone))?;
+    change(&app, &id, |m| (m.gone, m.resting, m.leads) = (gone, !gone, false))?;
     crate::dock::changed(&app);
     Ok(())
 }
@@ -512,8 +664,10 @@ pub fn projects(app: AppHandle) -> Vec<Value> {
 #[tauri::command]
 pub fn project(app: AppHandle, folder: String) -> Value {
     let folder = root(&folder);
+    let name = crate::labels::of(Path::new(&folder));
+    let asked = crate::asked::shown(&app, &name);
     see(&app, |s| json!({
-        "folder": folder, "name": crate::labels::of(Path::new(&folder)), "exists": Path::new(&folder).is_dir(), "kept": s.projects.iter().any(|p| key(p) == key(&folder)),
+        "folder": folder, "name": name, "asked": asked, "exists": Path::new(&folder).is_dir(), "kept": s.projects.iter().any(|p| key(p) == key(&folder)),
         "members": s.members.iter().filter(|m| key(&m.folder) == key(&folder)).map(shown).collect::<Vec<_>>(),
     }))
 }
@@ -549,13 +703,39 @@ mod tests {
         let away = Member { gone: true, ..member("c", "Old") };
         let elsewhere = Member { folder: "C:\\Git\\Other".into(), ..member("d", "Stranger") };
         let all = [lead.clone(), shop.clone(), away, elsewhere];
-        let text = brief(&shop, &all, "Prices are in `shop.json`.", Path::new("n.md"));
+        let text = brief(&shop, &all, "Prices are in `shop.json`.", Path::new("n.md"), Some("1. Bows"));
         assert!(text.contains("# You are Shop") && text.contains("- Lead: Lead things (It created you.)") && text.contains("Prices are in") && text.contains("You plan first"));
         assert!(!text.contains("Old") && !text.contains("Stranger") && !["{name}", "{job}", "{others}", "{notes}", "{project}"].iter().any(|gap| text.contains(gap)));
-        assert!(brief(&lead, &all, "", Path::new("n.md")).contains("- Shop: Shop things (You created it.)"));
+        assert!(!text.contains("# You are the lead") && !text.contains("1. Bows"));
+        assert!(brief(&lead, &all, "", Path::new("n.md"), None).contains("- Shop: Shop things (You created it.)"));
+        let leads = Member { leads: true, ..shop.clone() };
+        let text = brief(&leads, &all, "", Path::new("n.md"), Some("1. Bows"));
+        assert!(text.contains("# You are the lead") && text.contains("1. Bows"));
+        assert!(brief(&lead, &[lead.clone(), leads], "", Path::new("n.md"), None).contains("- Shop (leads): Shop things"));
         // Hired in a chat that is nobody's.
         let shop = Member { by: "Another agent".into(), by_session: "x".into(), ..member("b", "Shop") };
-        assert!(brief(&shop, &[shop.clone()], "", Path::new("n.md")).contains("Another agent created you, in a chat with the user.\nNobody else yet."));
+        assert!(brief(&shop, &[shop.clone()], "", Path::new("n.md"), None).contains("Another agent created you, in a chat with the user.\nNobody else yet."));
+    }
+
+    #[test]
+    fn one_leads_each_project() {
+        let elsewhere = Member { folder: "C:\\Git\\Other".into(), leads: true, ..member("d", "Stranger") };
+        let mut saved = Saved { members: vec![member("a", "Zone"), Member { folder: "c:/git/game/".into(), ..member("b", "Shop") }, elsewhere], ..Default::default() };
+        let who = |s: &Saved| s.members.iter().filter(|m| m.leads).map(|m| m.id.clone()).collect::<Vec<_>>().join(" ");
+        assert_eq!(make_lead(&mut saved, "a"), None);
+        assert_eq!(make_lead(&mut saved, "b").as_deref(), Some("a"));
+        assert_eq!(make_lead(&mut saved, "b"), None);
+        assert_eq!(who(&saved), "b d");
+        // From before, when it was a role.
+        for m in &mut saved.members {
+            (m.role, m.leads) = ("lead".into(), false);
+        }
+        saved.members[2].gone = true;
+        let file = std::env::temp_dir().join(format!("crew-{}.json", uuid::Uuid::new_v4()));
+        std::fs::write(&file, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let now = load(&file);
+        std::fs::remove_file(file).unwrap();
+        assert!(who(&now) == "a" && now.members.iter().all(|m| m.role.is_empty()));
     }
 
     #[test]

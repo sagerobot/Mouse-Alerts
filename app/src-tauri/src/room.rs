@@ -2,7 +2,7 @@
 //!
 //! An agent only gets to work when it is named, or, when the user names nobody, as the one who leads. It then
 //! reads what it missed, and what it answers is posted. Agents can keep each other going this way, so after
-//! [`MOST_ALONE`] of their messages without the user, nobody is woken until the user says so.
+//! [`MOST_ALONE`] of their messages for each of them without the user, nobody is woken until the user says so.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -66,6 +66,9 @@ struct Member {
     title: String,
     /// What it is in charge of, if it is a lasting one.
     job: String,
+    /// Its id, if it is a lasting one, and whether the user has it lead.
+    crew: Option<String>,
+    leads: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -76,7 +79,7 @@ struct Room {
     /// The newest post there was when old ones were forgotten.
     trimmed: u64,
     names: HashMap<String, String>,
-    /// The one the user chose to lead.
+    /// The chat the user chose to lead. A lasting agent that leads goes before it: `Member::leads`.
     lead: Option<String>,
     /// The last post each agent has read.
     read: HashMap<String, u64>,
@@ -146,13 +149,18 @@ impl Room {
         self.names.get(session).map_or("", String::as_str)
     }
 
-    /// Who answers when the user names nobody: the one they chose, else the lead by role or title, else the first.
-    fn lead<'a>(&self, members: &'a [Member]) -> Option<&'a str> {
+    /// The one that was made to lead: a lasting agent or the chat the user chose, else the lead by role or title.
+    fn chosen<'a>(&self, members: &'a [Member]) -> Option<&'a str> {
         let is_lead = |m: &&Member| m.role.as_ref().is_some_and(|(id, _)| id == "lead");
         let is_called = |m: &&Member| label(&m.title).is_some_and(|l| l == "Lead");
-        members.iter().find(|m| self.lead.as_deref() == Some(&m.session))
-            .or_else(|| members.iter().find(is_lead)).or_else(|| members.iter().find(is_called)).or_else(|| members.first())
+        members.iter().find(|m| m.leads).or_else(|| members.iter().find(|m| self.lead.as_deref() == Some(&m.session)))
+            .or_else(|| members.iter().find(is_lead)).or_else(|| members.iter().find(is_called))
             .map(|m| m.session.as_str())
+    }
+
+    /// Who answers when the user names nobody: that one, or else the first.
+    fn lead<'a>(&self, members: &'a [Member]) -> Option<&'a str> {
+        self.chosen(members).or_else(|| members.first().map(|m| m.session.as_str()))
     }
 
     fn add(&mut self, from: From, text: &str, pictures: Vec<String>, to: Vec<String>, at: u64) {
@@ -199,7 +207,8 @@ impl Room {
         if is_user || to.is_empty() {
             return to;
         }
-        if self.alone < MOST_ALONE {
+        let most = MOST_ALONE * members.len().saturating_sub(1).max(1) as u32;
+        if self.alone < most {
             self.alone += 1;
             return to;
         }
@@ -210,7 +219,7 @@ impl Room {
         }
         if !self.is_paused {
             self.is_paused = true;
-            self.add(From::App, &format!("Paused: the agents sent each other {MOST_ALONE} messages without you. Press **Go on** if they should continue."), Vec::new(), Vec::new(), at);
+            self.add(From::App, &format!("Paused: the agents sent each other {most} messages without you. Press **Go on** if they should continue."), Vec::new(), Vec::new(), at);
         }
         Vec::new()
     }
@@ -305,12 +314,15 @@ fn can_be_in(app: &AppHandle, session: &str) -> bool {
 fn members(app: &AppHandle, project: &str) -> Vec<Member> {
     let lasting = crate::crew::in_project(app, project);
     let mut all: Vec<Member> = crate::dock::of_project(app, project).into_iter().filter(|(session, ..)| can_be_in(app, session))
-        .map(|(session, title, _)| Member { role: crate::roles::role_of(&session), session, title, job: String::new() }).collect();
+        .map(|(session, title, _)| Member { role: crate::roles::role_of(&session), session, title, ..Default::default() }).collect();
     for m in lasting {
-        let (role, job) = (Some((m.role.clone(), m.name.clone())), short(&m.job));
+        let mut this = Member { session: m.session(), role: Some((m.role.clone(), m.name.clone())), job: short(&m.job), crew: Some(m.id.clone()), leads: m.leads, title: String::new() };
         match all.iter_mut().find(|a| m.chats.contains(&a.session)) {
-            Some(known) => (known.role, known.job) = (role, job),
-            None => all.push(Member { session: m.session(), role, title: String::new(), job }), // it wakes up when it is written to
+            Some(known) => {
+                (this.session, this.title) = (std::mem::take(&mut known.session), std::mem::take(&mut known.title));
+                *known = this;
+            }
+            None => all.push(this), // it wakes up when it is written to
         }
     }
     all
@@ -381,13 +393,7 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
             Some(list) => format!("{text}\n\n{list}"),
             None => text,
         };
-        let sent = match crate::omp::write(app, &session, &text, &pictures).await {
-            Some(sent) => sent,
-            None => {
-                let replies = app.state::<Pending>().replies.clone();
-                replies.write(&session, Reply { text, pictures, ..Default::default() }).await.map_err(String::from)
-            }
-        };
+        let sent = deliver(app, &session, text, pictures).await;
         rooms.with(project, |r| match sent {
             Ok(()) => { r.read.insert(session.clone(), upto); }
             Err(e) => {
@@ -398,6 +404,111 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
         });
     }
     crate::dock::changed(app);
+}
+
+async fn deliver(app: &AppHandle, session: &str, text: String, pictures: Vec<String>) -> Result<(), String> {
+    match crate::omp::write(app, session, &text, &pictures).await {
+        Some(sent) => sent,
+        None => {
+            let replies = app.state::<Pending>().replies.clone();
+            replies.write(session, Reply { text, pictures, ..Default::default() }).await.map_err(String::from)
+        }
+    }
+}
+
+/// Tell `session` something that only it reads. `text` gets whether it is busy; if not, its answer is posted.
+async fn tell(app: &AppHandle, project: &str, session: &str, text: impl FnOnce(bool) -> String) {
+    let rooms = app.state::<Rooms>();
+    let sent = match crate::crew::awake(app, session.into()).await {
+        Ok(session) => {
+            let is_busy = !crate::dock::is_idle(app, &session);
+            if !is_busy {
+                rooms.with(project, |r| r.owed.insert(session.clone(), false));
+            }
+            let sent = deliver(app, &session, format!("{HEAD} {}", text(is_busy)), Vec::new()).await;
+            if sent.is_err() {
+                rooms.with(project, |r| r.owed.remove(&session));
+            }
+            sent
+        }
+        Err(e) => Err(e),
+    };
+    if let Err(e) = sent {
+        rooms.with(project, |r| {
+            let text = format!("{} wasn't told who leads. {e}", r.name(session));
+            r.add(From::App, &text, Vec::new(), Vec::new(), now());
+        });
+    }
+    crate::dock::changed(app);
+}
+
+/// Who was made to lead `project`, and what it is called. Nobody, when it is only the first.
+pub fn chosen_lead(app: &AppHandle, project: &str) -> Option<(String, String)> {
+    let all = members(app, project);
+    app.state::<Rooms>().with(project, |r| {
+        r.name_all(&all);
+        r.chosen(&all).map(|lead| (lead.to_string(), r.name(lead).to_string()))
+    })
+}
+
+/// Something the user should find in the group chat of `project`, though they know it already.
+pub fn note(app: &AppHandle, project: &str, text: &str) {
+    let all = members(app, project);
+    app.state::<Rooms>().with(project, |r| {
+        r.name_all(&all);
+        r.add(From::App, text, Vec::new(), Vec::new(), now());
+        r.unread.pop();
+    });
+    crate::dock::changed(app);
+}
+
+/// What the one that led is told. `how`: how its answer gets there.
+pub fn handover(new: &str, how: &str) -> String {
+    format!("The user made @{new} the lead of this project, so you don't lead any more.\n\
+        Write the handover now, for @{new} to go on from: what is being worked on and by whom, what is still open or promised to the user, \
+        what waits to be checked or merged, and what was decided that isn't in the project's files. Bring the list of what the user asked for up to date with \
+        `asked_list` if you have it, and your notes too.\n\
+        Finish what you have running, but leave new work and merging into the main branch to @{new}. {how}")
+}
+
+/// `new` leads `project` now, and `old` did, by session and name. `knows`: whether the old and the new one were told already.
+pub async fn lead_passed(app: &AppHandle, project: &str, old: Option<(String, String)>, new: &str, knows: (bool, bool)) {
+    let old = old.filter(|(session, _)| session != new);
+    let all = members(app, project);
+    let (name, held) = app.state::<Rooms>().with(project, |r| {
+        r.name_all(&all);
+        r.lead = None;
+        (r.name(new).to_string(), r.go_on())
+    });
+    let before = old.as_ref().map(|(_, old)| format!(" {old} led before.")).unwrap_or_default();
+    note(app, project, &format!("**{name}** leads now.{before}"));
+    // One without a chat has nothing to tell that isn't in its notes.
+    let can_tell = old.as_ref().is_some_and(|(session, _)| crate::dock::is_listed(app, session) || crate::crew::sleeps(app, session));
+    let notes = old.as_ref().and_then(|(session, _)| crate::crew::notes_for(app, session)).filter(|(_, file)| file.is_file());
+    if !knows.1 {
+        let how = match crate::roles::lead_guide() {
+            Ok(file) => format!("How a lead works is in {}: read it now.", file.display()),
+            Err(_) => "You get the user's requests, hand out work, check it and put it together.".into(),
+        };
+        let from = match &old {
+            Some((_, old)) if can_tell => format!(" {old} led before, and writes you a handover, which comes as a message here: wait for it."),
+            Some((_, old)) => format!(" {old} led before."),
+            None => String::new(),
+        };
+        let notes = notes.map(|(_, file)| format!(" Its notes are in {}.", file.display())).unwrap_or_default();
+        let asked = crate::asked::open_ones(app, project).map(|list| format!("\n\nWhat the user asked for, and is still open:\n{list}")).unwrap_or_default();
+        tell(app, project, new, |_| format!("The user made you the lead of this project. {how}{from}{notes}{asked}\n\nAnswer with only a dash (-), unless something is unclear.")).await;
+    }
+    if let Some((session, _)) = old.filter(|_| can_tell && !knows.0) {
+        tell(app, project, &session, |is_busy| handover(&name, &if is_busy {
+            format!("You are busy, so your own answer isn't posted: send it with the group_chat tool, beginning with @{name}, and then go on with your work.")
+        } else {
+            format!("What you answer is posted in the group chat: begin it with @{name}.")
+        })).await;
+    }
+    if !held.is_empty() {
+        wake(app, project, held).await;
+    }
 }
 
 /// The first few of `files`.
@@ -470,6 +581,15 @@ pub fn speak(app: &AppHandle, session: &str, text: &str) -> Result<String, Strin
     if text.trim().is_empty() {
         return Err("That was empty.".into());
     }
+    // One that is there for a job talks to the user in its own chat, so here it reports to the lead, named or not.
+    let lead = crate::asked::is_errand(app, &project, session).then(|| leader(app, &project)).flatten().filter(|(lead, _)| lead != session);
+    if let Some((lead, names)) = lead {
+        let named = mentions(text);
+        if !named.contains("all") && !names.values().any(|n| named.contains(&n.to_lowercase())) {
+            let text = format!("@{} {}", names.get(&lead).map_or("", String::as_str), text.trim());
+            return Ok(say(app, &project, session, &text));
+        }
+    }
     Ok(say(app, &project, session, text))
 }
 
@@ -486,8 +606,13 @@ pub fn begins(app: &AppHandle, session: &str) {
 pub fn is_spoken_to(app: &AppHandle, session: &str) {
     let Some(project) = crate::dock::project_of(app, session) else { return };
     let rooms = app.state::<Rooms>();
-    if rooms.see(&project, |r| r.owed.contains_key(session)) {
-        rooms.with(&project, |r| { r.owed.remove(session); });
+    if rooms.see(&project, |r| r.owed.contains_key(session) || (r.alone > 0 && !r.is_paused)) {
+        rooms.with(&project, |r| {
+            r.owed.remove(session);
+            if !r.is_paused {
+                r.alone = 0; // the user is there
+            }
+        });
     }
 }
 
@@ -601,11 +726,12 @@ pub fn read(app: &AppHandle, project: &str, since: u64) -> Value {
             "writable": !all.is_empty(), "quickReplies": quick, "quickDefault": is_default, "away": foreground::idle() > crate::chat::AWAY,
             "unread": r.posts.iter().enumerate().filter(|(_, p)| r.unread.contains(&p.id)).map(|(at, _)| at).collect::<Vec<_>>(),
             "asks": [], "background": true, "folder": all.iter().find_map(|m| crate::omp::folder(app, &m.session)),
+            "asked": crate::asked::shown(app, project),
             "room": {
                 "paused": r.is_paused,
                 "clashes": crate::files::clashes(app, project, &r.names),
                 "members": all.iter().map(|m| json!({
-                    "session": m.session, "name": r.name(&m.session), "job": m.job, "lead": r.lead(&all) == Some(&m.session),
+                    "session": m.session, "name": r.name(&m.session), "job": m.job, "lead": r.lead(&all) == Some(&m.session), "crew": m.crew,
                     "doing": doing.iter().find(|(s, ..)| *s == m.session).map(|(.., d)| d),
                     "files": crate::files::changed(app, &m.session),
                 })).collect::<Vec<_>>(),
@@ -669,7 +795,7 @@ pub async fn room_go_on(app: AppHandle, session: String) {
     wake(&app, project, held).await;
 }
 
-/// Give `member` another name, or have it lead.
+/// Give `member` another name, or have it lead: a chat that isn't a lasting agent, which has `crew_lead` for that.
 #[tauri::command]
 pub fn room_set(app: AppHandle, session: String, member: String, name: Option<String>, lead: bool) -> Result<(), String> {
     let project = project_of(&session).ok_or("That is no group chat.")?;
@@ -684,6 +810,9 @@ pub fn room_set(app: AppHandle, session: String, member: String, name: Option<St
             r.names.insert(member.clone(), name);
         }
         if lead {
+            if members(&app, project).iter().any(|m| m.leads) {
+                return Err("A lasting agent leads here. Make this chat one too, and then the lead.".to_string());
+            }
             r.lead = Some(member);
         }
         Ok(())
@@ -697,7 +826,7 @@ mod tests {
     use super::*;
 
     fn member(session: &str, role: &str, title: &str) -> Member {
-        Member { session: session.into(), role: (!role.is_empty()).then(|| (role.to_lowercase(), role.into())), title: title.into(), job: String::new() }
+        Member { session: session.into(), role: (!role.is_empty()).then(|| (role.to_lowercase(), role.into())), title: title.into(), ..Default::default() }
     }
     fn agent(session: &str) -> From {
         From::Agent(session.into())
@@ -727,6 +856,9 @@ mod tests {
         r.lead = Some("c".into());
         assert_eq!(r.post(From::User, "hi", vec![], &all, 0), ["c"]);
         assert_eq!(r.post(From::User, "hi", vec![], &all[..2], 0), ["b"]); // it left
+        let lasting = [all[0].clone(), all[1].clone(), all[2].clone(), Member { leads: true, ..member("d", "Shop", "") }];
+        assert_eq!(r.post(From::User, "hi", vec![], &lasting, 0), ["d"]);
+        assert_eq!(Room::default().chosen(&all[..1]), None); // it is only the first
         assert_eq!(r.post(agent("a"), "done, I am @Robin", vec![], &all, 0), [""; 0]); // for the user
         assert!(r.has_news());
     }

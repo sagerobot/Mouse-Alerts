@@ -97,7 +97,16 @@ pub enum ModMessage {
         #[serde(default)] task: String, #[serde(default)] is_new: bool,
     },
     /// The user agreed to hire a lasting agent in `folder`; `know` is what it should be told. Gets a [`Told`].
+    /// From an older add-on, which could only suggest one.
     Hire { session_id: String, folder: String, name: String, icon: String, job: String, #[serde(default)] know: String, #[serde(default)] program: String },
+    /// The same for one or more at once.
+    HireTeam { session_id: String, folder: String, agents: Vec<Newcomer> },
+    /// The user agreed to a chat of its own for one job in `folder`, which the agent of `session_id` keeps track of. Gets a [`Told`].
+    StartChat { session_id: String, folder: String, title: String, task: String, #[serde(default)] program: String },
+    /// The user agreed that the lasting agent called `to` leads the project of `session_id` from now on. Gets a [`Told`].
+    PassLead { session_id: String, to: String },
+    /// Add to the list of what the user asked for in its project, or change it; with none, only read it. Gets a [`Told`] with all of it.
+    Asked { session_id: String, items: Vec<AskedItem> },
     /// The agent says something in the group chat of its project. Gets a [`Told`].
     Say { session_id: String, text: String },
     /// The agent, in process `pid`, is about to change these files, given from the project's folder. Gets a [`Told`], with
@@ -114,6 +123,33 @@ pub enum ModMessage {
     Order { pids: Vec<u32>, ids: Vec<u64> },
     /// What agents should know about sharing the PC. Gets a [`Told`] with it in `text`.
     Rules,
+}
+
+/// A lasting agent to hire.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Newcomer {
+    pub name: String,
+    /// An emoji.
+    pub icon: String,
+    pub job: String,
+    /// What the agent that suggested it passes on.
+    pub know: String,
+    /// Empty: what that agent runs in.
+    pub program: String,
+    /// It leads the project.
+    pub leads: bool,
+}
+
+/// One entry for the list of what the user asked for: a new one without an `id`, else what changes in that one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AskedItem {
+    pub id: u32,
+    pub text: Option<String>,
+    pub who: Option<String>,
+    pub state: Option<String>,
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,7 +242,7 @@ pub struct QuestionOption {
     pub description: String,
 }
 
-/// A lasting agent that another one suggests.
+/// A lasting agent that another one suggests, or a `team` of them, each with its own name, icon, job and program.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HireCard {
@@ -217,9 +253,12 @@ pub struct HireCard {
     pub why: String,
     /// What it would run in; empty: OMP.
     pub program: String,
+    pub leads: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub team: Vec<HireCard>,
 }
 
-/// A chat that the agent for the whole PC wants to start.
+/// A chat that an agent wants to start.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StartCard {

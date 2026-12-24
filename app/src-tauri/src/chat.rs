@@ -415,6 +415,7 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
     let writable = writable || is_background;
     let program = if folder.is_some() { crate::omp::program_of(&app, &session) } else { "omp" };
     let member = crate::crew::of(&app, &session).map(|m| format!("crew:{}", m.id));
+    let asked = crate::asked::shown_to(&app, &session);
     *app.state::<Chats>().shown.lock().unwrap() = session.clone();
     let to = app.clone();
     let (this, more) = (session.clone(), app.clone());
@@ -432,7 +433,7 @@ pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Va
             "version": t.version(), "all": all, "items": items, "work": work, "writable": writable,
             "quickReplies": quick, "quickDefault": quick_default, "guess": guess,
             "unread": news.places(&this, t), "away": foreground::idle() > AWAY,
-            "asks": its_asks, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "home": if crate::pc::is_its(t.cwd()) { Some(crate::pc::RESTING.to_string()) } else { member }, "cache": crate::warm::shown(&more, &this, t.cache()),
+            "asks": its_asks, "asked": asked, "background": is_background, "agent": t.agent(), "folder": t.cwd(), "home": if crate::pc::is_its(t.cwd()) { Some(crate::pc::RESTING.to_string()) } else { member }, "cache": crate::warm::shown(&more, &this, t.cache()),
         }))
     }).await;
     let (is_new, answer) = match looked {

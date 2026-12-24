@@ -525,9 +525,58 @@ function addGroupTool(pi) {
 	});
 }
 
+/** The list of what the user asked for in the project; the app keeps it, and shows it. */
+function addListTool(pi) {
+	const z = pi.zod;
+	pi.registerTool({
+		name: "asked_list",
+		label: "List of requests",
+		description: "The list of what the user asked for in this project: who has it and how far it is. The user sees it, and all agents here share it. "
+			+ "Add to it, change it, or read it with no items. Mostly the lead keeps it; others keep what they were given right.",
+		parameters: z.object({
+			items: z.array(z.object({
+				id: z.number().int().optional().describe("Its number, to change it. Leave it out to add a new one"),
+				text: z.string().optional().describe("What the user wants, short and in their words"),
+				who: z.string().optional().describe("Who has it: a name in the group chat, or me"),
+				state: z.enum(["open", "doing", "asks", "done", "dropped"]).optional().describe("asks: it waits for the user. done: it was checked"),
+				note: z.string().optional().describe("How far it is, in a few words"),
+			})).optional(),
+		}),
+		approval: "read", // it only changes that list
+		async execute(_id, { items = [] }, _signal, _onUpdate, ctx) {
+			if (ctx.agent?.kind === "sub") return said("Only the main agent can. Give it your result.", true);
+			return tellApp({ mod: "asked", session_id: ctx.sessionManager.getSessionId(), items }, "the list is as it was");
+		},
+	});
+}
+
+/** Send the app something that it answers in words. `not`: what didn't happen when it doesn't. */
+async function tellApp(message, not) {
+	const told = await new Promise(done => send(message, done));
+	if (!told) return said(`Mouse Alerts didn't answer, so ${not}.`, true);
+	return told.error ? said(told.error, true) : said(told.text);
+}
+
+/** What a yes to all of `agents` is called. */
+const yesTo = agents => (agents.length === 1 ? `Hire ${agents[0].name}` : `Hire all ${agents.length}`);
+
+/** A question with these answers to pick from. */
+const pickOne = (question, ...labels) =>
+	({ question, options: labels.map(label => ({ label, description: "" })), multi_select: false, selected: [], value: "" });
+
+/** Whom to hire, with what the user changed on the card; undefined when they said something else. */
+export function hired(agents, answers) {
+	if (answers[0] === yesTo(agents)) return agents;
+	if (answers[0] !== "hire") return undefined;
+	return JSON.parse(answers[1]).map(({ at, ...now }) => ({ ...now, know: agents[at]?.know ?? "" }));
+}
+
 export default function mouseAlerts(pi) {
 	if (PC_NOTES) addPcTools(pi, (...about) => choose(...about));
-	else addGroupTool(pi);
+	else {
+		addGroupTool(pi);
+		addListTool(pi);
+	}
 	if (PC_NOTES ?? NOTES) addNotesTool(pi, PC_NOTES ?? NOTES);
 
 	// Tells the hook exe, which inherits it, to ignore an older hand-made bridge in the same session.
@@ -648,45 +697,102 @@ export default function mouseAlerts(pi) {
 	pi.registerTool({
 		name: "suggest_agent",
 		loadMode: "essential", // as a command in bash it would be cut off while the user thinks
-		label: "Suggest an agent",
-		description: "Offer the user a lasting agent of its own for a part of this project: they see a card and choose between hiring it and keeping the work in this chat. "
-			+ "It gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. "
-			+ "Use it right away when the user asks for an agent, or to hire or put someone in charge of something. "
+		label: "Suggest agents",
+		description: "Offer the user a lasting agent of its own for a part of this project, or a whole team at once: they see one card, may change or leave out any of them, "
+			+ "and choose between hiring and keeping the work in this chat. "
+			+ "Each gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. "
+			+ "Use it right away when the user asks for an agent, to hire or put someone in charge of something, or to split the project up. "
 			+ "Offer it by yourself only when the work will clearly go on for long, or come back often, AND the user will want to talk it through apart from this chat. "
 			+ "For anything with a clear end, do the work here, with sub-agents if they help, and don't mention this. When in doubt, don't offer it.",
 		parameters: pi.zod.object({
-			name: pi.zod.string().describe("One or two words the user would call it by, like Shop"),
-			icon: pi.zod.string().describe("One emoji"),
-			job: pi.zod.string().describe("What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
-			why: pi.zod.string().describe("To the user, in a few plain words: why its own agent"),
-			know: pi.zod.string().describe("What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat"),
+			agents: pi.zod.array(pi.zod.object({
+				name: pi.zod.string().describe("One or two words the user would call it by, like Shop"),
+				icon: pi.zod.string().describe("One emoji"),
+				job: pi.zod.string().describe("What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
+				know: pi.zod.string().describe("What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat"),
+				leads: pi.zod.boolean().optional().describe("It leads the project from now on. One at most, and only when the user wants that"),
+			})).min(1).max(8),
+			why: pi.zod.string().describe("To the user, in a few plain words: why this is better than one chat"),
 			...(PC_NOTES && { folder: pi.zod.string().describe("Full path of the project's folder") }),
 		}),
 		approval: "read", // the card asks
-		async execute(id, { name, icon, job, why, know, folder }, signal, _onUpdate, ctx) {
+		async execute(id, { agents, why, folder }, signal, _onUpdate, ctx) {
 			if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
 			if (!ctx.hasUI) return said("The user isn't here to choose. Go on with it here.", true);
 			const KEEP = "Keep it in this chat";
-			const [choice, ...changed] = await choose(ctx, id, signal, {
-				tool: "hire", summary: "This could use its own agent", hire: { name, icon, job, why },
-				questions: [{
-					question: `Hire ${icon} ${name}?\n${job.split("\n")[0]}\n${why}`,
-					options: [{ label: `Hire ${name}`, description: "" }, { label: KEEP, description: "" }], multi_select: false, selected: [], value: "",
-				}],
+			const yes = yesTo(agents);
+			const answers = await choose(ctx, id, signal, {
+				tool: "hire", summary: agents.length > 1 ? "This could use a team" : "This could use its own agent",
+				hire: { why, team: agents.map(({ name, icon, job, leads = false }) => ({ name, icon, job, leads })) },
+				questions: [pickOne(`${yes}?\n${agents.map(a => `${a.icon} ${a.name}: ${a.job.split("\n")[0]}`).join("\n")}\n${why}`, yes, KEEP)],
 			}) ?? [];
 			const stay = "Go on with it in this chat, with sub-agents if they help. Don't offer an agent for this again unless the user asks.";
-			if (!choice) return said(`The user didn't choose. ${stay}`);
-			if (choice === KEEP) return said(`The user keeps it here. ${stay}`);
-			if (choice !== "hire" && choice !== `Hire ${name}`) return said(`Nobody was hired yet. The user says: ${choice}`);
-			const [newIcon = icon, newName = name, newJob = job, program = ""] = changed;
+			if (!answers[0]) return said(`The user didn't choose. ${stay}`);
+			if (answers[0] === KEEP) return said(`The user keeps it here. ${stay}`);
+			const team = hired(agents, answers);
+			if (!team) return said(`Nobody was hired yet. The user says: ${answers[0]}`);
 			const told = await new Promise(done => send({
-				mod: "hire", session_id: ctx.sessionManager.getSessionId(), folder: folder ?? projectOf(ctx.cwd), name: newName, icon: newIcon, job: newJob, know, program,
+				mod: "hire_team", session_id: ctx.sessionManager.getSessionId(), folder: folder ?? projectOf(ctx.cwd), agents: team,
 			}, done));
 			if (!told) return said("Mouse Alerts didn't answer, so nobody was hired.", true);
 			if (told.error) return said(`Not hired: ${told.error}`, true);
-			return said(`Hired. ${told.text} Its job: ${newJob}\nIt says hello to the user by itself and knows what you passed on. That work is its own now: leave it alone here, and tell it in the group chat when something you do touches it.`);
+			return said(`Hired. ${told.text} They know what you passed on. That work is theirs now: leave it alone here, and tell them in the group chat when something you do touches it.`);
 		},
 	});
+
+	if (!PC_NOTES) {
+		pi.registerTool({
+			name: "start_chat",
+			loadMode: "essential",
+			label: "Start a chat for a job",
+			description: "Offer the user a chat of its own for one big or long job in this project that has an end: they see a card with the task, may change it, and click Start. "
+				+ "It works there on its own, reports to you in the group chat, and closes some time after it is done. "
+				+ "Use it when the user asks for that, or when you lead the project and the job would keep you busy for long. "
+				+ "For something small, do it here. For an area that lasts, use suggest_agent.",
+			parameters: pi.zod.object({
+				title: pi.zod.string().describe("What to call it: two to four words"),
+				task: pi.zod.string().describe("All it needs to do the job, as it hasn't read this chat: the goal in the user's words, the files, what is not part of it, where to work, how to check it"),
+			}),
+			approval: "read", // the card asks
+			async execute(id, { title, task }, signal, _onUpdate, ctx) {
+				if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
+				if (!ctx.hasUI) return said("The user isn't here to choose. Go on with it here.", true);
+				const NO = "Not now";
+				const folder = projectOf(ctx.cwd);
+				const [answer, , what = task, program = ""] = await choose(ctx, id, signal, {
+					tool: "start", summary: `Start a chat for this: ${title}?`, start: { folder, is_new: false, task, program: "omp" },
+					questions: [pickOne(`Start a chat for ${title}?\n${task}`, "Start", NO)],
+				}) ?? [];
+				if (!answer || answer === NO) return said("The user doesn't want a chat for it now. Do it here, or leave it, as they say.");
+				if (answer !== "start" && answer !== "Start") return said(`Not started yet. The user says: ${answer}`);
+				return tellApp({ mod: "start_chat", session_id: ctx.sessionManager.getSessionId(), folder, title, task: what, program }, "it may not have started");
+			},
+		});
+		pi.registerTool({
+			name: "pass_lead",
+			loadMode: "essential",
+			label: "Pass on the lead",
+			description: "Offer the user to have another lasting agent of this project lead it from now on. They decide. "
+				+ "Use it when they ask for that, or when you lead and most of the work is in that agent's area now.",
+			parameters: pi.zod.object({
+				to: pi.zod.string().describe("Its name in the group chat"),
+				why: pi.zod.string().describe("To the user, in a few plain words"),
+			}),
+			approval: "read", // the user is asked
+			async execute(id, { to, why }, signal, _onUpdate, ctx) {
+				if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
+				if (!ctx.hasUI) return said("The user isn't here to choose.", true);
+				to = to.replace(/^@/, "");
+				const yes = `${to} leads`;
+				const [answer] = await choose(ctx, id, signal, {
+					tool: "lead", summary: `Should ${to} lead from now on?`,
+					questions: [pickOne(`Should ${to} lead this project from now on?\n${why}`, yes, "Leave it as it is")],
+				}) ?? [];
+				if (answer !== yes) return said(`The lead stays as it is.${answer ? ` The user says: ${answer}` : ""}`);
+				return tellApp({ mod: "pass_lead", session_id: ctx.sessionManager.getSessionId(), to }, "the lead stays as it is");
+			},
+		});
+	}
 
 	const awaitReply = ctx => {
 		const session_id = ctx.sessionManager.getSessionId();

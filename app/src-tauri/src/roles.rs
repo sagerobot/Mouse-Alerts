@@ -44,7 +44,7 @@ fn ours() -> Vec<Role> {
         id: id.into(), name: name.into(), icon: icon.into(), about: about.into(), brief: brief.into(), only: String::new(),
     };
     vec![
-        role("lead", "Lead", "🧭", "Plans big jobs, hands them to helpers and checks their work", include_str!("../roles/lead.md")),
+        role("lead", "Lead", "🧭", "Gets everything you ask for, hands it to the right agent and checks the work", LEAD),
         role("planner", "Planner", "🗺️", "Works out what to build with you, before anything is built", include_str!("../roles/planner.md")),
         role("fixer", "Bug fixer", "🔧", "Finds out why something is broken, and fixes that", include_str!("../roles/fixer.md")),
         role("reviewer", "Reviewer", "🔍", "Looks for mistakes in finished work", include_str!("../roles/reviewer.md")),
@@ -67,6 +67,15 @@ fn own(file: &Path) -> Result<Vec<Role>, String> {
 /// The instructions of the role `id`.
 pub fn brief_for(id: &str) -> Option<String> {
     ours().into_iter().chain(own_file().and_then(|f| own(&f)).unwrap_or_default()).find(|r| r.id == id).map(|r| r.brief)
+}
+
+pub const LEAD: &str = include_str!("../roles/lead.md");
+
+/// The same as a file, for one that begins to lead in the middle of a chat.
+pub fn lead_guide() -> Result<PathBuf, String> {
+    let file = dir()?.join("lead.md");
+    crate::store::replace(&file, LEAD).map_err(|e| e.to_string())?;
+    Ok(file)
 }
 
 fn own_file() -> Result<PathBuf, String> {

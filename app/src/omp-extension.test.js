@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerText, filesOf, knowsRule, openAgent, readForm, withPictures } from "../../omp-extension/index.js";
+import { answerText, filesOf, hired, knowsRule, openAgent, readForm, withPictures } from "../../omp-extension/index.js";
 
 const labels = (question) => question.options.map((o) => o.label);
 
@@ -98,6 +98,13 @@ test("reads the pictures of a question", () => {
     <label><input type="radio" name="x" value="1"> One</label><label><input type="radio" name="x" value="2"> Two</label></fieldset></form>`);
   expect(form.questions[0].pictures[0]).toBe("a.png");
   expect(atob(form.questions[0].pictures[1].split(",")[1])).toBe(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>`);
+});
+
+test("hires whom the user kept, with what each was to know", () => {
+  const team = [{ name: "Shop", know: "prices" }, { name: "Snow", know: "slopes" }];
+  expect(hired(team, ["Hire all 2"])).toBe(team);
+  expect(hired(team, ["hire", JSON.stringify([{ at: 1, name: "Slope", leads: true }])])).toEqual([{ name: "Slope", leads: true, know: "slopes" }]);
+  expect(hired(team, ["only the shop"])).toBeUndefined();
 });
 
 test("the agent for the PC finds only chats that are open", () => {

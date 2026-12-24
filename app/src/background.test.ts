@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAsk, type Ask } from "./ask";
+import { askedLine, renderAsked, type Entry } from "./asked";
 import { commandsFor, renderLive, type Live } from "./controls";
 import { cacheLeft } from "./dock-ui";
 import * as drafts from "./drafts";
@@ -7,6 +8,9 @@ import { byFolder, renderPast, type Hit, type Past } from "./home";
 import { recentFolders } from "./projects";
 import { quickAnswers } from "./question";
 import { tightest, until, type Limit } from "./usage";
+
+const invoke = vi.hoisted(() => vi.fn(async (_what: string, _args?: unknown) => ({ programs: {} })));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -46,6 +50,49 @@ describe("answering in the chat", () => {
     card.querySelectorAll<HTMLElement>(".ma-option")[1].click();
     buttons(card)[0].click();
     expect(answer.mock.calls).toEqual([["allow", ["A, B"]]]);
+  });
+});
+
+describe("a suggested team", () => {
+  const agent = (name: string, leads = false) => ({ name, icon: "🤖", job: `${name} things`, program: "", leads });
+  const card = (hire: Ask["hire"]) => {
+    const answer = vi.fn(async (_decision: string, _answers: string[]) => {});
+    const all = renderAsk(ask({ kind: "question", hire }), answer, {});
+    document.body.replaceChildren(all); // a checkbox only says that it changed when it is in a page
+    return { all, answer, yes: all.querySelector<HTMLButtonElement>(".ask-buttons button")! };
+  };
+
+  it("hires those the user kept, and one of them leads", () => {
+    const { all, answer, yes } = card({ ...agent(""), why: "", team: [agent("Zone", true), agent("Shop"), agent("Snow")] });
+    expect(yes.textContent).toBe("Hire all 3");
+    all.querySelectorAll<HTMLElement>(".lead-chip")[2].click();
+    all.querySelectorAll<HTMLInputElement>(".hire-who > input")[1].click();
+    expect(yes.textContent).toBe("Hire 2");
+    yes.click();
+    expect(JSON.parse(answer.mock.calls[0][1][1]).map((a: { at: number; name: string; leads: boolean }) => [a.at, a.name, a.leads])).toEqual([[0, "Zone", false], [2, "Snow", true]]);
+  });
+
+  it("answers an older add-on the way it knows", () => {
+    const { answer, yes } = card({ ...agent("Shop"), why: "" });
+    yes.click();
+    expect(answer.mock.calls).toEqual([["allow", ["hire", "🤖", "Shop", "Shop things", "omp"]]]);
+  });
+});
+
+describe("what the user asked for", () => {
+  const entry = (id: number, state: Entry["state"], more: Partial<Entry> = {}): Entry => ({ id, state, text: `<b>${id}</b>`, who: "", note: "", ...more });
+  it("says who has it, and lets the user tick it off", () => {
+    const asked = { project: "Game", items: [entry(1, "doing", { who: "BugFixer", note: "half" }), entry(2, "asks"), entry(3, "done")] };
+    const shop = { session: "s", project: "Game", title: "", doing: "done" as const, since: 0, seen: true, unread: 0, crew: { id: "c", name: "Bug fixer", icon: "", job: "" } };
+    const open = vi.fn();
+    const rows = renderAsked(asked, [shop], open, () => {});
+    expect(askedLine(asked)).toBe("2 open, 1 in the works, 1 needs you");
+    expect(rows[0].querySelector(".asked-text")!.textContent).toBe("<b>1</b>BugFixer · Working on it · half");
+    rows[0].querySelector<HTMLElement>(".in-text")!.click();
+    expect(open).toHaveBeenCalledWith("s");
+    rows[0].querySelector<HTMLElement>(".asked-tick")!.click();
+    rows[2].querySelector<HTMLElement>(".asked-tick")!.click();
+    expect(invoke.mock.calls.filter(([what]) => what === "asked_set").map(([, args]) => args)).toEqual([{ project: "Game", id: 1, state: "done" }, { project: "Game", id: 3, state: "open" }]);
   });
 });
 
