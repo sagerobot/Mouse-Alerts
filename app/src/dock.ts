@@ -10,7 +10,7 @@ import { halfAt, inOrder, onCard, shown as shownHalves, SHOWS_NAMES, type Half, 
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
 import { fanOut, renderStacks, stayInside } from "./stack";
-import { feel, middleOf, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves, showSwells, swells, talks, type Area } from "./swell";
+import { ENDS_PX, feel, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves, showSwells, swells, talks, tipOf, wake, type Area } from "./swell";
 import { lookPicker } from "./look-picker";
 import { rightClickPastes } from "./paste";
 
@@ -30,6 +30,9 @@ const CARD_PX = 340;
 const CARD_MAX_PX = 560;
 const LEAVE_MS = 350;
 const SLIDE_MS = 200;
+/** How big a bubble is while it is a drop in the tip of its swell, and what its ring reaches from its middle at full size. */
+const DROP = .35;
+const RING_PX = 26;
 const NOTE_MS = 3000;
 const LOOK_MS = 1000;
 /** Long enough to see that it was sent. */
@@ -100,11 +103,11 @@ async function clicks(only: Area[] | null, feels = false): Promise<void> {
 listen<boolean>("ma://popped", ({ payload }) => pause(payload));
 listen<[number, number] | null>("ma://near", ({ payload }) => feel(payload));
 
-/** The `thin` edge of the tucked window, which is `long`. */
+/** The `thin` edge of the tucked window that brings out the bubbles: along all of them, `long`. */
 function strip(thin: number, long: number): Area {
   const [x, y] = [isIn("right") ? REACH_PX - thin : 0, isIn("bottom") ? REACH_PX - thin : 0];
   if (isIn("corner")) return { x, y, width: thin, height: thin };
-  return isIn("flat") ? { x: 0, y, width: long + 1, height: thin } : { x, y: 0, width: thin, height: long + 1 };
+  return isIn("flat") ? { x: ENDS_PX, y, width: long + 1, height: thin } : { x, y: ENDS_PX, width: thin, height: long + 1 };
 }
 
 /** The edge of the tucked window that brings out the bubbles; undefined while it is all of it. */
@@ -136,6 +139,7 @@ function fit(): Promise<unknown> {
   const [width, height] = [dock.offsetWidth, dock.offsetHeight];
   const [beside, tall] = [CARD_PX * scale, CARD_MAX_PX * scale];
   const tucked = swelling ? REACH_PX : EDGE_PX;
+  const long = (isIn("flat") ? width : height) + (swelling && 2 * ENDS_PX);
   rim = !roomy && swelling ? strip(isIn("corner") ? CURVE_CORNER_PX : swelling, isIn("flat") ? width : height) : undefined;
   if (roomy && !peek) clicks(null);
   tuckedClicks();
@@ -144,11 +148,11 @@ function fit(): Promise<unknown> {
     return invoke("dock_fit", roomy ? { width: width + beside, height: Math.max(height, tall), room: 0 } : { width: small, height: small, room: 0 });
   }
   if (isIn("flat")) {
-    const room = Math.max(width, beside);
-    return invoke("dock_fit", { width: roomy ? room : width, height: roomy ? height + tall : tucked, room });
+    const room = Math.max(long, beside);
+    return invoke("dock_fit", { width: roomy ? room : long, height: roomy ? height + tall : tucked, room });
   }
-  const room = Math.max(height, tall);
-  return invoke("dock_fit", { width: roomy ? width + beside : tucked, height: roomy ? room : height, room });
+  const room = Math.max(long, tall);
+  return invoke("dock_fit", { width: roomy ? width + beside : tucked, height: roomy ? room : long, room });
 }
 
 /** In a corner the bubbles fan out around it. */
@@ -182,10 +186,9 @@ async function refresh(): Promise<void> {
   arrange();
   dock.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
   showCard();
-  if (isPeeking()) comeFromSwell();
   await fit();
   showSwells(agents, dock, {
-    isCorner: isIn("corner"), isFlat: isIn("flat"), isRight: isIn("right"), isLow: isIn("bottom"), length: isIn("flat") ? dock.offsetWidth : dock.offsetHeight,
+    isCorner: isIn("corner"), isFlat: isIn("flat"), isRight: isIn("right"), isLow: isIn("bottom"), length: (isIn("flat") ? dock.offsetWidth : dock.offsetHeight) + 2 * ENDS_PX,
   });
 }
 
@@ -471,10 +474,10 @@ async function peekAlone(which: Peek): Promise<void> {
   roomy = true;
   await fit();
   if (peek !== which) return;
+  toSwells(isIn("out"));
   document.body.classList.remove("out");
   fanOut(dock, null);
   lookAt(which.session);
-  comeFromSwell();
   document.body.classList.add("peeking");
   talks(which.session);
   showCard();
@@ -482,25 +485,24 @@ async function peekAlone(which: Peek): Promise<void> {
   window.setTimeout(() => { if (peek === which && isPeeking()) aim(); }, GUARD_MS);
 }
 
-/** The bubble that talks comes out of its swell, and goes back into it. */
-function comeFromSwell(): void {
-  const stack = dock.querySelector<HTMLElement>(".stack:has(.looking)");
-  const from = looking && middleOf(looking);
-  if (!stack || !from || document.querySelector("[data-still]")) return;
+/** The bubbles that have a swell come out of its tip, and with `goBack` into it again. This says where that is; those that are
+ *  out stay there until their class changes. */
+function toSwells(goBack: boolean): void {
+  if (document.querySelector("[data-still]")) return;
   const all = dock.getBoundingClientRect();
-  const [x, y] = [from[0] - all.x - stack.offsetLeft - stack.offsetWidth / 2, from[1] - all.y - stack.offsetTop - stack.offsetHeight / 2];
-  stack.style.transition = "none";
-  stack.style.setProperty("--away", `translate(${x}px, ${y}px) scale(.2)`);
-  stack.classList.add("from-swell");
-  void stack.offsetWidth; // it starts from there
-  stack.style.transition = "";
-}
-/** All bubbles come from the edge again. */
-function comeFromEdge(): void {
-  for (const stack of dock.querySelectorAll<HTMLElement>(".from-swell")) {
-    stack.classList.remove("from-swell");
-    stack.style.removeProperty("--away");
+  const stacks = [...dock.querySelectorAll<HTMLElement>(".swelled")].filter((s) => goBack || !(isPeeking() && s.querySelector(".looking")));
+  for (const stack of stacks) {
+    const size = Math.min(stack.offsetWidth, stack.offsetHeight) / 54;
+    const sessions = [...stack.querySelectorAll<HTMLElement>(".waits")].map((b) => b.dataset.session!);
+    const tip = tipOf(sessions, RING_PX * size * DROP, goBack);
+    if (!tip) continue;
+    const [x, y] = [tip[0] - all.x - stack.offsetLeft - stack.offsetWidth / 2, tip[1] - all.y - stack.offsetTop - stack.offsetHeight / 2];
+    if (!goBack) stack.style.transition = "none";
+    stack.style.setProperty("--away", `translate(${x}px, ${y}px) scale(${DROP})`);
   }
+  if (goBack) return;
+  void dock.offsetWidth; // they start from there
+  for (const stack of stacks) stack.style.transition = "";
 }
 
 function endPeekIn(ms: number): void {
@@ -520,6 +522,7 @@ function endPeek(): void {
   peek = undefined;
   talks(undefined);
   if (!isPeeking()) return;
+  toSwells(true);
   document.body.classList.remove("peeking");
   clicks(null);
 }
@@ -647,7 +650,9 @@ listen("ma://dock-away", () => stopJotting(false));
 function away(): void {
   stopJotting(false);
   invoke("dock_out", { out: false });
+  toSwells(true);
   document.body.classList.remove("out");
+  wake();
   fanOut(dock, null);
   lookAt(undefined);
 }
@@ -659,6 +664,7 @@ dock.addEventListener("mouseenter", () => {
 async function comeOut(): Promise<void> {
   window.clearTimeout(leaving);
   const was = isPeeking();
+  if (was) toSwells(false);
   waiting = [];
   endPeek();
   if (was) {
@@ -669,9 +675,10 @@ async function comeOut(): Promise<void> {
   if (!roomy) {
     roomy = true;
     await fit(); // or they would slide out of a window that can't show them yet
+    toSwells(false);
   }
-  comeFromEdge();
   document.body.classList.add("out");
+  wake();
 }
 dock.addEventListener("mouseleave", leave);
 function leave(): void {
@@ -689,7 +696,6 @@ function tuckIn(): void {
   window.clearTimeout(leaving);
   leaving = window.setTimeout(() => {
     roomy = false;
-    comeFromEdge();
     fit();
   }, SLIDE_MS);
 }

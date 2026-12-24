@@ -11,8 +11,13 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .stack { position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); transform: var(--away); transition: transform 180ms ease-in; }
 :is(.out .stack, .peeking .stack:has(.looking)) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
 .stack .agent { position: absolute; left: 0; top: 0; }
-.from-swell { opacity: 0; transition: transform 200ms ease-in, opacity 90ms 110ms; }
-.peeking .from-swell:has(.looking) { opacity: 1; transition: transform 380ms cubic-bezier(.2, 1.35, .4, 1), opacity 80ms; }
+/* One with a swell begins as a drop of its color in the tip of that (`--away`, from `toSwells`), and shows its face as it grows. */
+.swelled { opacity: 0; transition: transform 200ms ease-in, opacity 0s 200ms; }
+:is(.out .swelled, .peeking .swelled:has(.looking)) { opacity: 1; transition: transform 380ms cubic-bezier(.3, 1.25, .5, 1), opacity 0s; }
+.swelled .waits .face::before { content: ""; position: absolute; z-index: 1; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) 85% 66%); pointer-events: none; transition: opacity 90ms; }
+:is(.out, .peeking) .swelled .waits .face::before { opacity: 0; transition: opacity 220ms 130ms; }
+.swelled .agent > :not(.face), .swelled .agent:not(.waits) .face { opacity: 0; transition: opacity 90ms, scale 120ms; }
+:is(.out, .peeking) .swelled .agent > * { opacity: 1; transition: opacity 180ms 170ms, scale 120ms; }
 .many { --dir: 1; }
 .many .agent { transform: translate(calc(var(--layer) * 4px * var(--b) * var(--lean, 1)), calc(var(--layer) * -5px * var(--b))); transition: transform 220ms cubic-bezier(.2, 1.2, .4, 1); }
 .many .under .face { filter: brightness(.72); }
@@ -139,7 +144,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .jot div.looks, .jot .looks div { margin-top: 0; opacity: 1; }
 .jot div.looks:not(:empty) { margin-top: 12px; }
 
-[data-still] :is(.stack, .stack::before, .agent, .face, .card) { transition: none !important; animation: none !important; }
+[data-still] :is(.stack, .stack::before, .agent, .agent > *, .face::before, .card) { transition: none !important; animation: none !important; }
 
 /* The project's own icon fills the shape; a light plate behind it, so that dark ones show. */
 .face { background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); letter-spacing: -.02em; }

@@ -1,6 +1,7 @@
-// The edge of the screen swells for each chat that has something for the user, while the bubbles are tucked away. Each has a
-// color of its own, and breathes: the more it matters, the bigger and the more often. The mouse pulls at them like a magnet
-// at ferrofluid, and what comes out furthest shows what waits there. Drawn by hand, and only while something moves.
+// The edge of the screen swells for each chat that has something for the user, while the bubbles are tucked away. Each is where
+// its bubble comes out, has a color of its own, and breathes: the more it matters, the bigger and the more often. The mouse
+// pulls at them like a magnet at ferrofluid, and what comes out furthest shows what waits there. Drawn by hand, and only while
+// something moves.
 import "./swell.css";
 import type { Agent } from "./dock-ui";
 
@@ -27,13 +28,17 @@ const LEVELS = [
 const RIPPLE_PX = 1;
 /** From the middle of a swell to where it ends. */
 const HALF_PX = 55;
+/** From one to the next in the sample, which has no bubbles. */
 const APART_PX = 34;
-const MOST = 6;
+/** The same for those of one stack, all of them together within `STACK_PX`. */
+const LAYER_PX = 16;
+const STACK_PX = 40;
+/** The edge goes on this far past the bubbles, for the feet of the first and the last. */
+export const ENDS_PX = 30;
 /** In a corner they lie around it, on an arc with this radius. */
 const ARC_PX = 34;
 const ARC_HALF_PX = 24;
-const ARC_APART_PX = 14;
-const ARC_ALL_PX = 28;
+const ARC_LAYER_PX = 5;
 const ARC_BASE_PX = 8;
 
 /** How the user wants them: `Curves` in `classify`. */
@@ -96,14 +101,16 @@ function colorsOf(agents: Agent[]): Record<string, number> {
 
 export type Swell = { session: string; level: Level; asks: boolean; unread: number; at: number; wide: number };
 
-/** Where each goes along an edge of `length` px, from its middle, in the order of the bubbles. */
-export function layOut(agents: Agent[], length: number, isCorner: boolean): Swell[] {
-  const waiting = agents.map((a) => ({ session: a.session, level: levelOf(a), asks: a.doing === "asking", unread: a.unread })).filter((s) => s.level);
-  const picked = new Set([...waiting].sort((a, b) => b.level - a.level).slice(0, MOST));
-  const shown = waiting.filter((s) => picked.has(s));
-  const [most, all] = isCorner ? [ARC_APART_PX, ARC_ALL_PX] : [APART_PX, Math.max(0, length - 2 * HALF_PX)];
-  const apart = Math.min(most, all / Math.max(1, shown.length - 1));
-  return shown.map((s, i) => ({ ...s, at: (i - (shown.length - 1) / 2) * apart, wide: sized(s.level).wide }));
+/** Where each goes along the edge, from its middle: where its bubble is, by `spots`. Those of one stack lie side by side there. */
+export function layOut(agents: Agent[], spots: Map<string, number>, isCorner: boolean): Swell[] {
+  const waiting = agents.filter(levelOf);
+  return waiting.map((a) => {
+    const spot = spots.get(a.session) ?? 0;
+    const same = waiting.filter((b) => (spots.get(b.session) ?? 0) === spot);
+    const apart = Math.min(isCorner ? ARC_LAYER_PX : LAYER_PX, STACK_PX / Math.max(1, same.length - 1));
+    const level = levelOf(a);
+    return { session: a.session, level, asks: a.doing === "asking", unread: a.unread, at: spot + (same.indexOf(a) - (same.length - 1) / 2) * apart, wide: sized(level).wide };
+  });
 }
 
 /** The mouse pulls from this far, in px from the edge. */
@@ -113,12 +120,15 @@ const PULL_FULL_PX = 45;
 const PULL_PX = 64;
 /** The beam ends this many swells away: one is pulled, and those beside it a little. */
 const BEAM = 1.5;
+/** What counts as the way to the next one, however near or far that is. */
+const [NEXT_PX, ARC_NEXT_PX] = [[20, 44], [8, 14]];
 
 /** How far the mouse pulls each of those `at` out, when it is at `along` and `out` from the edge. */
 export function pulls(at: number[], along: number, out: number, isCorner: boolean): number[] {
-  const apart = at.length > 1 ? at[1] - at[0] : isCorner ? ARC_APART_PX : APART_PX * 1.3;
+  const [least, most] = isCorner ? ARC_NEXT_PX : NEXT_PX;
+  const apart = (i: number) => Math.max(least, Math.min(most, at[i] - (at[i - 1] ?? -Infinity), (at[i + 1] ?? Infinity) - at[i]));
   const near = Math.min(1, Math.max(0, (PULL_FROM_PX - out) / (PULL_FROM_PX - PULL_FULL_PX)));
-  return at.map((a) => PULL_PX * curves.pull * near * near * (3 - 2 * near) * Math.max(0, 1 - ((along - a) / apart / BEAM) ** 2) ** 3);
+  return at.map((a, i) => PULL_PX * curves.pull * near * near * (3 - 2 * near) * Math.max(0, 1 - ((along - a) / apart(i) / BEAM) ** 2) ** 3);
 }
 
 // ---- drawing them ----
@@ -262,7 +272,7 @@ function draw(now: number): void {
       pen.globalAlpha = .5 * (1 - gone);
       pen.fill(shape(f, size + (more + RIPPLE_PX) * gone, 1 + .4 * gone));
     }
-    pen.globalAlpha = .88;
+    pen.globalAlpha = f.session === talking || isOut() ? 1 : .88; // of one piece with the bubble that comes out of it
     pen.fill(shape(f, wide));
   }
   const out = all.at(-1);
@@ -291,11 +301,13 @@ export function talks(session: string | undefined): void {
   if (fluids.size) wake();
 }
 
-/** The middle of the swell of `session`, in the window. */
-export function middleOf(session: string): [number, number] | undefined {
-  const f = fluids.get(session);
-  if (!f || f.isLeaving) return undefined;
-  const [box, [x, y]] = [swells.getBoundingClientRect(), spot(f.home, f.wide / 2)];
+/** Where a drop with this radius is hidden in the furthest swell of these chats, in the window: as that is now, or (`rests`) as it
+ *  will be once it has come to rest. */
+export function tipOf(sessions: string[], radius: number, rests: boolean): [number, number] | undefined {
+  const far = (f: Fluid) => (rests ? f.wide : f.size + f.pull);
+  const f = sessions.map((s) => fluids.get(s)).filter((f) => f && !f.isLeaving).sort((a, b) => far(b!) - far(a!))[0];
+  if (!f) return undefined;
+  const [box, [x, y]] = [swells.getBoundingClientRect(), spot(rests ? f.home : f.at + f.tip, Math.min(far(f) - radius, far(f) * .6))]; // a long tip is narrow
   return [box.x + x, box.y + y];
 }
 
@@ -310,7 +322,7 @@ function move(secs: number): boolean {
   for (const f of fluids.values()) {
     if (f.isLeaving) f.target = 0;
     const lean = at && f.target ? Math.max(-1, Math.min(1, (at[0] - f.at) / 30)) * (edge.isCorner ? 6 : 16) : f.tip;
-    const size = f.isLeaving || f.session === talking ? 0 : f.wide;
+    const size = f.isLeaving || f.session === talking || isOut() ? 0 : f.wide;
     if (still) [f.pull, f.speed, f.tip, f.size, f.growth, f.at] = [f.target, 0, lean, size, 0, f.home];
     else {
       f.speed += (STIFF * (f.target - f.pull) - damp * f.speed) * secs;
@@ -374,7 +386,8 @@ function step(): void {
   else if (fluids.size && isBreathing()) later = window.setTimeout(step, next - now + 1);
 }
 
-function wake(): void {
+/** Go on moving them: also for when the bubbles come out or go back. */
+export function wake(): void {
   if (isPaused) return;
   window.clearTimeout(later);
   later = undefined;
@@ -396,11 +409,22 @@ export function feel(at: [number, number] | null): void {
   if (fluids.size) wake();
 }
 
+/** Where the bubble of each chat is along the edge. */
+function spotsOf(agents: Agent[], dock: HTMLElement): Map<string, number> {
+  if (edge.isSample) return new Map(agents.map((a, i) => [a.session, (i - (agents.length - 1) / 2) * APART_PX]));
+  return new Map([...dock.querySelectorAll<HTMLElement>(".stack")].flatMap((stack) => {
+    const [x, y] = ["--x", "--y"].map((from) => parseFloat(stack.style.getPropertyValue(from)));
+    const along = edge.isCorner ? (Math.atan2(y, x) - Math.PI / 4) * ARC_PX
+      : edge.isFlat ? stack.offsetLeft + (stack.offsetWidth - dock.offsetWidth) / 2 : stack.offsetTop + (stack.offsetHeight - dock.offsetHeight) / 2;
+    return [...stack.querySelectorAll<HTMLElement>(".agent")].map((bubble): [string, number] => [bubble.dataset.session!, along]);
+  }));
+}
+
 /** Show who waits, and mark their bubbles in `dock` with the same color. */
 export function showSwells(agents: Agent[], dock: HTMLElement, where: Edge): void {
   const hues = colorsOf(agents);
   edge = where;
-  const now = layOut(agents, where.length, where.isCorner);
+  const now = layOut(agents, spotsOf(agents, dock), where.isCorner);
   for (const f of fluids.values()) f.isLeaving = !now.some((s) => s.session === f.session);
   for (const s of now) {
     const known = fluids.get(s.session);
@@ -408,7 +432,7 @@ export function showSwells(agents: Agent[], dock: HTMLElement, where: Edge): voi
     const isMore = known && (s.level > known.level || s.unread > known.unread);
     fluids.set(s.session, {
       target: 0, pull: 0, speed: 0, tip: 0, size: 0, breath: 0, next: 0, ...known, ...s, hue: hues[s.session], isLeaving: false,
-      home: s.at, at: known?.at ?? s.at, growth: (known?.growth ?? 0) + (isMore ? STYLES[curves.style].push * curves.size : 0),
+      home: s.at, at: known?.at ?? s.at, growth: (known?.growth ?? 0) + (isMore && !isOut() ? STYLES[curves.style].push * curves.size : 0),
       ...(isNews && { breath: 0, next: performance.now() + GROW_MS }),
     });
   }
@@ -417,5 +441,6 @@ export function showSwells(agents: Agent[], dock: HTMLElement, where: Edge): voi
     bubble.classList.toggle("waits", !!agent && levelOf(agent) > 0);
     bubble.style.setProperty("--tint-hue", String(hues[bubble.dataset.session!]));
   }
+  for (const stack of dock.querySelectorAll(".stack")) stack.classList.toggle("swelled", !!stack.querySelector(".waits"));
   wake();
 }

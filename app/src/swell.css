@@ -1,10 +1,9 @@
-.swells { position: fixed; left: 0; top: 50%; translate: 0 -50%; pointer-events: none; transition: opacity 250ms; }
+.swells { position: fixed; left: 0; top: 50%; translate: 0 -50%; pointer-events: none; }
 .right .swells { left: auto; right: 0; }
 .flat .swells { left: 50%; top: 0; translate: -50% 0; }
 .flat.bottom .swells { top: auto; bottom: 0; }
 .corner .swells { top: 0; translate: none; }
 .corner.bottom .swells { top: auto; bottom: 0; }
-.out .swells { opacity: 0; } /* they give way to the bubbles */
 
 /* Out of the edge, the bubble has the color of its swell. */
 :is(.waits, .tinted) .face { outline: calc(2px * var(--b)) solid hsl(var(--tint-hue) 85% 66%); outline-offset: calc(2px * var(--b)); }

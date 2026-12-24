@@ -13,23 +13,24 @@ describe("the swells", () => {
     expect(roomFor([agent("a", { unread: 1 }), agent("b", asking)])).toBeGreaterThan(roomFor([agent("a", { unread: 1 })]));
   });
 
-  it("are one for each chat, overlapping", () => {
-    const all = layOut([agent("a", { unread: 1 }), agent("b"), agent("c", asking), agent("d", done)], 300, false);
-    expect(all.map((s) => [s.session, s.at])).toEqual([["a", -34], ["c", 0], ["d", 34]]);
-    const [one] = layOut([agent("a", done)], 100, false);
-    expect(one.at).toBe(0);
+  it("are where the bubble of each chat is", () => {
+    const spots = new Map([["a", -81], ["b", -27], ["c", 27], ["d", 81]]);
+    const all = layOut([agent("a", { unread: 1 }), agent("b"), agent("c", asking), agent("d", done)], spots, false);
+    expect(all.map((s) => [s.session, s.at])).toEqual([["a", -81], ["c", 27], ["d", 81]]);
   });
 
-  it("stay within the edge, and leave out what matters least", () => {
-    const all = layOut([...Array(9).keys()].map((i) => agent(String(i), i === 8 ? asking : { unread: 1 })), 200, false);
-    expect(all).toHaveLength(6);
-    expect(all.at(-1)!.session).toBe("8");
-    expect(Math.max(...all.map((s) => Math.abs(s.at))) + 55).toBeLessThanOrEqual(100);
+  it("lie side by side within their stack", () => {
+    const spots = new Map([..."abcdef"].map((s) => [s, 50]));
+    const at = (sessions: string, isCorner = false) => layOut([...sessions].map((s) => agent(s, done)), spots, isCorner).map((s) => s.at);
+    expect(at("ab")).toEqual([42, 58]);
+    expect([Math.min(...at("abcdef")), Math.max(...at("abcdef"))]).toEqual([30, 70]);
+    expect(at("ab", true)).toEqual([47.5, 52.5]);
   });
 
-  it("lie closer together in a corner", () => {
-    const all = layOut([..."abcdef"].map((s) => agent(s, done)), 200, true);
-    expect(all[5].at - all[0].at).toBeLessThanOrEqual(40);
+  it("are pulled one at a time also where they aren't evenly apart", () => {
+    const near = pulls([-60, 0, 16], 16, 20, false);
+    expect(near[2]).toBeGreaterThan(2 * near[1]);
+    expect(near[0]).toBe(0);
   });
 
   it("follow the mouse, one far more than those beside it, and no others", () => {
