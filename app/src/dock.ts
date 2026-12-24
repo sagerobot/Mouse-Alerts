@@ -527,7 +527,7 @@ function endPeek(): void {
   clicks(null);
 }
 
-list.addEventListener("click", (e) => { if (!(e.target as Element).closest("a")) open(looking!); });
+list.addEventListener("click", (e) => { if (!(e.target as Element).closest(".ma-md-link")) open(looking!); });
 allRead.addEventListener("click", () => {
   markRead((glimpse?.unread ?? []).map((m) => m.id));
   allRead.hidden = true;

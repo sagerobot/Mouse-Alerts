@@ -22,6 +22,7 @@ import { popFrom } from "./zoom";
 import { fanOut, groups as spots, renderStacks, stayInside } from "./stack";
 import { projectDrawer } from "./drawer";
 import { rightClickPastes } from "./paste";
+import { linkMenu } from "./link-menu";
 import { Stay } from "./stay";
 import { lookPicker } from "./look-picker";
 
@@ -67,6 +68,8 @@ let draft: Draft = { text: "", pictures: [] };
 
 const handlers: ChatHandlers = {
   openLink: (url) => { invoke("open_link", { url }); },
+  findPlace: (text) => invoke("find_place", { session, text }),
+  showPlace: (path) => { invoke("show_place", { path }).catch((error) => tell(String(error), true)); },
   picture: async (path) => {
     const url = URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("chat_picture", { session, name: path })]));
     invoke("viewer_prepare").catch(console.error);
@@ -1075,6 +1078,7 @@ document.addEventListener("contextmenu", (e) => {
 });
 
 rightClickPastes();
+linkMenu(handlers.openLink!, handlers.showPlace!, tell);
 
 const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
   send,

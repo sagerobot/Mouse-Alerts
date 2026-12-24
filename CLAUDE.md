@@ -179,6 +179,9 @@ The agent's guess at the next message arrives a moment later as `ModMessage::Gue
 `prompt.suggest` hook, and for OMP a read of `composer_prediction_offers` in its `history.db`
 (undocumented; it fails quietly). It goes above the other answers so they don't move.
 
+**Links in the chat:** web addresses also in code and output (`withLinks`), and files and folders that are there (`places.rs`; from the
+chat's folder in inline code). Those only ever show in Explorer: never open the file, an agent named it. `link-menu.ts` is the right-click menu.
+
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
 `innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
 on this PC's drives only. Web ones are links, since fetching one would let agent text phone home.
@@ -195,7 +198,7 @@ swells, see below), and widens before the bubbles slide out: a wider one would
 swallow clicks meant for what is under it. Nothing else in it moves on its own except the ring of one that works, while the bubbles are out, to keep it
 free. Finished turns still pop a box; the user wants to be told.
 
-- **The swells** (`swell.ts`): tucked away, the edge swells for each chat with something for the user, in a color the chat
+- **The swells** (`swell.ts`): tucked away, the edge swells for each chat with something for the user, right where its bubble comes out, in a color the chat
   keeps (its bubble has a ring of it). `levelOf` says how much it matters: said something, finished, needs the user, and more
   when they left its box (`dock::ignored`, from `Outcome::Deferred`). That sets its size and how often it breathes. The mouse
   pulls them out from 170 px away, one and a little of those beside it (`pulls`), and that one shows its count and a mark.
@@ -203,7 +206,8 @@ free. Finished turns still pop a box; the user wants to be told.
   cost a whole processor core. For this the window is 100 px wide while there are swells, but only a strip at the edge and the one pulled out (`grip`; a click opens
   its chat) take the mouse;
   `dock_clicks` lets the rest through and tells the page where the mouse is (`ma://near`). While a message pops up, only the
-  swell of its agent gives way: the bubble comes out of it and goes back in. `Config.curves` holds how they look and move;
+  swell of its agent gives way. A bubble always grows out of the tip of its swell and goes back into it (`toSwells` in `dock.ts`): it starts as
+  a drop of the same color, inside it. `Config.curves` holds how they look and move;
   the settings page draws a sample with the same code (`isSample`).
 - **Name and color** (`looks.rs`, `look-picker.ts`): the user's own for one chat, by session, in `looks.json`. The agent's title stays
   what it was; the page shows `name` and `tint` instead where they are set.

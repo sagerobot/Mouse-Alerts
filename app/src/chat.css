@@ -107,6 +107,7 @@ h1 { margin: 0; font-size: 1.05em; font-weight: 600; white-space: nowrap; overfl
 time { display: block; margin-top: 3px; font-size: .78em; opacity: .5; }
 .you { margin: 14px 0 14px 15%; text-align: right; }
 .bubble { display: inline-block; max-width: 100%; box-sizing: border-box; padding: 8px 13px; border-radius: var(--r-l) var(--r-l) 4px var(--r-l); background: var(--you); color: var(--you-fg); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.bubble .ma-md-link { color: inherit; }
 .agent-said { margin: 14px 0; overflow-wrap: anywhere; user-select: text; }
 .steps { margin: 8px 0; font-size: .92em; }
 .steps summary { cursor: pointer; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

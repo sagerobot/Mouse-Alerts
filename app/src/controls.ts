@@ -1,4 +1,4 @@
-import { showMarkdown, type MessageHandlers } from "./markdown";
+import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 
 /** What a session that runs in the background is at: `Live` in `omp.rs`. */
 export type Live = {
@@ -48,7 +48,7 @@ export function renderLive(target: HTMLElement, live: Live | undefined, said: st
     } else if (live.working && live.thought) {
       parts.push(element("div", "thought", live.thought.length > THOUGHT_CHARS ? `…${live.thought.slice(-THOUGHT_CHARS)}` : live.thought));
     }
-    if (live.output) parts.push(element("pre", "output", live.output));
+    if (live.output) parts.push(element("pre", "output", ...withLinks(live.output, on)));
     if (live.compacting) parts.push(element("div", "thought", "Making room in its memory of this chat…"));
   }
   target.replaceChildren(...parts);

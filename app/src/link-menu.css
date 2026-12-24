@@ -1,0 +1,8 @@
+.link-menu {
+  position: fixed; z-index: 10; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 8px)); padding: 5px;
+  border: 1px solid var(--line); border-radius: var(--r-m); background: var(--ma-bg-solid); color: var(--ma-fg); box-shadow: 0 8px 26px rgba(0, 0, 0, .55);
+}
+.link-menu[hidden] { display: none; }
+.link-where { padding: 4px 10px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; opacity: .65; }
+.link-menu button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--r-s); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.link-menu button:is(:hover, :focus-visible) { outline: 0; background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }

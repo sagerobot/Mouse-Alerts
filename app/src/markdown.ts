@@ -5,9 +5,16 @@ export function parse(source: string): Token[] {
   return lexer(plainBlocks(source), { gfm: true, breaks: true });
 }
 
+/** A file or folder on this PC that a text begins with: `Place` in `places.rs`. */
+export type Place = { path: string; length: number; isFolder: boolean };
+
 export type MessageHandlers = {
   /** Open a web page. */
   openLink?: (url: string) => void;
+  /** Find what a text begins with, if that is there. */
+  findPlace?: (text: string) => Promise<Place | null>;
+  /** Show it in Explorer. */
+  showPlace?: (path: string) => void;
   /** Get a picture file from this PC as a URL to show. Rejects when it can't be shown. */
   loadPicture?: (path: string) => Promise<string>;
   /** Pop a picture out of the box, starting from the element it is shown in. */
@@ -66,6 +73,57 @@ function link(url: string, words: (Node | string)[], on: MessageHandlers): Node 
   return button;
 }
 
+/** `words` becomes a link once what they name is found; until then, and if it isn't there, they stay as they are. */
+function place(words: string, on: MessageHandlers, name = words): Node | string {
+  if (!on.findPlace) return words;
+  const span = make("span", [words]);
+  on.findPlace(name).then((found) => {
+    if (!found) return void (name === words && ROOT.test(words) && span.replaceWith(words.slice(0, 3), ...withPlaces(words.slice(3), on)));
+    const length = name === words ? found.length : words.length;
+    const button = make("button", [words.slice(0, length)], "ma-md-link");
+    button.title = found.path;
+    button.dataset.place = found.isFolder ? "folder" : "file";
+    button.addEventListener("click", () => on.showPlace?.(found.path));
+    span.replaceWith(button, ...withPlaces(words.slice(length), on));
+  }, console.error);
+  return span;
+}
+
+const ROOT = /^[a-z]:[\\/]/i;
+/** From a drive on, to the end of the line: only what is there can tell where a path with spaces ends. */
+const PATHS = /(?<![\w\\/])[a-z]:[\\/][^\n<>"|?*`]*/i;
+
+function withPlaces(text: string, on: MessageHandlers): (Node | string)[] {
+  const found = on.findPlace && text.match(PATHS);
+  if (!found) return text ? [text] : [];
+  const end = found.index! + found[0].length;
+  return [text.slice(0, found.index), place(found[0], on), ...withPlaces(text.slice(end), on)].filter((part) => part !== "");
+}
+
+const ADDRESS = /(?:\bhttps?:\/\/|(?<![\w./@-])(?:localhost|127\.0\.0\.1):\d+)[^\s<>"'`\\]*/gi;
+
+/** `text` with the web addresses in it, and the places on this PC, as links: also where Markdown makes none, as in code. */
+export function withLinks(text: string, on: MessageHandlers): (Node | string)[] {
+  if (!on.openLink) return [text];
+  const parts: (Node | string)[] = [];
+  let end = 0;
+  for (const { 0: found, index } of text.matchAll(ADDRESS)) {
+    let address = found.replace(/[.,;:!?*]+$/, "");
+    // The bracket around it isn't part of it, but one that opens in it is.
+    while (/[)\]}]$/.test(address) && address.split(/[([{]/).length < address.split(/[)\]}]/).length) address = address.slice(0, -1).replace(/[.,;:!?*]+$/, "");
+    if (/^https?:\/\/$/i.test(address)) continue;
+    parts.push(text.slice(end, index), link(/^http/i.test(address) ? address : `http://${address}`, [address], on));
+    end = index + address.length;
+  }
+  return [...parts, text.slice(end)].flatMap((part) => (typeof part === "string" ? withPlaces(part, on) : [part]));
+}
+
+/** Code within a line that has a slash can be a path from the folder of the chat. */
+function code(text: string, on: MessageHandlers): (Node | string)[] {
+  const parts = withLinks(text, on);
+  return parts.length === 1 && parts[0] === text && /[\\/]/.test(text) ? [place(text, on)] : parts;
+}
+
 /** HTML shows as text, except for `<img>`: agents use it for screenshots. */
 function html(text: string, on: MessageHandlers): Node[] {
   return text.split(/(<img\s[^>]*>)/i).filter((part) => part.trim()).map((part) => {
@@ -108,7 +166,7 @@ function block(token: Token, on: MessageHandlers): Node[] {
     case "blockquote": return [make("blockquote", (t.tokens ?? []).flatMap((x) => block(x, on)))];
     case "code":
       return DRAWINGS.includes(t.lang) ? [make("p", ["[drawing, shown in the terminal]"], "ma-md-aside")]
-        : [make("pre", [make("code", [t.text])])];
+        : [make("pre", [make("code", withLinks(t.text, on))])];
     case "list": {
       const list = make(t.ordered ? "ol" : "ul", (t as Tokens.List).items.map((item) =>
         make("li", [...(item.task ? [item.checked ? "☑ " : "☐ "] : []), ...item.tokens.flatMap((x) => block(x, on))],
@@ -136,16 +194,19 @@ function inline(tokens: Token[] | undefined, on: MessageHandlers): Node[] {
     const t = token as Tokens.Generic;
     switch (t.type) {
       case "strong": case "em": case "del": return [make(t.type, inline(t.tokens, on))];
-      case "codespan": return [make("code", [t.text])];
+      case "codespan": return [make("code", code(t.text, on))];
       case "br": return [make("br", [])];
       case "image": return [picture(plainPath(t.href), t.text, on)];
       case "html": return html(t.text, on);
       case "checkbox": return [];
       case "link": {
-        const words = inline(t.tokens, on);
-        return /^https?:\/\//i.test(t.href) ? [link(t.href, words, on)] : words;
+        const words = inline(t.tokens, { ...on, openLink: undefined, findPlace: undefined }); // no link in a link
+        if (/^https?:\/\//i.test(t.href)) return [link(t.href, words, on)];
+        if (!on.findPlace) return words;
+        const linked = place(words.map((w) => w.textContent).join(""), on, plainPath(t.href).replace(/#.*$/, ""));
+        return [typeof linked === "string" ? document.createTextNode(linked) : linked];
       }
-      case "text": return t.tokens ? inline(t.tokens, on) : [document.createTextNode(decode(t.text))];
+      case "text": return t.tokens ? inline(t.tokens, on) : withLinks(decode(t.text), on).map((part) => typeof part === "string" ? document.createTextNode(part) : part);
       default: return [document.createTextNode(t.text ?? t.raw)];
     }
   });

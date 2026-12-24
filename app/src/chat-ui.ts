@@ -1,7 +1,7 @@
 import type { Ask } from "./ask";
 import { hue, type Agent, type Cache, type Glimpse, type Home } from "./dock-ui";
 import { answersFor, gist } from "./gist";
-import { showMarkdown, type MessageHandlers } from "./markdown";
+import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 
 /** One thing in a conversation: `Item` in `transcript`. */
 export type Item = {
@@ -65,7 +65,7 @@ export type News = {
   room?: { members: Member[]; paused: boolean; clashes?: Clash[] };
 };
 
-export type ChatHandlers = Pick<MessageHandlers, "openLink"> & {
+export type ChatHandlers = Pick<MessageHandlers, "openLink" | "findPlace" | "showPlace"> & {
   /** Get a picture as a URL to show. */
   picture: (name: string) => Promise<string>;
   /** Show a picture large, starting from the element it is shown in. */
@@ -187,12 +187,12 @@ function pictures(names: string[], on: ChatHandlers): HTMLElement {
 /** The steps the user has open, which stay open when more come in. */
 export const openSteps = new Set<number>();
 
-function detail({ input, output, diff }: Detail): HTMLElement[] {
+function detail({ input, output, diff }: Detail, on: ChatHandlers): HTMLElement[] {
   const lines = diff?.split("\n").map((line) =>
     element("span", line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "", `${line}\n`));
   return [
-    ...(lines ? [element("pre", "diff", ...lines)] : input ? [element("pre", "", input)] : []),
-    ...(output && !lines ? [element("pre", "output", output)] : []),
+    ...(lines ? [element("pre", "diff", ...lines)] : input ? [element("pre", "", ...withLinks(input, on))] : []),
+    ...(output && !lines ? [element("pre", "output", ...withLinks(output, on))] : []),
   ];
 }
 
@@ -206,7 +206,7 @@ function stepLine(item: Item, on: ChatHandlers): HTMLElement {
   what.addEventListener("toggle", () => {
     if (!what.open) return void openSteps.delete(number);
     openSteps.add(number);
-    on.step!(number).then((found) => body.replaceChildren(...detail(found)), () => body.replaceChildren("There is nothing more to see."));
+    on.step!(number).then((found) => body.replaceChildren(...detail(found, on)), () => body.replaceChildren("There is nothing more to see."));
   });
   what.open = openSteps.has(number);
   return element("li", "", what);
@@ -230,11 +230,11 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
   }
   const time = element("time", "", when(first.at, now));
   if (first.who === "user") {
-    return element("div", "you", ...shots, ...(first.text ? [element("div", "bubble", first.text)] : []), time);
+    return element("div", "you", ...shots, ...(first.text ? [element("div", "bubble", ...withLinks(first.text, on))] : []), time);
   }
   const said = element("div", "ma-md");
   showMarkdown(said, first.text, {
-    openLink: on.openLink, loadPicture: on.picture, viewPicture: on.enlarge,
+    openLink: on.openLink, findPlace: on.findPlace, showPlace: on.showPlace, loadPicture: on.picture, viewPicture: on.enlarge,
   });
   if (on.speak) time.append(on.speak(said));
   if (!first.by) return element("div", "agent-said", said, time);

@@ -42,6 +42,34 @@ describe("showMarkdown", () => {
     expect(el.textContent).toBe("site bad file https://f.com");
   });
 
+  it("finds web addresses in code, and leaves out what is around them", () => {
+    const open = vi.fn();
+    const source = "Runs at `http://localhost:5173/`, or localhost:3000.\n\n```\nsee (https://e.com/a_(b)), \"http://127.0.0.1:80/x?y=1\"\n```\n\n[`https://real.com`](https://other.com) `my.localhost:1` `http://`";
+    const el = show(source, open);
+    el.querySelectorAll<HTMLElement>(".ma-md-link").forEach((l) => l.click());
+    expect(open.mock.calls.flat()).toEqual(["http://localhost:5173/", "http://localhost:3000", "https://e.com/a_(b)", "http://127.0.0.1:80/x?y=1", "https://other.com"]);
+    expect(el.querySelector(".ma-md-link .ma-md-link")).toBeNull();
+    expect(el.querySelector("pre")?.textContent).toBe("see (https://e.com/a_(b)), \"http://127.0.0.1:80/x?y=1\"");
+  });
+
+  it("links the files and folders that are there", async () => {
+    const all = ["C:\\Git Repos\\Game", "D:/x.txt", "src/a b", "docs/guide.md"];
+    const findPlace = vi.fn(async (text: string) => {
+      const path = all.find((p) => text.startsWith(p));
+      return path ? { path, length: path.length, isFolder: true } : null;
+    });
+    const showPlace = vi.fn();
+    const el = document.createElement("div");
+    const source = "It is in C:\\Git Repos\\Game and D:/x.txt now, not C:/gone or D:/x.txt. See `src/a b`, `and/or`, `word`, [the *guide*](docs/guide.md#top), [lost](no/x.md).";
+    showMarkdown(el, source, { openLink: vi.fn(), findPlace, showPlace });
+    await vi.waitFor(() => expect(el.querySelectorAll(".ma-md-link")).toHaveLength(5));
+    expect([...el.querySelectorAll(".ma-md-link")].map((l) => l.textContent)).toEqual(["C:\\Git Repos\\Game", "D:/x.txt", "D:/x.txt", "src/a b", "the guide"]);
+    expect(el.textContent).toBe("It is in C:\\Git Repos\\Game and D:/x.txt now, not C:/gone or D:/x.txt. See src/a b, and/or, word, the guide, lost.");
+    el.querySelectorAll<HTMLElement>(".ma-md-link").forEach((l) => l.click());
+    expect(showPlace.mock.calls.flat()).toEqual(["C:\\Git Repos\\Game", "D:/x.txt", "D:/x.txt", "src/a b", "docs/guide.md"]);
+    expect(findPlace.mock.calls.flat()).not.toContain("word");
+  });
+
   it("drops OMP's block fences and drawings, but not inside code", () => {
     const el = show(":::note Watch out\nHot.\n:::\n\n```\n:::kept\n```\n\n```mermaid\na-->b\n```");
     expect(el.querySelector("strong")?.textContent).toBe("Watch out");

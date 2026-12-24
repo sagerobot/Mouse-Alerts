@@ -26,6 +26,7 @@ mod omp;
 mod pc;
 mod peacock;
 mod pictures;
+mod places;
 mod presenter;
 mod roles;
 mod room;
@@ -365,6 +366,8 @@ pub fn run() {
             presenter::box_ready,
             presenter::box_grow,
             presenter::open_link,
+            places::find_place,
+            places::show_place,
             presenter::drag_box,
             presenter::load_picture,
             pictures::save_picture,
