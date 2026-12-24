@@ -7,7 +7,8 @@
 #
 # -Kind        : notification (Claude is waiting) | question | approval
 # -Delay       : seconds to wait before sending, so you can focus a fullscreen video first.
-# -LastMessage : what the agent said last.
+# -LastMessage : what the agent said last. The box gets a reply field then, since it shows the message only with one;
+#                there is no agent behind it, so a reply can't be delivered.
 #
 # Keep this file ASCII-only: Windows PowerShell 5.1 mis-parses non-ASCII chars.
 
@@ -15,7 +16,7 @@ param(
   [string]$Kind = "notification",
   [int]$Delay = 0,
   [string]$Project = "Mouse-Alerts",
-  [string]$ProjectDir = "C:\Users\sager\Git Repos\Mouse-Alerts",
+  [string]$ProjectDir = (Split-Path $PSScriptRoot),
   [string]$LastMessage = ""
 )
 
@@ -40,6 +41,7 @@ $req = [ordered]@{
 
 if ($LastMessage -ne "") {
   $req.last_message = $LastMessage
+  $req.can_reply = $true
 }
 
 $json  = ($req | ConvertTo-Json -Compress)
