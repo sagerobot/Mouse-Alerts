@@ -29,18 +29,39 @@ pub struct Past {
     pub at: u64,
 }
 
+/// The file of a chat.
+pub struct SessionFile {
+    pub agent: Agent,
+    pub path: PathBuf,
+    pub session: String,
+    pub at: SystemTime,
+}
+
+fn session_of(agent: Agent, path: &Path) -> Option<&str> {
+    let name = path.file_stem()?.to_str()?;
+    match agent {
+        Agent::Omp => Some(name.rsplit_once('_')?.1),
+        Agent::Claude | Agent::Antigravity | Agent::Codex | Agent::Opencode => Some(name),
+    }
+}
+
 impl Homes {
-    /// The `most` newest chats, newest first. Sessions that were opened but never used are left out.
-    pub fn past(&self, most: usize) -> Vec<Past> {
+    /// Every chat there is, newest first.
+    pub fn files(&self) -> Vec<SessionFile> {
         let folders = |of: PathBuf| std::fs::read_dir(of).into_iter().flatten().flatten().map(|e| e.path());
         let omp = folders(self.omp.join("sessions")).flat_map(folders).map(|f| (Agent::Omp, f));
         let claude = folders(self.claude.join("projects")).flat_map(folders).map(|f| (Agent::Claude, f));
         let ours = OWN.iter().flat_map(|(agent, dir)| folders(self.own.join(dir)).map(|f| (*agent, f)));
-        let mut files: Vec<(SystemTime, Agent, PathBuf)> = omp.chain(claude).chain(ours)
+        let mut files: Vec<SessionFile> = omp.chain(claude).chain(ours)
             .filter(|(_, f)| f.extension().is_some_and(|e| e == "jsonl"))
-            .filter_map(|(agent, f)| Some((modified(&f)?, agent, f))).collect();
-        files.sort_by(|a, b| b.0.cmp(&a.0));
-        files.iter().filter_map(|(at, agent, file)| read(*agent, file, *at)).take(most).collect()
+            .filter_map(|(agent, path)| Some(SessionFile { session: session_of(agent, &path)?.into(), at: modified(&path)?, agent, path })).collect();
+        files.sort_by(|a, b| b.at.cmp(&a.at));
+        files
+    }
+
+    /// The `most` newest chats, newest first. Sessions that were opened but never used are left out.
+    pub fn past(&self, most: usize) -> Vec<Past> {
+        self.files().into_iter().filter_map(read).take(most).collect()
     }
 }
 
@@ -69,17 +90,12 @@ fn newest_title(lines: &[Value]) -> Option<String> {
         .find_map(|(kind, key)| lines.iter().rev().find(|l| l["type"] == kind)?[key].as_str().map(String::from))
 }
 
-fn read(agent: Agent, path: &Path, at: SystemTime) -> Option<Past> {
-    let name = path.file_stem()?.to_str()?;
-    let session = match agent {
-        Agent::Omp => name.rsplit_once('_')?.1,
-        Agent::Claude | Agent::Antigravity | Agent::Codex | Agent::Opencode => name,
-    };
+fn read(SessionFile { agent, path, session, at }: SessionFile) -> Option<Past> {
     let mut file = File::open(path).ok()?;
     let mut head = Vec::new();
     (&mut file).take(HEAD).read_to_end(&mut head).ok()?;
     let mut past = Past {
-        agent, session: session.into(), cwd: String::new(), title: String::new(), first: String::new(),
+        agent, session, cwd: String::new(), title: String::new(), first: String::new(),
         at: at.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64,
     };
     let lines = |bytes: &[u8]| bytes.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Value>(l).ok()).collect::<Vec<_>>();

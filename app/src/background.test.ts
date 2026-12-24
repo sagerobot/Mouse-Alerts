@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAsk, type Ask } from "./ask";
 import { commandsFor, renderLive, type Live } from "./controls";
 import { cacheLeft } from "./dock-ui";
-import { byFolder, type Past } from "./home";
+import * as drafts from "./drafts";
+import { byFolder, renderPast, type Hit, type Past } from "./home";
 import { recentFolders } from "./projects";
 import { quickAnswers } from "./question";
 import { tightest, until, type Limit } from "./usage";
@@ -82,6 +83,26 @@ describe("usage", () => {
   });
 });
 
+describe("messages that weren't sent", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("stay until they are sent or emptied, without pictures the app has deleted", () => {
+    const day = 86_400_000;
+    const picture = (at: number) => ({ path: `C:\\x\\pictures\\${at}-0.png`, thumb: "data:," });
+    const [old, fresh] = [picture(Date.now() - 6 * day), picture(Date.now())];
+    drafts.set("a", { text: "half a ", pictures: [old, fresh] });
+    drafts.set("pc", { text: "", pictures: [fresh] });
+    expect(drafts.get("a")).toEqual({ text: "half a ", pictures: [old, fresh] });
+    vi.setSystemTime(Date.now() + day);
+    expect(drafts.get("a")).toEqual({ text: "half a ", pictures: [fresh] });
+    drafts.set("pc", { text: " ", pictures: [] });
+    expect(drafts.all()).toEqual(["a"]);
+    vi.setSystemTime(Date.now() + 70 * day);
+    expect(drafts.all()).toEqual([]);
+    expect(drafts.get("a")).toEqual({ text: "", pictures: [] });
+  });
+});
+
 describe("earlier chats", () => {
   it("finds every word, wherever it is", () => {
     const past = (cwd: string, title: string, first = ""): Past => ({ agent: "omp", session: title, cwd, title, first, at: 0, exists: true, project: cwd, open: false });
@@ -89,6 +110,17 @@ describe("earlier chats", () => {
     expect(byFolder(all, "").map(([folder, chats]) => [folder, chats.length])).toEqual([["C:\\Bed", 2], ["C:\\Site", 1]]);
     expect(byFolder(all, "bed alarm icon")[0][1].map((p) => p.title)).toEqual(["Icon"]);
     expect(byFolder(all, "nope")).toEqual([]);
+  });
+
+  it("shows where the words were said, as text", () => {
+    const past: Past = { agent: "omp", session: "a", cwd: "C:\\Bed", title: "Fix alarm", first: "", at: 0, exists: true, project: null, open: false };
+    const hit: Hit = { session: "a", part: "…use C++ (not <b>Rust</b>)", start: "We use C++" };
+    const [target, open] = [document.createElement("div"), vi.fn()];
+    renderPast(target, [past], "c++ (not", new Set(), open, new Map([["a", hit]]));
+    expect([...target.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["C++", "(not"]);
+    expect(target.querySelector(".past-said")!.textContent).toBe(hit.part);
+    target.querySelector<HTMLElement>(".past")!.click();
+    expect(open.mock.calls).toEqual([[past, hit]]);
   });
 
   it("offers each project once, without temporary folders and those on the list", () => {

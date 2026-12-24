@@ -196,6 +196,12 @@ textarea:disabled ~ .attach { visibility: hidden; }
 .past-title { flex: 1 1 auto; min-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .past-about { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; opacity: .6; }
 .running .past-title { color: var(--cat); }
+.past:has(.past-said) { flex-wrap: wrap; row-gap: 2px; }
+.past:has(.past-said) .past-title { flex-basis: 60%; }
+.past-said { flex: 1 0 100%; width: 100%; font-size: .88em; line-height: 1.4; opacity: .8; overflow-wrap: anywhere; }
+.past-said mark { padding: 0 1px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; }
+.goal { animation: goal 2.4s ease-out; border-radius: var(--r-m); }
+@keyframes goal { 0%, 45% { background: color-mix(in srgb, var(--accent) 24%, transparent); } }
 .folder .earlier { margin: 4px 10px; }
 .choose { margin-bottom: 10px; border: 1px solid color-mix(in srgb, var(--cat) 60%, transparent); }
 .nothing { opacity: .6; text-align: center; }

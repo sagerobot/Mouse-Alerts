@@ -267,6 +267,9 @@ free. Finished turns still pop a box; the user wants to be told.
 - **The settings** are a view of the chat window (`#settings`), opened by the gear or the tray icon.
 - **Catch me up** (`catchUp` in `chat-ui.ts`) sends a message like any other, and marks all read only once it was sent. It is
   hidden while the agent asks something, since OMP closes its form when a message arrives.
+- **What isn't sent** (`drafts.ts`) is in the browser's storage, by session, for the dock and the chat alike.
+- **Search** (`search.rs`): the names at once, then all that was said, read into memory at the first search (4 GB of files took
+  5 s) and dropped after 10 minutes. Clicking a hit goes to that message (`goal` in `chat.ts`).
 - **Right-clicking a bubble** puts a field in its card. The dock can't take the keyboard otherwise, so that
   clicking it leaves the user where they are; `dock_type` lets it for as long as they type. In the open chat `bubbleMenu` offers the same.
 - **Starting an agent** (`projects.ts`, `roles.rs`): a chat, or a lasting agent (below). Our roles are in `app/src-tauri/roles/*.md`, the

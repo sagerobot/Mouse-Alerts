@@ -27,7 +27,7 @@ const STEPS_BEFORE: usize = 4;
 const MOST_FINISHED: usize = 12;
 
 mod past;
-pub use past::{title_of, Past};
+pub use past::{title_of, Past, SessionFile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

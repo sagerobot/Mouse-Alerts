@@ -31,6 +31,7 @@ mod places;
 mod presenter;
 mod roles;
 mod room;
+mod search;
 mod settings_window;
 mod store;
 pub mod tools;
@@ -348,6 +349,7 @@ pub fn run() {
         .manage(drawer::Drawers::default())
         .manage(pc::Pc::default())
         .manage(room::Rooms::default())
+        .manage(search::Search::default())
         .manage(files::Changes::default())
         .manage(settings_window::AppState {
             config: std::sync::Mutex::new(cfg.clone()),
@@ -402,6 +404,7 @@ pub fn run() {
             crew::project_keep,
             omp::open_in_terminal,
             omp::past_chats,
+            search::search_chats,
             omp::pick_folder,
             icons::agent_icon,
             icons::folder_icon,

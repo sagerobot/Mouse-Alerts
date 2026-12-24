@@ -11,6 +11,7 @@ import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
 import { fanOut, renderStacks, stayInside } from "./stack";
 import { ENDS_PX, feel, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves, showSwells, swells, talks, tipOf, wake, type Area } from "./swell";
+import * as drafts from "./drafts";
 import { lookPicker } from "./look-picker";
 import { rightClickPastes } from "./paste";
 
@@ -551,8 +552,6 @@ listen<{ session: string; message: Message }>("ma://pop", ({ payload }) => pop(p
 
 let jotting = false;
 let sending = false;
-/** What was typed but not sent, by session. */
-const drafts = new Map<string, string>();
 
 function say(text: string, failed = false): void {
   status.textContent = text;
@@ -564,7 +563,7 @@ async function startJotting(session: string): Promise<void> {
   lookAt(session);
   jotting = true;
   document.body.classList.add("jotting");
-  field.value = drafts.get(session) ?? "";
+  field.value = drafts.get(session).text;
   looks.replaceChildren();
   end.textContent = "End session";
   const agent = agents.find((a) => a.session === session);
@@ -593,7 +592,7 @@ async function send(): Promise<void> {
   const isHere = () => jotting && looking === to;
   try {
     await invoke("chat_write", { session: to, text, pictures: [] });
-    drafts.delete(to);
+    drafts.set(to, { ...drafts.get(to), text: "" });
     if (isHere()) {
       field.value = "";
       say("Sent");
@@ -636,7 +635,7 @@ dock.addEventListener("contextmenu", (e) => {
 });
 jot.addEventListener("pointerdown", (e) => e.stopPropagation()); // selecting text doesn't drag the dock
 field.addEventListener("input", () => {
-  if (looking) drafts.set(looking, field.value);
+  if (looking) drafts.set(looking, { ...drafts.get(looking), text: field.value });
   say("");
 });
 field.addEventListener("keydown", (e) => {

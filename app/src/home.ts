@@ -18,6 +18,9 @@ export type Past = {
   home?: string | null;
 };
 
+/** Where the words are in a chat: `search_chats`. */
+export type Hit = { session: string; /** What was said around them. */ part: string; /** How that message begins. */ start: string };
+
 const AGENTS = { omp: "OMP", antigravity: "Antigravity", claude: "Claude Code", codex: "Codex", opencode: "OpenCode" };
 /** How many of a folder show until the user asks for the rest. */
 const FEW = 6;
@@ -39,30 +42,41 @@ function day(at: number, now: number): string {
   return days < 7 ? `${days} days ago` : new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-/** The chats with every word of `query` in them, by folder, the newest first. */
-export function byFolder(all: Past[], query: string): [string, Past[]][] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+const wordsOf = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** The chats that are about every word of `query`, or in `hits`, by folder, the newest first. */
+export function byFolder(all: Past[], query: string, hits?: ReadonlyMap<string, Hit>): [string, Past[]][] {
+  const words = wordsOf(query);
   const folders = new Map<string, Past[]>();
   for (const past of all) {
     const text = `${past.title}\n${past.first}\n${past.cwd}`.toLowerCase();
-    if (!words.every((word) => text.includes(word))) continue;
+    if (!hits?.has(past.session) && !words.every((word) => text.includes(word))) continue;
     const key = past.cwd.toLowerCase();
     folders.set(key, [...(folders.get(key) ?? []), past]);
   }
   return [...folders.values()].map((chats) => [chats[0].cwd, chats]);
 }
 
+/** `text` with every one of `words` marked. */
+function marked(text: string, words: string[]): (Node | string)[] {
+  if (!words.length) return [text];
+  const any = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return text.split(any).map((part, i) => (i % 2 ? element("mark", "", part) : part));
+}
+
 /** Put the list in `target`. `unfolded`: the folders that show everything. */
-export function renderPast(target: HTMLElement, all: Past[], query: string, unfolded: Set<string>, open: (past: Past) => void, now = Date.now()): void {
-  const draw = () => renderPast(target, all, query, unfolded, open, now);
-  target.replaceChildren(...byFolder(all, query).map(([folder, chats]) => {
+export function renderPast(target: HTMLElement, all: Past[], query: string, unfolded: Set<string>, open: (past: Past, hit?: Hit) => void, hits?: ReadonlyMap<string, Hit>, now = Date.now()): void {
+  const draw = () => renderPast(target, all, query, unfolded, open, hits, now);
+  target.replaceChildren(...byFolder(all, query, hits).map(([folder, chats]) => {
     const shown = unfolded.has(folder) ? chats : chats.slice(0, FEW);
     const rows = shown.map((past) => {
       const row = element("button", "past", element("span", "past-title", titleOf(past)),
         element("span", "past-about", [day(past.at, now), AGENTS[past.agent], past.open ? "running" : ""].filter(Boolean).join(" · ")));
       row.title = past.first;
       row.classList.toggle("running", past.open);
-      row.addEventListener("click", () => open(past));
+      const hit = hits?.get(past.session);
+      if (hit) row.append(element("span", "past-said", ...marked(hit.part, wordsOf(query))));
+      row.addEventListener("click", () => open(past, hit));
       return row;
     });
     const title = element("h2", "", folderName(folder));

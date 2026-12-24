@@ -6,7 +6,8 @@ import { renderAsk } from "./ask";
 import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
 import { applyLook, applyPlace, cacheLeft, doingNow, hue, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Home, type Look, type View } from "./dock-ui";
-import { folderName, renderPast, titleOf, type Past } from "./home";
+import * as drafts from "./drafts";
+import { folderName, renderPast, titleOf, type Hit, type Past } from "./home";
 import { aboutForm, PEN, Projects } from "./projects";
 import { panel, refreshSettings } from "./settings";
 import { renderClashes, renderWho } from "./who";
@@ -15,7 +16,7 @@ import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
 import { quickAnswers } from "./question";
 import { usageMeter } from "./usage";
 import { loadMeter } from "./load";
-import { pictureButton, readPicture, type Picture } from "./picture";
+import { pictureButton, readPicture } from "./picture";
 import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
@@ -27,7 +28,6 @@ import { Stay } from "./stay";
 import { lookPicker } from "./look-picker";
 
 type State = Look & { agents: Agent[]; place: DockPlace | null };
-type Draft = { text: string; pictures: Picture[] };
 
 const LOOK_MS = 1000;
 /** How often to read the project's drawer. */
@@ -36,6 +36,9 @@ const DRAWER_MS = 1500;
 const WHO_MS = 2000;
 /** How often to see what is on the screen. */
 const SEE_MS = 250;
+/** The user goes on typing within this, so searching can wait. */
+const TYPING_MS = 200;
+const SLOW_MS = 500;
 /** How long a quick message says that it was sent. */
 const SENT_MS = 900;
 const SLIDE_MS = 230;
@@ -65,8 +68,7 @@ let items: Item[] = [];
 let shown = PAGE;
 let writable: boolean | undefined;
 let sent: { text: string; after: number }[] = [];
-const drafts = new Map<string, Draft>();
-let draft: Draft = { text: "", pictures: [] };
+let draft: drafts.Draft = { text: "", pictures: [] };
 
 const handlers: ChatHandlers = {
   openLink: (url) => { invoke("open_link", { url }); },
@@ -142,7 +144,7 @@ const drawerOf = () => (view === "new" && projects.folder ? `project:${projects.
 const keepDraft = () => { if (here()) drafts.set(here(), draft); };
 
 /** The agents whose next chat the user was about to begin when they last had them open. */
-const begun = new Set<string>();
+const begun = new Set<string>(drafts.all().filter((which) => isHome(which as View)));
 
 /** Go to the agent of `which`: to the message the user was writing for a new chat with it, unless this one has something for them. */
 function visit(which: string): Promise<void> {
@@ -165,7 +167,7 @@ async function pick(which: string): Promise<void> {
   [live, last, asking] = [undefined, undefined, ""];
   openSteps.clear();
   $("asking").replaceChildren();
-  draft = drafts.get(session) ?? { text: "", pictures: [] };
+  draft = drafts.get(session);
   field.value = draft.text;
   note.textContent = "";
   for (const part of [list, waiting, liveBlock, notes, talk]) part.replaceChildren();
@@ -222,12 +224,13 @@ async function goHome(which: View, folder = ""): Promise<void> {
   $("home-note").textContent = "";
   search.hidden = which !== "past";
   search.value = "";
+  hits = undefined;
   if (isHome(which)) {
     [live, last, items, sent, writable] = [undefined, undefined, [], [], true];
     drawLive();
     offer(NOTHING);
     tell("");
-    draft = drafts.get(which) ?? { text: "", pictures: [] };
+    draft = drafts.get(which);
     field.value = draft.text;
     field.disabled = false;
     field.placeholder = "Ask anything, or paste a picture…";
@@ -237,7 +240,10 @@ async function goHome(which: View, folder = ""): Promise<void> {
   $("home-list").replaceChildren();
   if (which === "new") projects.show(folder).catch((error) => homeNote(String(error), true));
   else drawHome();
-  if (!search.hidden) search.focus();
+  if (!search.hidden) {
+    search.focus();
+    invoke("search_chats", { query: "" }).catch(() => {}); // so that the first search is quick
+  }
   await loadPasts();
   if (view === which) drawHome();
 }
@@ -263,7 +269,7 @@ function drawHome(): void {
     }
     return $("home-list").prepend(intro);
   }
-  if (view === "past") renderPast($("home-list"), pasts, search.value, unfolded, openPast);
+  if (view === "past") renderPast($("home-list"), pasts, search.value, unfolded, openPast, hits);
   else projects.draw();
 }
 
@@ -295,8 +301,12 @@ function homeNote(text: string, failed = false): void {
   $("home-note").classList.toggle("failed", failed);
 }
 
+/** The message to go to once its chat is here. */
+let goal: { session: string; start: string } | undefined;
+
 /** One that runs gets its bubble back. */
-function openPast(past: Past): void {
+function openPast(past: Past, hit?: Hit): void {
+  goal = hit;
   begun.delete(past.home ?? "");
   if (past.open) invoke("dock_open", { session: past.session }).catch((error) => { $("home-note").textContent = String(error); });
   else pick(past.session);
@@ -328,7 +338,25 @@ async function start(folder: string, run: () => Promise<string>, saying = `Start
 /** One without a terminal in `folder`, going on with `before` if there is one. */
 const startOmp = (folder: string, before?: string) => start(folder, () => invoke<string>("omp_start", { folder, session: before ?? null }));
 
-search.addEventListener("input", drawHome);
+/** Where the words in the search field were said. */
+let hits: ReadonlyMap<string, Hit> | undefined;
+let searching: number | undefined;
+search.addEventListener("input", () => {
+  window.clearTimeout(searching);
+  const query = search.value.trim();
+  homeNote("");
+  if (query.length < 2) hits = undefined;
+  else searching = window.setTimeout(async () => {
+    const slow = window.setTimeout(() => homeNote("Looking through all that was said…"), SLOW_MS);
+    const found = await invoke<Hit[]>("search_chats", { query }).catch(() => undefined);
+    window.clearTimeout(slow);
+    if (view !== "past" || search.value.trim() !== query) return;
+    homeNote(found ? "" : "The chats couldn't be searched. This only looked at their names.", !found);
+    hits = found && new Map(found.map((hit) => [hit.session, hit]));
+    drawHome();
+  }, TYPING_MS);
+  drawHome();
+});
 
 // ---- one that runs without a terminal ----
 
@@ -483,9 +511,9 @@ function jot(which: string): HTMLElement[] {
     about.textContent = text;
     about.classList.toggle("failed", failed);
   };
-  const input = Object.assign(document.createElement("textarea"), { rows: 2, value: drafts.get(which)?.text ?? "", placeholder: "Quick message… Enter sends it" });
+  const input = Object.assign(document.createElement("textarea"), { rows: 2, value: drafts.get(which).text, placeholder: "Quick message… Enter sends it" });
   input.setAttribute("aria-label", "Quick message");
-  const keep = (text: string) => drafts.set(which, { text, pictures: drafts.get(which)?.pictures ?? [] });
+  const keep = (text: string) => drafts.set(which, { ...drafts.get(which), text });
   input.addEventListener("input", () => { keep(input.value); say(""); });
   input.addEventListener("keydown", async (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
@@ -829,6 +857,21 @@ async function look(): Promise<void> {
   isArriving = false;
   const start = begins && said().find((m) => m.group![0] === begins);
   if (start && start.getBoundingClientRect().top < talk.getBoundingClientRect().top) goTo(start);
+  if (goal?.session === session) goToGoal(goal.start);
+}
+
+/** Show the message that was searched for. */
+function goToGoal(start: string): void {
+  goal = undefined;
+  const item = items.filter((i) => i.who !== "step" && i.text.startsWith(start)).at(-1);
+  if (!item) return;
+  const all = groups(items);
+  shown = Math.max(shown, all.length - all.findIndex((group) => group.includes(item)));
+  draw();
+  const message = said().find((m) => m.group!.includes(item));
+  if (!message) return;
+  goTo(message);
+  message.classList.add("goal");
 }
 
 let last: News | undefined;
@@ -1076,7 +1119,16 @@ function tell(text: string, failed = false): void {
   note.classList.toggle("failed", failed);
 }
 
+drafts.onChange((which) => {
+  if (which !== here()) return;
+  draft = drafts.get(which);
+  field.value = draft.text;
+  showDraft();
+});
+
+/** Show the pictures, and make the field as high as what is in it. Whatever changed the draft calls this, so it is kept here too. */
 function showDraft(): void {
+  keepDraft();
   thumbs.hidden = !draft.pictures.length;
   thumbs.replaceChildren(...draft.pictures.map((p) => {
     const thumb = Object.assign(document.createElement("button"), { type: "button", title: "Remove this picture" });
@@ -1093,7 +1145,7 @@ function showDraft(): void {
 
 async function attach(files: File[]): Promise<void> {
   if (!writable) return;
-  const to = draft;
+  const [to, which] = [draft, here()];
   for (const file of files) {
     try {
       const { bytes, thumb } = await readPicture(file);
@@ -1102,6 +1154,7 @@ async function attach(files: File[]): Promise<void> {
       tell("Only pictures can be attached.", true);
     }
   }
+  if (to !== draft) return drafts.set(which, to); // the user went to another chat meanwhile
   showDraft();
 }
 
@@ -1126,15 +1179,15 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
     await refresh();
     drafts.set(to, draft);
     await pick(to);
-    drafts.delete(from);
+    drafts.remove(from);
   };
   try {
     if (isNew) to = await invoke<string>(from === "pc" ? "pc_start" : "crew_start", { session: from });
     await invoke("chat_write", { session: to, text, pictures: pictures.map((p) => p.path) });
     const kept = quick === undefined ? "" : field.value; // half-written text stays
-    drafts.delete(from);
+    drafts.remove(from);
     await enter();
-    drafts.delete(to);
+    drafts.remove(to);
     if (to === session) {
       draft = { text: kept, pictures: draft.pictures.filter((p) => !pictures.includes(p)) };
       field.value = kept;
