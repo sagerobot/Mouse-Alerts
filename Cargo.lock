@@ -49,7 +49,7 @@ checksum = "2a4385e2e34eb35d6b3efe798b9eb88096925d87726c0798709bf56d9ed84af3"
 
 [[package]]
 name = "app"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "base64 0.22.1",
  "classify",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "classify"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "serde",
  "toml 0.8.23",
@@ -898,7 +898,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "foreground"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "serde",
  "windows 0.58.0",
@@ -1362,7 +1362,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hook"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "foreground",
  "protocol",
@@ -2556,7 +2556,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -3138,7 +3138,7 @@ dependencies = [
 
 [[package]]
 name = "server"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "classify",
  "foreground",
@@ -4121,7 +4121,7 @@ dependencies = [
 
 [[package]]
 name = "transcript"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -4158,7 +4158,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "turns"
-version = "0.4.4"
+version = "0.4.5"
 dependencies = [
  "classify",
  "serde",
