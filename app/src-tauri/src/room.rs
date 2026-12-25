@@ -406,7 +406,8 @@ async fn wake(app: &AppHandle, project: &str, sessions: Vec<String>) {
     crate::dock::changed(app);
 }
 
-async fn deliver(app: &AppHandle, session: &str, text: String, pictures: Vec<String>) -> Result<(), String> {
+/// Send `text` to `session`, not as something the user wrote there.
+pub async fn deliver(app: &AppHandle, session: &str, text: String, pictures: Vec<String>) -> Result<(), String> {
     match crate::omp::write(app, session, &text, &pictures).await {
         Some(sent) => sent,
         None => {

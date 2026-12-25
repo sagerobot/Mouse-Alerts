@@ -483,6 +483,7 @@ pub async fn chat_write(app: AppHandle, session: String, text: String, pictures:
     }
     let session = if session == crate::pc::RESTING { crate::pc::running(&app).await? } else { crate::crew::awake(&app, session).await? };
     crate::room::is_spoken_to(&app, &session);
+    crate::noting::spoken_to(&app, &session);
     let (written, from) = (text.clone(), crate::news::extent(&app, &session).await);
     match crate::omp::write(&app, &session, &text, &pictures).await {
         Some(sent) => sent?,

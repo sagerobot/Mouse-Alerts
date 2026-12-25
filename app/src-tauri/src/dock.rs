@@ -146,9 +146,13 @@ pub fn dock_hide(app: AppHandle, session: String) {
     hide(&app, &session, true);
 }
 
-/// End `session`, wherever it runs. It stays in the history.
+/// End `session`, wherever it runs. It stays in the history. `for_good`: the user doesn't go on with it, so an agent that stays
+/// first notes what its next chat has to know. Not one that is busy: ending that is to stop it.
 #[tauri::command]
-pub async fn session_end(app: AppHandle, session: String) -> Result<(), String> {
+pub async fn session_end(app: AppHandle, session: String, for_good: Option<bool>) -> Result<(), String> {
+    if for_good == Some(true) && is_idle(&app, &session) {
+        let _ = crate::noting::save_notes(app.clone(), session.clone()).await;
+    }
     close(&app, &session).await?;
     crate::crew::ended(&app, &session);
     Ok(())

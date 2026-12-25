@@ -307,7 +307,7 @@ impl Presenter for TauriPresenter {
         if req.can_reply && req.kind == RequestKind::Notification && !req.has_background_tasks {
             crate::dock::finished(&self.app, req);
             crate::room::finished(&self.app, &req.session_id, &req.last_message);
-            if crate::room::has_told(&self.app, &req.session_id) {
+            if crate::room::has_told(&self.app, &req.session_id) || crate::noting::is_quiet(&self.app, &req.session_id) {
                 crate::dock::seen(&self.app, &req.session_id);
                 crate::news::saw_last(&self.app, &req.session_id);
             }
@@ -474,6 +474,10 @@ impl Presenter for TauriPresenter {
         Box::pin(async move {
             if req.kind == RequestKind::Notification && req.can_reply && crate::room::has_told(&app, &req.session_id) {
                 return Decision::Ask.into(); // the group chat shows it
+            }
+            if req.kind == RequestKind::Notification && req.can_reply && crate::noting::is_quiet(&app, &req.session_id) {
+                crate::noting::spoken_to(&app, &req.session_id);
+                return Decision::Ask.into();
             }
             {
                 let st = app.state::<crate::settings_window::AppState>();

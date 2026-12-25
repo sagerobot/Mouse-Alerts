@@ -489,7 +489,7 @@ function bubbleMenu(bubble: HTMLElement): void {
     }));
   if (!agent.resting && !agent.room) parts.push(choice("End session", "you find it under earlier chats", async () => {
     if (which === session) return void (await end() && homeOf(agent) && goHome(homeOf(agent)!));
-    invoke("session_end", { session: which }).then(refresh, (error) => tell(String(error), true));
+    invoke("session_end", { session: which, forGood: true }).then(refresh, (error) => tell(String(error), true));
   }, agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "Sure? End it"));
   openSheet(name(agent), ...parts);
   sheet.dataset.of = which;
@@ -606,10 +606,11 @@ async function makeDrawer(): Promise<boolean> {
     + "Look at what there is to launch, open or adjust here, put the few most useful things in, and tell me what they do.");
 }
 
-async function end(): Promise<boolean> {
-  tell("Ending it…");
+/** `forGood`: its next chat, if it is one that stays, begins without this one. */
+async function end(forGood = true): Promise<boolean> {
+  tell(forGood && homeOf(agentHere()) ? "Its notes are being saved, then it ends…" : "Ending it…");
   try {
-    await invoke("session_end", { session });
+    await invoke("session_end", { session, forGood });
     tell("");
     live = undefined;
     drawLive();
@@ -624,7 +625,7 @@ async function end(): Promise<boolean> {
 
 async function restart(inTerminal: boolean): Promise<void> {
   const [which, folder] = [session, last?.folder];
-  if (!folder || !await end() || session !== which) return;
+  if (!folder || !await end(false) || session !== which) return;
   if (inTerminal) openInTerminal();
   else await startOmp(folder, which);
 }
@@ -691,10 +692,36 @@ function projectIcon(which: string): HTMLElement[] {
 $("continue").addEventListener("click", () => { if (last?.folder) startOmp(last.folder, session); });
 $("in-terminal").addEventListener("click", openInTerminal);
 $("stale").querySelector("button")!.addEventListener("click", () => {
-  if (last?.home) goHome(last.home);
+  if (last?.home) nextChat(last.home);
   else if (last?.folder) startOmp(last.folder);
 });
-$("fresh").addEventListener("click", () => { if (last?.home) goHome(last.home); });
+$("fresh").addEventListener("click", () => { if (last?.home) nextChat(last.home); });
+
+/** Go on to a new chat with the agent of `home`. */
+function nextChat(home: Home): void {
+  goHome(home);
+  saveNotes(home);
+}
+
+/** The agents that are writing down what their next chat has to know. */
+const noting = new Set<string>();
+const NOTING = "Its notes are being saved, so the new chat knows what this one did. You can type already.";
+
+async function saveNotes(home: Home): Promise<void> {
+  if (noting.has(home)) return;
+  noting.add(home);
+  const say = (text: string, failed = false) => { if (view === home) homeNote(text, failed); };
+  const slow = window.setTimeout(() => say(NOTING), SLOW_MS); // most of the time there is nothing to save
+  try {
+    const saved = await invoke<boolean>("save_notes", { session: home });
+    say(saved ? "Its notes are saved." : "");
+  } catch (error) {
+    say(`Its notes couldn't be saved. ${error}`, true);
+  } finally {
+    window.clearTimeout(slow);
+    noting.delete(home);
+  }
+}
 
 // ---- the conversation ----
 
@@ -1196,7 +1223,7 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
   sending = true;
   const after = isNew ? 0 : items.length; // the agent can have it before we hear that it was sent
   if (isNew) isBusy = true;
-  tell(isNew ? "Starting a new chat…" : "Sending…");
+  tell(!isNew ? "Sending…" : noting.has(from) ? "It starts once its notes are saved…" : "Starting a new chat…");
   /** The page of the chat that has just begun, unless the user went somewhere else. */
   const enter = async () => {
     if (to === from || here() !== from) return;

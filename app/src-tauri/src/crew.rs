@@ -296,6 +296,7 @@ async fn start(app: &AppHandle, id: &str, opener: Option<&str>) -> Result<String
 /// Start a new chat with the one that `session` is of. Returns its session.
 #[tauri::command]
 pub async fn crew_start(app: AppHandle, session: String) -> Result<String, String> {
+    crate::noting::settled(&app, &session).await;
     let _turn = ONE_AT_A_TIME.lock().await;
     let m = of(&app, &session).ok_or("That agent is gone.")?;
     start(&app, &m.id, None).await

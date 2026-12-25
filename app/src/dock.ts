@@ -625,7 +625,7 @@ end.addEventListener("click", async () => {
     return;
   }
   say("Ending it…");
-  await invoke("session_end", { session: looking }).then(() => stopJotting(true), (error) => say(String(error), true));
+  await invoke("session_end", { session: looking, forGood: true }).then(() => stopJotting(true), (error) => say(String(error), true));
 });
 dock.addEventListener("contextmenu", (e) => {
   const session = bubbleAt(e)?.dataset.session;

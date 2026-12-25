@@ -24,6 +24,7 @@ mod labels;
 mod looks;
 mod media;
 mod news;
+mod noting;
 mod omp;
 mod pc;
 mod peacock;
@@ -338,6 +339,7 @@ pub fn run() {
         .manage(dock::Dock::default())
         .manage(chat::Chats::default())
         .manage(news::News::default())
+        .manage(noting::Noting::default())
         .manage(warm::Warm::default())
         .manage(crew::Crew::default())
         .manage(asked::Asked::default())
@@ -422,6 +424,7 @@ pub fn run() {
             voice::dictate,
             room::room_go_on,
             room::room_set,
+            noting::save_notes,
             pc::pc_start,
             pc::pc_notes,
             drawer::drawer,
