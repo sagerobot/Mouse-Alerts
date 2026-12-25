@@ -298,6 +298,21 @@ body { padding: 40px; box-sizing: border-box; }
 .ma-btn:active:not(:disabled) { transform: translateY(1px); }
 .ma-btn:disabled { opacity: .4; cursor: default; filter: none; transform: none; }
 
+/* Less common answers to an approval, below the buttons so that those stay put. */
+.ma-ways { display: flex; align-items: start; gap: 14px; margin: -5px 14px 10px; }
+.ma-way {
+  min-width: 0; padding: 4px 2px; border: 0; border-radius: var(--r-s); background: none; color: var(--ma-fg); opacity: .8;
+  font: inherit; font-size: calc(12.5px * var(--ma-text-scale)); text-align: left; cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ma-ways > .ma-way:last-child { flex: none; margin-left: auto; }
+.ma-way:hover { opacity: 1; text-decoration: underline; }
+.ma-way > span { margin-left: 6px; opacity: .7; font-family: var(--ma-mono); font-size: .92em; }
+:is(.ma-btn, .ma-way, .ma-reply)[hidden] { display: none; }
+.ma-box > .ma-why { margin-top: 11px; }
+/* Where the keyboard is, once the user came with it. */
+[data-keys] :is(.ma-box button):focus { outline: 3px solid var(--ma-fg); outline-offset: 2px; opacity: 1; }
+
 /* Manual media toggle: secondary to the primary OK — a small icon-only square, not a
    flex:1 full-width button, so it never competes with OK for the user's attention/click. */
 .ma-btn-media {

@@ -248,6 +248,8 @@ pre.ask-detail, .detail pre, .output { padding: 8px 10px; border-radius: var(--r
 /* Always in sight, also below a long form. */
 .ask-buttons { position: sticky; bottom: 0; display: flex; gap: 8px; margin: 2px 0 -12px; padding: 8px 14px 12px; background: var(--ma-bg); }
 .ask-buttons .ma-btn { min-height: 38px; padding: 8px; font-size: 1em; }
+.ask-buttons .ma-way { flex: none; padding-inline: 14px; }
+.ask .ma-why { margin-bottom: 6px; }
 .ask.ma-danger .ma-btn-allow { background: transparent; color: var(--ma-danger); box-shadow: inset 0 0 0 2px var(--ma-danger); }
 
 [data-theme="terminal"] main::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(rgba(0,0,0,0) 0 2px, rgba(0,0,0,.18) 2px 3px); }

@@ -1,4 +1,5 @@
 import { showMarkdown, type MessageHandlers } from "./markdown";
+import { sayWhy } from "./why";
 import { holdUntilRead, plainly } from "./careful";
 import { aboutForm, leadChip, programs, setLead, type About } from "./projects";
 import { diffLines, questionForm, sendWith, type Question } from "./question";
@@ -25,6 +26,8 @@ export type Ask = {
   reasons: string[];
   /** What saying yes for the rest of the session would allow; empty when that isn't offered. */
   forSession: string;
+  /** A no can come with a reason. */
+  takesReason?: boolean;
   /** It suggests lasting agents: `HireCard` in `protocol`. Without a `team` it is only one, from an older add-on. */
   hire?: Suggested & { why: string; team?: Suggested[] } | null;
   /** It wants to start on something in a chat of its own: `StartCard` in `protocol`. */
@@ -182,7 +185,14 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
       yes.push(always);
     }
     if (ask.dangerous) holdUntilRead(yes, command, DANGER_MS);
-    buttons.append(...yes, button("Deny", "ma-btn-deny", undefined, "deny"));
+    const deny = button("Deny", "ma-btn-deny", () => why.said(), "deny");
+    const why = sayWhy(deny, yes);
+    why.link.classList.add("ma-btn", "ma-btn-ask");
+    buttons.append(...yes, deny);
+    if (ask.takesReason) {
+      card.append(why.field);
+      buttons.append(why.link);
+    }
     card.append(note);
   }
   if (ask.inTerminal) card.append(element("div", "ask-who", "Answer it in its terminal, where it asks now."));

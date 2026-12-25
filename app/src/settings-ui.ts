@@ -77,6 +77,7 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
   },
   { id: "alerts", title: "Alerts and sound", hint: "When an alert shows", icon: "bell", color: "sp-c-ask", body:
       group("Alerts at your mouse", row("Answer questions in them", toggle("answer_from_box"), "Off: they show the question, and you answer in the terminal.") +
+        row("Go to one with the keyboard", select("alert_shortcut", [["Ctrl+Alt+Enter", "Ctrl+Alt+Enter"], ["Ctrl+Shift+Enter", "Ctrl+Shift+Enter"], ["Ctrl+Shift+Space", "Ctrl+Shift+Space"], ["", "Off"]]), "Then Enter presses the marked button, Tab goes to the next, and Esc closes it.") +
         row("Quiet during background work", toggle("suppress_on_background_tasks"), "No alert while an agent only waits for something it started.") +
         row("Alerts from helpers", toggle("subagent_alerts"), "Off: a helper that needs your OK only shows on its agent's bubble.")) +
       group("Sound", row("Volume", slider("sound_volume", 0, 1)) +

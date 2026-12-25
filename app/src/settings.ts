@@ -16,6 +16,7 @@ type Settings = {
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
   answerFromBox: boolean;
+  alertShortcut: string;
   agentChoices: boolean;
   turns: boolean; lightOnBattery: boolean; mostJobs: string; mostGames: string; tellOdd: boolean; safety: boolean;
   dock: boolean;
@@ -37,6 +38,7 @@ const CAMEL: Record<string, keyof Settings> = {
   launch_at_login: "launchAtLogin",
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
   answer_from_box: "answerFromBox",
+  alert_shortcut: "alertShortcut",
   agent_choices: "agentChoices",
   turns: "turns", light_on_battery: "lightOnBattery", most_jobs: "mostJobs", most_games: "mostGames", tell_odd: "tellOdd", safety: "safety",
   dock: "dock",

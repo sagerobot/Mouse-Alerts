@@ -959,6 +959,7 @@ export default function mouseAlerts(pi) {
 			summary: `${event.toolName} needs your OK`,
 			detail: shellCommand ?? full,
 			for_session: event.prompt.session ?? "",
+			takes_reason: true,
 			step: event.toolCallId ?? "",
 		};
 		if (!ctx.hasUI) return;
@@ -968,7 +969,12 @@ export default function mouseAlerts(pi) {
 		open.set(event.approvalId, insist({ ...request, kind: "approval" }, answer => {
 			open.delete(event.approvalId);
 			if (answer?.decision === "allow") ctx.resolveToolApproval(event.approvalId, answer.answers?.[0] === "session" ? "session" : "once");
-			else if (answer?.decision === "deny") ctx.resolveToolApproval(event.approvalId, "deny");
+			else if (answer?.decision === "deny") {
+				ctx.resolveToolApproval(event.approvalId, "deny");
+				// OMP takes only a yes or a no there, so the reason follows as a message.
+				const why = answer.answers?.[0]?.trim();
+				if (why) say(ctx, `I said no to this: ${request.summary}\n\n${why}`);
+			}
 		}));
 	});
 	pi.on("tool_approval_resolved", (event, ctx) => {

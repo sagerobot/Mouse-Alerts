@@ -75,6 +75,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
+        "alert_shortcut"          => { if let Some(s) = value.as_str()  { cfg.alert_shortcut = s.to_string(); } }
         "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
@@ -138,6 +139,7 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "gameMode": cfg.game_mode,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
+        "alertShortcut": cfg.alert_shortcut,
         "dock": cfg.dock,
         "dockMessages": cfg.dock_messages,
         "pcAgent": cfg.pc_agent,

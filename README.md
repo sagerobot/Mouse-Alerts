@@ -29,6 +29,9 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 - **Normal actions** get one line with **Approve** and **Deny**. A change to a file shows what goes and what comes, and a plan is there in full.
 - **Dangerous ones turn red**, show the whole command, and put **Deny** under your mouse, so a quick click does no harm. Approve waits a moment, until you have moved the mouse, and until a long command was scrolled to its end. That covers deleting files, databases or things in the cloud, rewriting git history, installing or publishing things, changing the system, and touching secrets or files outside the project. You can edit all four lists. Characters you couldn't see are shown, and turn an alert red too.
+- **Say why** below Deny sends the agent your reason along with the no, so it can go on the right way at once.
+- **Approve for this session** stops the same question for the rest of that chat. It says exactly what it allows, saves nothing for later, and isn't offered on a red alert.
+- **No mouse needed:** while an alert is up, **Ctrl+Alt+Enter** goes to it from any program. Then Enter presses the marked button (Approve, or Deny on a red one), Tab goes to the next one, and Esc closes the alert. Afterwards you are back where you were. Change the shortcut under Settings > Alerts and sound.
 - **Connected tools can ask you something too:** a form to fill in, or a page to open to sign in.
 - **Your click answers the alert you clicked.** An alert ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
 - **It never approves anything by itself.** If the app isn't running or something breaks, the normal terminal prompt takes over.

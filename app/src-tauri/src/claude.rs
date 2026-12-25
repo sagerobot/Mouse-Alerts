@@ -85,24 +85,6 @@ pub struct Claude {
     out: Out,
 }
 
-/// What `change` to the permissions means, or `None` for one we don't offer.
-fn allows(change: &Value) -> Option<String> {
-    match text(&change["type"]) {
-        "addRules" if change["behavior"] == "allow" => {
-            let rules = change["rules"].as_array()?.iter().map(|r| match r["ruleContent"].as_str() {
-                Some(content) => format!("{} {content}", text(&r["toolName"])),
-                None => text(&r["toolName"]).to_string(),
-            });
-            Some(rules.collect::<Vec<_>>().join(", "))
-        }
-        "addDirectories" => {
-            Some(format!("working in {}", change["directories"].as_array()?.iter().map(text).collect::<Vec<_>>().join(", ")))
-        }
-        "setMode" if change["mode"] == "acceptEdits" => Some("changing files".into()),
-        _ => None,
-    }
-}
-
 impl Claude {
     pub fn new(setup: Setup, key: &str) -> Self {
         Self {
@@ -250,12 +232,7 @@ impl Claude {
             self.open.push(open);
             return;
         }
-        let offered = asked["permission_suggestions"].as_array().into_iter().flatten().filter_map(|s| Some((s, allows(s)?)));
-        let (changes, means): (Vec<Value>, Vec<String>) = offered.map(|(s, means)| {
-            let mut change = s.clone();
-            change["destination"] = json!("session"); // never for good: that would end up in the user's settings
-            (change, means)
-        }).unzip();
+        let (changes, means) = protocol::permission::for_session(&asked["permission_suggestions"]);
         open.session = changes;
         let detail = ["command", "file_path", "notebook_path", "path", "url", "plan"].iter().find_map(|k| input[*k].as_str()).map_or_else(|| format!("{input:#}"), String::from);
         let summary = match (tool, input["description"].as_str()) {
@@ -266,7 +243,7 @@ impl Claude {
             ("WebFetch", _) => "Claude Code wants to open a web page".into(),
             _ => format!("Claude Code wants to use {}", tool.trim_start_matches("mcp__").replace("__", ": ").replace('_', " ")),
         };
-        self.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": means.join("; "), "helper": helper,
+        self.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": means, "helper": helper,
             "diff": protocol::change::claude(tool, input), "plan": tool == "ExitPlanMode" }));
         self.open.push(open);
     }
@@ -340,7 +317,8 @@ impl Claude {
             match text(&frame["decision"]) {
                 "session" => json!({ "behavior": "allow", "updatedInput": input, "updatedPermissions": session }),
                 "allow" => json!({ "behavior": "allow", "updatedInput": input }),
-                _ => json!({ "behavior": "deny", "message": "The user said no. Don't try to get there another way; ask how they want to go on." }),
+                _ => json!({ "behavior": "deny", "message": frame["reason"].as_str().map_or_else(
+                    || "The user said no. Don't try to get there another way; ask how they want to go on.".into(), protocol::said_no) }),
             }
         };
         self.out.agent(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": id, "response": decision } }));
@@ -547,6 +525,9 @@ mod tests {
         c.heard(ask("Write", json!({ "file_path": "a.txt", "content": "x" }), Value::Null));
         c.asked(json!({ "type": "extension_ui_response", "id": "q1", "decision": "deny" }));
         assert_eq!(sent(&mut c).0[0]["response"]["response"]["behavior"], "deny");
+        c.heard(ask("Write", json!({ "file_path": "a.txt", "content": "x" }), Value::Null));
+        c.asked(json!({ "type": "extension_ui_response", "id": "q1", "decision": "deny", "reason": "Put it in docs" }));
+        assert_eq!(sent(&mut c).0[0]["response"]["response"]["message"], "The user said no, and wrote: Put it in docs");
 
         // It thought better of it, or was stopped.
         c.heard(ask("Write", json!({ "file_path": "a.txt" }), Value::Null));

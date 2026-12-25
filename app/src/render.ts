@@ -1,6 +1,7 @@
 import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 import { answersFor, gist } from "./gist";
 import { holdUntilRead, plainly } from "./careful";
+import { sayWhy } from "./why";
 import { pictureButton, type Picture } from "./picture";
 import { diffLines, questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
 
@@ -20,6 +21,10 @@ export type Payload = {
   yes?: string;
   /** The questions can be turned down as a whole. */
   canRefuse?: boolean;
+  /** What a yes for the rest of the session would allow; empty when that isn't offered. */
+  forSession?: string;
+  /** A no can come with a reason. */
+  takesReason?: boolean;
   dangerous: boolean;
   reasons: string[];
   category?: string;
@@ -59,6 +64,8 @@ export type ReplyHandlers = MessageHandlers & {
   send: (text: string, pictures: string[]) => Promise<void>;
   /** Called when the reply is started, edited or left. `active`: don't close the box on the user. */
   draft?: (draft: Draft, active: boolean) => void;
+  /** The user is writing something else in the box, so don't close it on them. */
+  busy?: (active: boolean) => void;
   /** What was already written before an approval took the box over. */
   initial?: Draft;
   /** Save a picture for the agent. Rejects when it isn't one. */
@@ -124,7 +131,8 @@ function svgIcon(key: string): string {
 
 export function renderBox(
   p: Payload,
-  onDecision: (d: "allow" | "deny" | "ask") => void,
+  /** `answers`: "session" with a yes for the rest of it, or why not. */
+  onDecision: (d: "allow" | "deny" | "ask", answers?: string[]) => void,
   onEngage?: () => void | Promise<void>,
   onAnswer?: (answers: string[]) => Promise<void>,
   onToggleMedia?: () => void | Promise<void>,
@@ -213,7 +221,7 @@ export function renderBox(
   if (p.kind === "notification" || p.kind === "question") {
     const answer = p.kind === "question" && p.questions?.length
       ? questionForm(box, p.questions, p.answerable && onAnswer
-        ? { send: onAnswer, started: () => reply?.draft?.({ text: "", pictures: [] }, true) } : undefined, reply)
+        ? { send: onAnswer, started: () => reply?.busy?.(true) } : undefined, reply)
       : p.canReply && reply ? replyForm(box, p, reply) : null;
     const ok = button("ask", p.kind !== "question" ? "OK" : p.background ? "Later" : answer ? "In terminal" : "Answer in terminal");
     ok.addEventListener("click", async () => {
@@ -253,9 +261,32 @@ export function renderBox(
   if (p.dangerous) {
     holdUntilRead([approve], box.querySelector("pre.ma-detail:not(.diff)"), 1000, true);
   }
+  const others = [approve];
+  const ways = document.createElement("div");
+  ways.className = "ma-ways";
+  // A dangerous one is answered each time.
+  if (p.forSession && !p.dangerous) {
+    const always = document.createElement("button");
+    always.className = "ma-way";
+    always.append("Approve for this session", Object.assign(document.createElement("span"), { textContent: p.forSession }));
+    always.title = `Don't ask again in this session: ${p.forSession}`;
+    always.addEventListener("click", () => onDecision("allow", ["session"]));
+    others.push(always);
+    ways.append(always);
+  }
+  const why = sayWhy(deny, others, (open) => { reply?.busy?.(open); reply?.resized?.(); });
+  if (p.takesReason) {
+    box.append(why.field);
+    ways.append(why.link); // each below its own button
+  }
   approve.addEventListener("click", () => onDecision("allow"));
-  deny.addEventListener("click", () => onDecision("deny"));
+  deny.addEventListener("click", () => {
+    const said = why.said();
+    if (said.length) onDecision("deny", said);
+    else onDecision("deny");
+  });
   box.appendChild(actions([approve, deny])); // Approve always first.
+  if (ways.childElementCount) box.append(ways);
   return box;
 }
 

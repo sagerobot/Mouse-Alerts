@@ -135,6 +135,14 @@ the same problem; there the session's next status closes the box (see "The dock"
 and for a long command to be scrolled to its end. Characters nobody would see are shown as `U+202E`, and are a reason for red (`is_hidden`).
 A default list in `classify` that changes needs its old version in `upgrade_unedited`, since every list is saved in `config.toml`.
 
+**More than yes or no** goes in `Response.answers`: `SESSION` with a yes, the user's reason with a no (`Response::reason`, `why.ts`). Only offered
+where it arrives: `Request.takes_reason`, `for_session`. Claude Code takes the reason in its hook's `message` and a yes for the session as
+`updatedPermissions` (`protocol::permission`, always `destination: session`); Codex's hook takes the reason, and refuses permissions. The others
+get the reason as a message right after (`why_not` in `omp.rs`, and the OMP extension).
+
+**Keyboard** (`keys.rs`, `keys.ts`): the shortcut is only registered while an alert is up, and only goes to it; it never answers. It acts on
+release, and Esc only counts once the user went in, since a new window can get the keyboard by accident.
+
 **Cards:** OMP's `<booldeck>` arrives as questions with `card` set; when all are cards, `deck.ts` shows them as a stack to swipe. The
 answer to each is the label of its side, or `skipped`, with the user's note behind it.
 

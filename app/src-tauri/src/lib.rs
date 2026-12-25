@@ -1,3 +1,5 @@
+#![recursion_limit = "256"] // the settings and the alert are long `json!` lists
+
 use std::sync::Arc;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
@@ -20,6 +22,7 @@ mod files;
 mod hook_setup;
 pub mod host;
 mod icons;
+mod keys;
 mod labels;
 mod looks;
 mod media;
@@ -337,6 +340,8 @@ pub fn run() {
         .manage(Pending::default())
         .manage(viewer::Viewer::default())
         .manage(dock::Dock::default())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .manage(keys::Keys::default())
         .manage(chat::Chats::default())
         .manage(news::News::default())
         .manage(noting::Noting::default())

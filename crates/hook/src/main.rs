@@ -123,6 +123,7 @@ fn parse_hook_input(v: &Value) -> Request {
 
 /// The tool with which Claude Code asks whether it may start on its plan.
 const PLAN: &str = "ExitPlanMode";
+const QUESTION: &str = "AskUserQuestion";
 
 /// A tool server asks the user something: the form for it.
 fn form_of(v: &Value) -> Form {
@@ -155,22 +156,32 @@ fn open_page(url: &str) {
 ///
 /// An answered question is an `allow` whose `updatedInput` is the tool's own `input` plus `answers`,
 /// by question text: Claude Code then doesn't ask it again in the terminal. A plan needs its `input` back too.
-fn response_to_output(resp: &Response, tool: &str, input: &Value) -> Option<Value> {
+/// `suggested` is what Claude Code would allow for a yes that covers the session.
+fn response_to_output(resp: &Response, tool: &str, input: &Value, suggested: &Value) -> Option<Value> {
     let behavior = match resp.decision {
         Decision::Allow => "allow",
         Decision::Deny => "deny",
         Decision::Ask => return None, // fall through to the terminal prompt
     };
     let mut decision = json!({ "behavior": behavior });
-    if !resp.answers.is_empty() {
+    if resp.decision == Decision::Deny {
+        if let Some(reason) = resp.reason() {
+            decision["message"] = json!(protocol::said_no(reason));
+        }
+    } else if tool == QUESTION && !resp.answers.is_empty() {
         let mut updated = input.clone();
         updated["answers"] = input["questions"].as_array().map(Vec::as_slice).unwrap_or_default().iter()
             .zip(&resp.answers)
             .map(|(q, answer)| (q["question"].as_str().unwrap_or("").to_string(), json!(answer)))
             .collect();
         decision["updatedInput"] = updated;
-    } else if tool == PLAN && resp.decision == Decision::Allow {
-        decision["updatedInput"] = input.clone();
+    } else {
+        if tool == PLAN {
+            decision["updatedInput"] = input.clone();
+        }
+        if resp.is_for_session() {
+            decision["updatedPermissions"] = json!(protocol::permission::for_session(suggested).0);
+        }
     }
     Some(json!({
         "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision }
@@ -524,13 +535,16 @@ fn main() {
     let req = Request {
         program: match provider { Provider::Claude => "Claude Code", Provider::Codex => "Codex" }.into(),
         started_by: foreground::hook_started_by(),
+        // Codex suggests nothing, and refuses an answer that has permissions in it.
+        for_session: match provider { Provider::Claude => protocol::permission::for_session(&v["permission_suggestions"]).1, Provider::Codex => String::new() },
+        takes_reason: true,
         ..parse_hook_input(&v)
     };
     let resp = ask_daemon(&req);
-    let note = if resp.answers.is_empty() { format!("{:?}", resp.decision) } else { "Answered".into() };
+    let note = if resp.answers.is_empty() || req.kind == RequestKind::Approval { format!("{:?}", resp.decision) } else { "Answered".into() };
     log_invocation(&format!("tool={} project={} decision={note}", req.tool, req.project));
     // Ask => print nothing (defer to the interactive prompt). Allow/Deny => emit the JSON.
-    if let Some(out) = response_to_output(&resp, &req.tool, &v["tool_input"]) {
+    if let Some(out) = response_to_output(&resp, &req.tool, &v["tool_input"], &v["permission_suggestions"]) {
         let _ = writeln!(std::io::stdout(), "{out}");
     }
 }
@@ -656,7 +670,7 @@ mod tests {
 
     #[test]
     fn allow_maps_to_permissionrequest_allow() {
-        let out = response_to_output(&Decision::Allow.into(), "Bash", &json!({})).expect("allow emits JSON");
+        let out = response_to_output(&Decision::Allow.into(), "Bash", &json!({}), &Value::Null).expect("allow emits JSON");
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
         assert_eq!(out["hookSpecificOutput"]["decision"], json!({ "behavior": "allow" }));
     }
@@ -668,7 +682,7 @@ mod tests {
             { "question": "Which days?", "header": "Days", "options": [], "multiSelect": true },
         ]});
         let resp = Response { decision: Decision::Allow, answers: vec!["SQLite".into(), "Mon, Tue".into()] };
-        let out = response_to_output(&resp, "AskUserQuestion", &input).unwrap();
+        let out = response_to_output(&resp, "AskUserQuestion", &input, &Value::Null).unwrap();
         let decision = &out["hookSpecificOutput"]["decision"];
         assert_eq!(decision["behavior"], "allow");
         assert_eq!(decision["updatedInput"]["questions"], input["questions"]);
@@ -677,15 +691,33 @@ mod tests {
 
     #[test]
     fn deny_maps_to_permissionrequest_deny() {
-        let out = response_to_output(&Decision::Deny.into(), "Bash", &json!({})).expect("deny emits JSON");
+        let out = response_to_output(&Decision::Deny.into(), "Bash", &json!({}), &Value::Null).expect("deny emits JSON");
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
         assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "deny");
     }
 
     #[test]
+    fn a_reason_and_a_yes_for_the_session_reach_claude() {
+        let decided = |decision, answer: &str, tool: &str, suggested: &Value| {
+            let resp = Response { decision, answers: vec![answer.into()] };
+            response_to_output(&resp, tool, &json!({ "plan": "x" }), suggested).unwrap()["hookSpecificOutput"]["decision"].clone()
+        };
+        assert_eq!(decided(Decision::Deny, " use staging ", "Bash", &Value::Null), json!({ "behavior": "deny", "message": "The user said no, and wrote: use staging" }));
+        assert_eq!(decided(Decision::Deny, "  ", "Bash", &Value::Null), json!({ "behavior": "deny" }));
+        // Only for this session, and never a mode that asks for nothing.
+        let suggested = json!([
+            { "type": "addRules", "behavior": "allow", "rules": [{ "toolName": "Bash", "ruleContent": "npm test:*" }], "destination": "localSettings" },
+            { "type": "setMode", "mode": "bypassPermissions", "destination": "session" },
+        ]);
+        let rule = json!([{ "type": "addRules", "behavior": "allow", "rules": [{ "toolName": "Bash", "ruleContent": "npm test:*" }], "destination": "session" }]);
+        assert_eq!(decided(Decision::Allow, "session", "Bash", &suggested), json!({ "behavior": "allow", "updatedPermissions": rule }));
+        assert_eq!(decided(Decision::Allow, "session", PLAN, &suggested), json!({ "behavior": "allow", "updatedInput": { "plan": "x" }, "updatedPermissions": rule }));
+    }
+
+    #[test]
     fn ask_emits_no_output_so_terminal_prompt_shows() {
         // PermissionRequest has no "ask" behavior: deferring means writing nothing.
-        assert!(response_to_output(&Decision::Ask.into(), "Bash", &json!({})).is_none());
+        assert!(response_to_output(&Decision::Ask.into(), "Bash", &json!({}), &Value::Null).is_none());
     }
 
     #[test]
@@ -693,8 +725,8 @@ mod tests {
         let input = json!({ "plan": "# Do it", "planFilePath": "x.md" });
         let req = parse_hook_input(&json!({ "tool_name": "ExitPlanMode", "cwd": "/p", "tool_input": input }));
         assert_eq!((req.plan, req.detail.as_str()), (true, "# Do it"));
-        assert_eq!(response_to_output(&Decision::Allow.into(), PLAN, &input).unwrap()["hookSpecificOutput"]["decision"], json!({ "behavior": "allow", "updatedInput": input }));
-        assert!(response_to_output(&Decision::Deny.into(), PLAN, &input).unwrap()["hookSpecificOutput"]["decision"]["updatedInput"].is_null());
+        assert_eq!(response_to_output(&Decision::Allow.into(), PLAN, &input, &Value::Null).unwrap()["hookSpecificOutput"]["decision"], json!({ "behavior": "allow", "updatedInput": input }));
+        assert!(response_to_output(&Decision::Deny.into(), PLAN, &input, &Value::Null).unwrap()["hookSpecificOutput"]["decision"]["updatedInput"].is_null());
     }
 
     #[test]

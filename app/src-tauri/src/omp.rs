@@ -608,6 +608,7 @@ fn approval(omp: &Omp, dialog: &Value) -> Request {
     let text = |key: &str| dialog[key].as_str().unwrap_or_default().to_string();
     Request {
         kind: RequestKind::Approval, session_id: omp.session(), tool: text("tool"), summary: text("summary"), detail: text("detail"),
+        takes_reason: dialog["url"].is_null(), // that one is a page to open
         for_session: text("session"), helper: text("helper"), diff: text("diff"), plan: dialog["plan"] == true, yes: text("yes"),
         project: project_name(&omp.folder), patient: true,
         project_dir: crate::icons::root(Path::new(&omp.folder)).to_string_lossy().into_owned(), ..Default::default()
@@ -617,12 +618,23 @@ fn approval(omp: &Omp, dialog: &Value) -> Request {
 /// What to tell it when the user has answered that; nothing if they haven't.
 fn decided(dialog: &Value, response: &protocol::Response) -> Option<Value> {
     let decision = match response.decision {
-        Decision::Allow if response.answers.first().is_some_and(|a| a == "session") => "session",
+        Decision::Allow if response.is_for_session() => "session",
         Decision::Allow => "allow",
         Decision::Deny => "deny",
         Decision::Ask => return None,
     };
-    Some(json!({ "type": "extension_ui_response", "id": dialog["id"], "decision": decision }))
+    let mut reply = json!({ "type": "extension_ui_response", "id": dialog["id"], "decision": decision });
+    if let Some(reason) = response.reason() {
+        reply["reason"] = json!(reason);
+    }
+    Some(reply)
+}
+
+/// The user's reason for a no, as a message to an agent that only takes a yes or a no there.
+fn why_not(request: &Request, reason: &str) -> String {
+    let what = if request.summary.is_empty() { &request.tool } else { &request.summary };
+    let who = if request.helper.is_empty() { String::new() } else { format!(" of your helper {}", request.helper) };
+    format!("I said no to this{who}: {what}\n\n{reason}")
 }
 
 fn project_name(folder: &str) -> String {
@@ -746,6 +758,13 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
                 }
                 let _ = asker.to.send(reply.to_string());
                 answered(&to, &asker);
+                // Claude Code gets the reason with the no.
+                if let Some(reason) = reply["reason"].as_str().filter(|_| asker.kind.is_none_or(|k| k.id != "claude")) {
+                    if let Err(e) = asker.call("prompt", json!({ "message": why_not(&request, reason), "streamingBehavior": "steer" }), ANSWER).await {
+                        asker.live.lock().unwrap().note(&format!("It got your no, but not what you wrote. {e}"), true);
+                        asker.changed.notify_one();
+                    }
+                }
             });
             omp.asking.lock().unwrap().insert(id, task);
             report(app, omp, AgentState::Waiting);

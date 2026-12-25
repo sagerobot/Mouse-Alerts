@@ -322,6 +322,38 @@ describe("renderBox", () => {
     expect(primaryButton(el)).toBe(el.querySelector('[data-action="deny"]'));
   });
 
+  it("a no can say why, and a yes can go for the session", () => {
+    const [onDecision, busy] = [vi.fn(), vi.fn()];
+    const show = (more: Partial<Payload>) => {
+      const el = renderBox({ ...base, takesReason: true, forSession: "Bash npm test:*", ...more }, onDecision, undefined, undefined, undefined, { send: async () => {}, busy });
+      document.body.replaceChildren(el);
+      return { el, field: el.querySelector<HTMLTextAreaElement>(".ma-why")!, ways: [...el.querySelectorAll<HTMLButtonElement>(".ma-way")],
+        allow: el.querySelector<HTMLButtonElement>(".ma-btn-allow")!, deny: el.querySelector<HTMLButtonElement>(".ma-btn-deny")! };
+    };
+    const press = (at: HTMLElement, key: string) => at.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    let b = show({});
+    b.ways[0].click();
+    expect(onDecision).toHaveBeenLastCalledWith("allow", ["session"]);
+    b.deny.click();
+    expect(onDecision).toHaveBeenLastCalledWith("deny");
+
+    b = show({});
+    b.ways[1].click();
+    expect([b.field.hidden, b.allow.hidden, b.ways[0].hidden, busy.mock.lastCall]).toEqual([false, true, true, [true]]);
+    b.field.value = " use staging ";
+    const outer = vi.fn();
+    document.addEventListener("keydown", outer, { once: true });
+    press(b.field, "Escape"); // only out of the field
+    expect([outer.mock.calls.length, b.field.hidden, b.allow.hidden, b.deny.textContent, busy.mock.lastCall]).toEqual([0, true, false, "Deny", [false]]);
+    document.removeEventListener("keydown", outer);
+    b.ways[1].click();
+    press(b.field, "Enter");
+    expect(onDecision).toHaveBeenLastCalledWith("deny", ["use staging"]);
+
+    expect(show({ dangerous: true }).ways.length).toBe(1); // each dangerous one is asked
+    expect(show({ takesReason: false, forSession: "" }).el.querySelector(".ma-ways, .ma-why")).toBeNull();
+  });
+
   it("Approve on a dangerous one waits for the end of the command and a real move of the mouse", () => {
     vi.useFakeTimers();
     const el = renderBox({ ...base, dangerous: true, reasons: ["x"], detail: "a\u202eb" }, () => {});

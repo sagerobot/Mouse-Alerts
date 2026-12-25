@@ -4,6 +4,7 @@ use std::io::{self, Read, Write};
 
 pub mod change;
 pub mod form;
+pub mod permission;
 
 pub const PIPE_NAME: &str = r"\\.\pipe\mouse-alerts";
 
@@ -68,6 +69,9 @@ pub struct Request {
     /// An approval that can also cover the rest of the session: what that would allow.
     #[serde(default)]
     pub for_session: String,
+    /// An approval whose no can come with the user's reason, in [`Response::answers`].
+    #[serde(default)]
+    pub takes_reason: bool,
     /// An approval that changes files: how, with `+`, `-` or a space in front of each line.
     #[serde(default)]
     pub diff: String,
@@ -338,8 +342,28 @@ pub enum Decision {
 pub struct Response {
     pub decision: Decision,
     /// The user's answer to each of the request's questions; empty when they didn't answer here.
+    /// For an approval: [`SESSION`] with a yes for the rest of the session, or why not with a no.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<String>,
+}
+
+/// In the answers of a yes: it goes for the rest of the session.
+pub const SESSION: &str = "session";
+
+impl Response {
+    pub fn is_for_session(&self) -> bool {
+        self.decision == Decision::Allow && self.answers.first().is_some_and(|a| a == SESSION)
+    }
+
+    /// Why the user said no, if they wrote that.
+    pub fn reason(&self) -> Option<&str> {
+        self.answers.first().map(|a| a.trim()).filter(|a| self.decision == Decision::Deny && !a.is_empty())
+    }
+}
+
+/// How Claude Code and Codex hear of that.
+pub fn said_no(reason: &str) -> String {
+    format!("The user said no, and wrote: {reason}")
 }
 
 impl From<Decision> for Response {

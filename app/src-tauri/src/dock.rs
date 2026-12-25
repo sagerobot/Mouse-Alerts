@@ -271,7 +271,7 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
     let about = if req.helper.is_empty() { about.to_string() } else { format!("{} (a helper) asks: {about}", req.helper) };
     let whole = json!({
         "alert": alert, "kind": req.kind, "helper": req.helper, "tool": req.tool, "summary": req.summary, "detail": req.detail,
-        "diff": req.diff, "plan": req.plan, "yes": req.yes, "canRefuse": req.can_refuse, "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire, "start": req.start,
+        "diff": req.diff, "plan": req.plan, "yes": req.yes, "canRefuse": req.can_refuse, "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "takesReason": req.takes_reason, "hire": req.hire, "start": req.start,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
         alert, session: req.session_id.clone(), run: run_by(app, &req.agent_id).map(|_| req.agent_id.clone()).unwrap_or_default(), kind: req.kind, step: req.step.clone(), patient: req.patient, about: about.chars().take(200).collect(), whole,

@@ -11,6 +11,7 @@ import { micButton } from "./voice";
 import { popFrom } from "./zoom";
 import { rightClickPastes } from "./paste";
 import { linkMenu } from "./link-menu";
+import { alertKeys, startKeys } from "./keys";
 
 const openLink = (url: string) => { invoke("open_link", { url }); };
 const showPlace = (path: string) => { invoke("show_place", { path }).catch(console.error); };
@@ -37,6 +38,19 @@ listen<{ theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithf
 
 // The box on the screen, or the last one that was.
 let current: { box: HTMLElement; payload: Payload } | null = null;
+
+// The user went into it, with the mouse or the keyboard.
+let isIn = false;
+document.addEventListener("pointerdown", () => {
+  isIn = true;
+  document.documentElement.removeAttribute("data-keys");
+}, true);
+listen("ma://keys", () => {
+  if (!current) return;
+  isIn = true;
+  startKeys(current.box);
+});
+alertKeys(() => isIn, () => { if (current) invoke("submit_decision", { id: current.payload.id, decision: "ask" }); });
 
 listen<RetargetEvent>("ma://retarget", (e) => {
   if (!current || !retarget(current.box, current.payload, e.payload, messageHandlers(current.payload.id))) return;
@@ -94,13 +108,14 @@ listen<Payload>("ma://show", async (e) => {
   if (unsent) setDraft(unsent, true);
   const box = renderBox(
     e.payload,
-    (d) => invoke("submit_decision", { id, decision: d }),
+    (d, answers) => invoke("submit_decision", { id, decision: d, answers }),
     () => invoke("engage_alert"),
     (answers) => invoke("submit_answers", { id, answers }),
     () => invoke("toggle_media"),
     {
       send: (text, pictures) => invoke("submit_reply", { id, text, pictures }),
       draft: setDraft,
+      busy: (drafting) => invoke("set_drafting", { id, drafting }),
       initial: unsent,
       attach,
       mic: micButton,
@@ -110,6 +125,8 @@ listen<Payload>("ma://show", async (e) => {
   dragByBand(box, (x, y) => invoke("drag_box", { id, x, y }));
   const allowClicks = guardClicks(box);
   current = { box, payload: e.payload };
+  isIn = false;
+  document.documentElement.removeAttribute("data-keys");
   document.documentElement.toggleAttribute("data-voice", !!e.payload.voice);
   applySettings({ theme: e.payload.theme || "default", textScale: e.payload.textScale, reduceMotion: e.payload.reduceMotion, themeFaithful: e.payload.themeFaithful });
   if (e.payload.playSound) playChime(e.payload.soundChime, e.payload.soundVolume);

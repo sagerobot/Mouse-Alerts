@@ -59,8 +59,8 @@ struct ActiveBox {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Verdict {
     Decision(Decision),
-    /// The user's answer to each question.
-    Answered(Vec<String>),
+    /// The user's answers to its questions, or more than a yes or no.
+    Answered(Response),
     /// The user's reply was handed to the session.
     Replied,
     /// The session was given a prompt, or its answer, somewhere else.
@@ -211,6 +211,7 @@ impl Drop for BoxCleanup {
         let app = self.app.clone();
         let _ = self.app.run_on_main_thread(move || {
             if let Some(win) = app.get_webview_window("box") {
+                crate::keys::leave(&app, &win);
                 let _ = win.hide();
             }
             crate::viewer::box_closed(&app);
@@ -613,7 +614,7 @@ async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64,
                 is_parked = true;
             }
             Outcome::Decided(d) => return d.into(),
-            Outcome::Answered(answers) => return Response { decision: Decision::Allow, answers },
+            Outcome::Answered(response) => return response,
             Outcome::Deferred | Outcome::Withdrawn | Outcome::Replied => return Decision::Ask.into(),
             Outcome::Preempted => {} // back in line, behind the approval
         }
@@ -701,8 +702,8 @@ fn is_ours(app: &AppHandle, hwnd: isize) -> bool {
 enum Outcome {
     /// The user replied to the agent from the box.
     Replied,
-    /// The user answered its questions.
-    Answered(Vec<String>),
+    /// The user answered its questions, or said more than yes or no.
+    Answered(Response),
     /// The user clicked something.
     Decided(Decision),
     /// It was answered somewhere else.
@@ -722,12 +723,10 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     let keep_spotify = cfg.keep_spotify_playing;
 
     // Capture the window the user is on (e.g. a fullscreen video) before our box can steal focus,
-    // for a later Esc on engage. Only for the kinds with an OK button that can engage.
+    // for a later Esc on engage, and to go back there once they have typed something.
     {
         let st = app.state::<crate::settings_window::AppState>();
-        let qualifying = matches!(req.kind, RequestKind::Notification | RequestKind::Question);
-        *st.engage_hwnd.lock().unwrap() =
-            if qualifying { foreground::foreground_window_handle().filter(|h| !is_ours(app, *h)) } else { None };
+        *st.engage_hwnd.lock().unwrap() = foreground::foreground_window_handle().filter(|h| !is_ours(app, *h));
         // "Heading to the terminal": set below only if this box ends in OK or VS Code focus.
         st.stay_paused_on_hide.store(false, Ordering::Relaxed);
     }
@@ -774,6 +773,8 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         "plan":         req.plan,
         "yes":          req.yes,
         "canRefuse":    req.can_refuse,
+        "forSession":   req.for_session,
+        "takesReason":  req.takes_reason,
         "questions":    req.questions,
         "dangerous":    class.dangerous,
         "reasons":      class.reasons,
@@ -810,7 +811,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
         verdict = decided => match verdict {
             Ok(Verdict::Decision(d)) => Outcome::Decided(d),
             Ok(Verdict::Replied) => Outcome::Replied,
-            Ok(Verdict::Answered(answers)) => Outcome::Answered(answers),
+            Ok(Verdict::Answered(response)) => Outcome::Answered(response),
             Ok(Verdict::Withdrawn) | Err(_) => Outcome::Withdrawn,
         },
         _ = async { permit.preempted().await; until_not_typing(app, id).await } => Outcome::Preempted,
@@ -951,6 +952,7 @@ pub fn box_ready(app: AppHandle, id: u64, anchor_x: f64, anchor_y: f64) {
         let _ = win.show();
         let _ = win.set_always_on_top(true);
         crate::verify_box_on_screen(&app, &win);
+        crate::keys::offer(&app);
         pending.mark_shown(id);
     } else {
         crate::boxlog::log("box_ready: no box window exists");
@@ -1069,7 +1071,7 @@ pub fn load_picture(app: AppHandle, id: u64, path: String) -> Result<tauri::ipc:
 #[tauri::command]
 pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<String>) -> Result<(), String> {
     if id == TEST_BOX_ID {
-        submit_decision(app, id, "ask".into()); // the preview has nobody to answer: just close
+        submit_decision(app, id, "ask".into(), None); // the preview has nobody to answer: just close
         return Ok(());
     }
     let (waiting, replies) = {
@@ -1095,14 +1097,14 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
 #[tauri::command]
 pub fn submit_answers(app: AppHandle, id: u64, answers: Vec<String>) -> Result<(), String> {
     if id == TEST_BOX_ID {
-        submit_decision(app, id, "ask".into());
+        submit_decision(app, id, "ask".into(), None);
         return Ok(());
     }
     let pending = app.state::<Pending>();
     if pending.is_active(id) {
         return_focus(&app); // while the box is still up: only the window in front may pass it on
     }
-    if pending.decide(id, Verdict::Answered(answers)) { Ok(()) } else { Err("That question has already closed.".into()) }
+    if pending.decide(id, Verdict::Answered(Response { decision: Decision::Allow, answers })) { Ok(()) } else { Err("That question has already closed.".into()) }
 }
 
 /// Go back to the window the user was on when the box appeared.
@@ -1114,22 +1116,30 @@ fn return_focus(app: &AppHandle) {
 }
 
 /// Tauri command called by the frontend when the user clicks Approve / Deny / Dismiss.
-/// `decision` is one of "allow", "deny", or "ask"; `id` is the alert the button belonged to.
+/// `decision` is one of "allow", "deny", or "ask"; `id` is the alert the button belonged to. `answers`: as in `Response`.
 #[tauri::command]
-pub fn submit_decision(app: AppHandle, id: u64, decision: String) {
+pub fn submit_decision(app: AppHandle, id: u64, decision: String, answers: Option<Vec<String>>) {
     let d = match decision.as_str() {
         "allow" => Decision::Allow,
         "deny" => Decision::Deny,
         _ => Decision::Ask,
     };
     let pending = app.state::<Pending>();
-    if pending.decide(id, Verdict::Decision(d)) {
+    let verdict = match answers.filter(|a| !a.is_empty()) {
+        Some(answers) => Verdict::Answered(Response { decision: d, answers }),
+        None => Verdict::Decision(d),
+    };
+    if d == Decision::Deny && matches!(verdict, Verdict::Answered(_)) && pending.is_active(id) {
+        return_focus(&app); // they typed in it
+    }
+    if pending.decide(id, verdict) {
         return;
     }
     if pending.is_busy() {
         crate::boxlog::log(&format!("submit: ignored a click on alert {id}, no longer in the box"));
     } else if let Some(win) = app.get_webview_window("box") {
         // Nothing is waiting (e.g. the "Test box" preview), so any click just closes the box.
+        crate::keys::leave(&app, &win);
         let _ = win.hide();
     }
 }

@@ -7,17 +7,17 @@ const q = (question: string, labels: string[], more: Partial<Question> = {}): Qu
 
 function show(questions: Question[], more: Partial<Payload> = {}, send = vi.fn(async (_: string[]) => {})) {
   const onDecision = vi.fn();
-  const draft = vi.fn();
+  const busy = vi.fn();
   const box = renderBox({
     id: 1, kind: "question", project: "p", tool: "AskUserQuestion", summary: "", detail: "",
     dangerous: false, reasons: [], answerable: true, questions, ...more,
-  }, onDecision, undefined, send, undefined, { send: async () => {}, draft });
+  }, onDecision, undefined, send, undefined, { send: async () => {}, busy });
   const cards = [...box.querySelectorAll<HTMLElement>(".ma-option")];
   const fields = [...box.querySelectorAll("textarea")];
   const type = (i: number, text: string) => { fields[i].value = text; fields[i].dispatchEvent(new Event("input")); };
   const enter = (i: number) => fields[i].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
   const button = box.querySelector<HTMLButtonElement>('[data-action="answer"]');
-  return { box, cards, fields, type, enter, button, send, onDecision, draft };
+  return { box, cards, fields, type, enter, button, send, onDecision, busy };
 }
 
 describe("cards to swipe", () => {
@@ -79,14 +79,14 @@ describe("cards to swipe", () => {
 
 describe("answering questions", () => {
   it("one question: a click on an option is the answer", () => {
-    const { box, cards, send, onDecision, draft } = show([q("Which database?", ["SQLite", "Redis"], { selected: [0] })]);
+    const { box, cards, send, onDecision, busy } = show([q("Which database?", ["SQLite", "Redis"], { selected: [0] })]);
     expect(box.querySelector(".ma-glance")?.textContent).toBe("Which database?");
     expect(cards.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     cards[1].click();
     cards[0].click(); // a double-click must not send twice
     expect(send.mock.calls).toEqual([[["Redis"]]]);
     expect(onDecision).not.toHaveBeenCalled();
-    expect(draft).toHaveBeenCalled(); // so the box doesn't close on its own from here
+    expect(busy).toHaveBeenCalledWith(true); // so the box doesn't close on its own from here
   });
 
   it("one question: something else can be typed", () => {

@@ -91,6 +91,9 @@ pub struct Config {
     /// synthesizing a keystroke to the live terminal picker (single-select single-question only).
     #[serde(default = "default_answer_from_box")]
     pub answer_from_box: bool,
+    /// The keys that go to the alert on the screen, like `Ctrl+Alt+Enter`; empty for none.
+    #[serde(default = "default_alert_shortcut")]
+    pub alert_shortcut: String,
     /// Show the agents that are running at the edge of the screen.
     #[serde(default = "default_dock")]
     pub dock: bool,
@@ -357,6 +360,7 @@ fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
 fn default_keep_spotify_playing() -> bool { true }
 fn default_answer_from_box() -> bool { true }
+fn default_alert_shortcut() -> String { "Ctrl+Alt+Enter".into() }
 fn default_dock() -> bool { true }
 fn default_agent_choices() -> bool { true }
 fn default_suppress_on_background_tasks() -> bool { true }
@@ -445,6 +449,7 @@ impl Default for Config {
             game_mode: default_game_mode(),
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
+            alert_shortcut: default_alert_shortcut(),
             dock: default_dock(),
             dock_messages: default_dock(),
             pc_agent: default_dock(),
@@ -1023,8 +1028,10 @@ mod tests {
         assert_eq!(from_empty.answer_from_box, true);
         let mut c = Config::default();
         c.answer_from_box = false;
+        assert_eq!(from_empty.alert_shortcut, "Ctrl+Alt+Enter");
+        c.alert_shortcut.clear();
         let back: Config = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
-        assert_eq!(back.answer_from_box, false);
+        assert_eq!((back.answer_from_box, back.alert_shortcut.as_str()), (false, ""));
     }
 
     #[test]
