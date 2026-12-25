@@ -57,6 +57,10 @@ pub trait Presenter: Send + Sync + 'static {
     fn open_chat(&self, _folder: String, _program: String, _role: String, _session: String, _task: String, _is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
+    /// The session of the agent that runs the one `req` is from, for itself: the user doesn't see that one.
+    fn runs(&self, _req: &Request) -> Option<String> {
+        None
+    }
     /// A session says what it is doing.
     fn status(&self, _status: AgentStatus) {}
     /// An agent speaks in the group chat of its project.
@@ -106,11 +110,21 @@ pub fn should_auto_pause(kind: RequestKind, pause_on_alert: bool, game_mode: boo
 }
 
 pub async fn handle_request(
-    req: Request,
+    mut req: Request,
     cfg: &Config,
     fg: Option<ForegroundInfo>,
     presenter: &dyn Presenter,
 ) -> Response {
+    if let Some(agent) = presenter.runs(&req) {
+        if req.kind == RequestKind::Notification {
+            return Decision::Ask.into(); // it reports to the agent that runs it
+        }
+        // What it needs shows on that one's bubble, like that of any helper.
+        req.agent_id = std::mem::replace(&mut req.session_id, agent);
+        if !req.program.is_empty() {
+            req.helper = req.program.clone();
+        }
+    }
     if suppress_subagent(&req, cfg) {
         let class = classify(&req.tool, &req.detail, &req.project_dir, cfg);
         return presenter.present_quietly(req, class).await;
@@ -423,6 +437,34 @@ mod tests {
         cfg.suppress_in_vscode = true; // would suppress present(), but observe still runs
         let _ = handle_request(r, &cfg, fg, &p).await;
         assert_eq!(*p.seen.lock().unwrap(), Some("hello".to_string()));
+    }
+
+    #[tokio::test]
+    async fn what_an_agent_runs_is_its_helper() {
+        #[derive(Default)]
+        struct Runs { quiet: std::sync::Mutex<Option<Request>>, loud: std::sync::atomic::AtomicBool }
+        impl Presenter for Runs {
+            fn runs(&self, req: &Request) -> Option<String> { req.started_by.contains(&7).then(|| "lead".into()) }
+            fn observe(&self, _req: &Request) { self.loud.store(true, std::sync::atomic::Ordering::Relaxed); }
+            fn present(&self, _req: Request, _c: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+                self.loud.store(true, std::sync::atomic::Ordering::Relaxed);
+                Box::pin(async { Decision::Ask.into() })
+            }
+            fn present_quietly(&self, req: Request, _c: Classification) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+                *self.quiet.lock().unwrap() = Some(req);
+                Box::pin(async { Decision::Allow.into() })
+            }
+        }
+        let its = |kind| Request { kind, session_id: "own".into(), program: "Codex".into(), started_by: vec![9, 7], ..req("npm test") };
+        let p = Runs::default();
+        handle_request(its(RequestKind::Notification), &Config::default(), None, &p).await;
+        assert!(p.quiet.lock().unwrap().is_none() && !p.loud.load(std::sync::atomic::Ordering::Relaxed));
+        handle_request(its(RequestKind::Approval), &Config::default(), None, &p).await;
+        let asked = p.quiet.lock().unwrap().take().unwrap();
+        assert_eq!((asked.session_id.as_str(), asked.agent_id.as_str(), asked.helper.as_str()), ("lead", "own", "Codex"));
+        assert!(!p.loud.load(std::sync::atomic::Ordering::Relaxed));
+        handle_request(Request { started_by: vec![9], ..its(RequestKind::Notification) }, &Config::default(), None, &p).await;
+        assert!(p.loud.load(std::sync::atomic::Ordering::Relaxed));
     }
 
     #[test]

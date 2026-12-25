@@ -34,6 +34,8 @@ const MESSAGE_CHARS: usize = 1500;
 struct Ask {
     alert: u64,
     session: String,
+    /// The one that `session` runs for itself and that asks this; empty for `session` and its sub-agents.
+    run: String,
     kind: RequestKind,
     about: String,
     /// All of it, for the chat: `Ask` in `ask.ts`.
@@ -41,6 +43,14 @@ struct Ask {
     parked: Option<oneshot::Sender<Unpark>>,
     /// Takes an answer given in the chat.
     answer: Option<oneshot::Sender<Response>>,
+}
+
+/// A session that an agent runs for itself.
+struct Run {
+    /// The session of that agent.
+    agent: String,
+    /// It said last that it can't go on without an answer.
+    waits: bool,
 }
 
 /// Why a parked alert is no longer parked.
@@ -65,6 +75,8 @@ pub struct Dock {
     asks: Mutex<Vec<Ask>>,
     /// Keeps the reply line of finished sessions open while their box is closed.
     lines: Mutex<HashMap<String, OpenAlert>>,
+    /// Sessions that an agent runs for itself, like a `codex exec`, and the session of that agent.
+    run_by: Mutex<HashMap<String, Run>>,
     /// Who the user left in the box, and since when it did what the box was about: it counts until it does something else.
     ignored: Mutex<HashMap<String, u64>>,
     window: Mutex<Window>,
@@ -258,7 +270,7 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
         "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire, "start": req.start,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
-        alert, session: req.session_id.clone(), kind: req.kind, about: about.chars().take(200).collect(), whole,
+        alert, session: req.session_id.clone(), run: run_by(app, &req.agent_id).map(|_| req.agent_id.clone()).unwrap_or_default(), kind: req.kind, about: about.chars().take(200).collect(), whole,
         parked: None, answer: Some(answer),
     });
     changed(app);
@@ -344,7 +356,8 @@ pub async fn park(app: &AppHandle, alert: u64) -> Option<Unpark> {
 
 impl Dock {
     fn withdraw(&self, session: &str, which: impl Fn(RequestKind) -> bool) {
-        for ask in self.asks.lock().unwrap().iter_mut().filter(|a| a.session == session && which(a.kind)) {
+        let asks = |a: &&mut Ask| if a.run.is_empty() { a.session == session } else { a.run == session };
+        for ask in self.asks.lock().unwrap().iter_mut().filter(asks).filter(|a| which(a.kind)) {
             if let Some(tx) = ask.parked.take() {
                 let _ = tx.send(Unpark::Withdraw);
             }
@@ -749,6 +762,37 @@ pub fn in_process(app: &AppHandle, pids: &[u32]) -> Option<String> {
     let dock = app.state::<Dock>();
     let roster = dock.roster.lock().unwrap();
     pids.iter().find_map(|pid| roster.agents.iter().find(|a| a.pid == *pid)).map(|a| a.session.clone())
+}
+
+/// The session of the agent that runs `session` for itself, as far as we know.
+pub fn run_by(app: &AppHandle, session: &str) -> Option<String> {
+    let agent = app.state::<Dock>().run_by.lock().unwrap().get(session)?.agent.clone();
+    is_listed(app, &agent).then_some(agent)
+}
+
+/// One that an agent runs for itself says whether it `waits` for an answer. Once it doesn't, somebody gave it in its terminal.
+pub fn run_waits(app: &AppHandle, session: &str, waits: bool) {
+    let dock = app.state::<Dock>();
+    let before = dock.run_by.lock().unwrap().get_mut(session).is_some_and(|run| std::mem::replace(&mut run.waits, waits));
+    if before && !waits {
+        dock.withdraw(session, |_| true);
+    }
+}
+
+/// The same for one that says something. `above`: the processes that may have started it.
+pub fn who_runs(app: &AppHandle, session: &str, above: impl FnOnce() -> Vec<u32>) -> Option<String> {
+    if session.is_empty() || is_listed(app, session) {
+        return None;
+    }
+    run_by(app, session).or_else(|| {
+        let agent = in_process(app, &above())?;
+        let dock = app.state::<Dock>();
+        let mut all = dock.run_by.lock().unwrap();
+        let roster = dock.roster.lock().unwrap();
+        all.retain(|_, run| roster.get(&run.agent).is_some());
+        all.insert(session.into(), Run { agent: agent.clone(), waits: false });
+        Some(agent)
+    })
 }
 
 /// The session, title and state of each agent in `project` that has a bubble.

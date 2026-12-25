@@ -332,12 +332,13 @@ fn has_background_tasks(v: &Value) -> bool {
 }
 
 /// A script runs it (`codex exec`, `claude -p`): it ends with its first turn, so nothing waits for the user.
-fn is_one_shot(transcript: Option<&str>, entrypoint: Option<&str>) -> bool {
+/// `codex exec --ephemeral` keeps no transcript, and says so in `v`; nothing else in Codex can do that.
+fn is_one_shot(v: &Value, provider: Provider, transcript: Option<&str>, entrypoint: Option<&str>) -> bool {
     let is_exec = || {
         let first: Value = transcript?.lines().next().and_then(|line| serde_json::from_str(line).ok())?;
         Some(first["type"] == "session_meta" && first["payload"]["source"] == "exec")
     };
-    entrypoint == Some("sdk-cli") || is_exec().unwrap_or(false)
+    entrypoint == Some("sdk-cli") || provider == Provider::Codex && v["transcript_path"].is_null() || is_exec().unwrap_or(false)
 }
 
 /// Build the provider-specific fire-and-forget waiting alert from a Stop payload.
@@ -412,7 +413,8 @@ fn main() {
     if v["hook_event_name"].as_str() == Some("Stop") {
         let transcript = v["transcript_path"].as_str().and_then(|p| std::fs::read_to_string(p).ok());
         let mut req = stop_notification(&v, provider, transcript.as_deref());
-        if is_one_shot(transcript.as_deref(), std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()) {
+        req.started_by = foreground::hook_started_by();
+        if is_one_shot(&v, provider, transcript.as_deref(), std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()) {
             log_invocation(&format!("event=Stop project={} -> a script's, left alone", req.project));
             return;
         }
@@ -442,7 +444,11 @@ fn main() {
     }
 
     // Default (PermissionRequest): show the box, pipe the decision back.
-    let req = parse_hook_input(&v);
+    let req = Request {
+        program: match provider { Provider::Claude => "Claude Code", Provider::Codex => "Codex" }.into(),
+        started_by: foreground::hook_started_by(),
+        ..parse_hook_input(&v)
+    };
     let resp = ask_daemon(&req);
     let note = if resp.answers.is_empty() { format!("{:?}", resp.decision) } else { "Answered".into() };
     log_invocation(&format!("tool={} project={} decision={note}", req.tool, req.project));
@@ -524,11 +530,15 @@ mod tests {
     #[test]
     fn what_a_script_runs_is_no_news() {
         let meta = |source: Value| json!({ "type": "session_meta", "payload": { "source": source } }).to_string() + "\n{}";
-        assert!(is_one_shot(Some(&meta(json!("exec"))), None));
-        assert!(!is_one_shot(Some(&meta(json!("cli"))), None));
-        assert!(!is_one_shot(Some(&meta(json!({ "subagent": "review" }))), None));
-        assert!(is_one_shot(None, Some("sdk-cli"))); // claude -p
-        assert!(!is_one_shot(None, Some("cli")) && !is_one_shot(Some("not json"), None));
+        let kept = json!({ "transcript_path": "x.jsonl" });
+        let codex = |transcript: Option<&str>| is_one_shot(&kept, Provider::Codex, transcript, None);
+        assert!(codex(Some(&meta(json!("exec")))));
+        assert!(!codex(Some(&meta(json!("cli")))) && !codex(Some(&meta(json!({ "subagent": "review" })))));
+        assert!(!codex(None) && !codex(Some("not json"))); // there is one, but it can't be read
+        let ephemeral = json!({ "transcript_path": null });
+        assert!(is_one_shot(&ephemeral, Provider::Codex, None, None));
+        assert!(!is_one_shot(&ephemeral, Provider::Claude, None, Some("cli")));
+        assert!(is_one_shot(&kept, Provider::Claude, None, Some("sdk-cli"))); // claude -p
     }
 
     #[test]

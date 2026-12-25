@@ -137,6 +137,10 @@ via `server::suppress_notification` when `classify::Config.suppress_on_backgroun
 are affected (Approval/Question never carry the flag); older Claude Code omits the field, so
 it degrades to always-notify. This is why a `Stop` notification can legitimately show no box.
 
+**What an agent runs for itself**, like a `codex exec` or a `claude` in its shell, is its helper, not a chat: `dock::who_runs` finds the
+agent among the processes above it (`foreground::hook_started_by`, up to a terminal window: what runs in there is the user's). It gets no
+bubble, its "finished" is dropped, and an approval goes the way of a sub-agent's below. `codex exec` and `claude -p` are never news (`is_one_shot`).
+
 **Sub-agents:** a hook payload raised inside a sub-agent carries `agent_id`. Those requests get no box
 (`server::suppress_subagent`) unless `Config.subagent_alerts` (default `false`) is on. They go to `present_quietly`: listed
 in the dock from the start as if the box had been left, with the name of the `helper`, so its agent's bubble needs the user and

@@ -428,8 +428,16 @@ impl Presenter for TauriPresenter {
         }
     }
 
+    fn runs(&self, req: &Request) -> Option<String> {
+        crate::dock::who_runs(&self.app, &req.session_id, || req.started_by.clone())
+    }
+
     fn status(&self, status: AgentStatus) {
         let session = status.session_id.clone();
+        if crate::dock::who_runs(&self.app, &session, || foreground::started_by(status.pid)).is_some() {
+            crate::dock::run_waits(&self.app, &session, status.state == AgentState::Waiting);
+            return; // no bubble of its own
+        }
         if status.state == AgentState::Working && crate::dock::is_idle(&self.app, &session) {
             crate::room::begins(&self.app, &session);
             crate::files::begins(&self.app, &session);
@@ -496,13 +504,14 @@ impl Presenter for TauriPresenter {
                 return Decision::Ask.into(); // no bubble to show it on
             }
             let (alert, session) = (next_alert(), req.session_id.clone());
+            let is_unseen = crate::dock::run_by(&app, &req.agent_id).is_some(); // it has no terminal the user could answer in
             let (asking, answered) = crate::dock::ask(&app, alert, &req, &class);
             // Claude Code only asks in the terminal once we let go, so do that when the user is there.
             tokio::select! {
                 biased;
                 Ok(response) = answered => return response,
                 response = in_box(app.clone(), req, class, alert, true) => if response.decision != Decision::Ask { return response },
-                () = crate::dock::at_terminal(&app, &session) => {}
+                () = crate::dock::at_terminal(&app, &session), if !is_unseen => {}
             }
             crate::dock::leave_to_terminal(asking, session);
             Decision::Ask.into()

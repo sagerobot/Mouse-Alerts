@@ -57,6 +57,11 @@ pub struct Request {
     /// The agent has no terminal to ask in instead, so this waits for as long as it takes.
     #[serde(default)]
     pub patient: bool,
+    /// For a hook: which agent program this is, and the processes above it, as `foreground::hook_started_by` has them.
+    #[serde(default)]
+    pub program: String,
+    #[serde(default)]
+    pub started_by: Vec<u32>,
     /// An approval that can also cover the rest of the session: what that would allow.
     #[serde(default)]
     pub for_session: String,

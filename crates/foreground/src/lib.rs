@@ -217,8 +217,29 @@ pub fn is_at_terminal_of(pid: u32) -> bool {
 /// The process that started this one, not counting shells in between: agents run a hook through one.
 #[cfg(windows)]
 pub fn agent_process() -> Option<u32> {
+    ancestors(std::process::id()).into_iter().find(|(_, name)| !is_shell(name)).map(|(pid, _)| pid)
+}
+
+fn is_shell(name: &str) -> bool {
     const SHELLS: [&str; 6] = ["cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe", "conhost.exe"];
-    ancestors(std::process::id()).into_iter().find(|(_, name)| !SHELLS.contains(&name.to_lowercase().as_str())).map(|(pid, _)| pid)
+    SHELLS.contains(&name.to_lowercase().as_str())
+}
+
+/// Who may have started the agent in process `pid` without the user seeing it: the processes above, the nearest first, up to a
+/// window with a terminal, for what runs in there is the user's.
+#[cfg(windows)]
+pub fn started_by(pid: u32) -> Vec<u32> {
+    unseen(ancestors(pid).into_iter())
+}
+
+/// The same for the agent that runs this process as a hook.
+#[cfg(windows)]
+pub fn hook_started_by() -> Vec<u32> {
+    unseen(ancestors(std::process::id()).into_iter().skip_while(|(_, name)| is_shell(name)).skip(1))
+}
+
+fn unseen(above: impl Iterator<Item = (u32, String)>) -> Vec<u32> {
+    above.take_while(|(_, name)| !TERMINALS.iter().any(|t| t.eq_ignore_ascii_case(name))).map(|(pid, _)| pid).collect()
 }
 
 /// The processes above `pid`, the nearest first, with the names of their programs.
