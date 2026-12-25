@@ -81,6 +81,7 @@ export function glanceLine(p: Payload): string {
   if (p.kind === "notification") return (p.message && gist(p.message).headline) || "Waiting for you";
   if (p.kind === "question") {
     const all = p.questions ?? [];
+    if (all.length > 1 && p.canRefuse) return p.summary; // a form of a connected tool
     if (all.length > 1) return `${all.length} ${all.every((q) => q.card) ? "cards" : "questions"} for you`;
     return all[0]?.question.split("\n")[0] || p.summary || "A question for you";
   }
