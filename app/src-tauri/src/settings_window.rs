@@ -316,10 +316,21 @@ fn refresh_hooks() {
     if hook_setup::status(&claude, &exe) == HookStatus::Connected && !hook_setup::register(&mut claude, &exe) {
         let _ = write_claude_settings_with(|s| { hook_setup::register(s, &exe); });
     }
+    if hook_setup::status(&claude, &exe) == HookStatus::Connected && !hook_setup::register_newer(&mut claude, &exe) && takes_newer_hooks() {
+        let _ = write_claude_settings_with(|s| { hook_setup::register_newer(s, &exe); });
+    }
     let mut codex = read_codex_hooks();
     if hook_setup::status_codex(&codex, &exe) == HookStatus::Connected && !hook_setup::register_codex(&mut codex, &exe) {
         let _ = write_codex_hooks_with(|s| { hook_setup::register_codex(s, &exe); });
     }
+}
+
+/// Whether the user's Claude Code goes on with its settings when they have a hook it doesn't know.
+fn takes_newer_hooks() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let said = crate::omp::claude().and_then(|exe| crate::omp::command(exe).arg("--version").creation_flags(CREATE_NO_WINDOW).output().ok());
+    said.and_then(|s| hook_setup::version_of(&String::from_utf8_lossy(&s.stdout))).is_some_and(|v| v >= hook_setup::TAKES_UNKNOWN_HOOKS)
 }
 
 fn claude_settings_json_path() -> Option<std::path::PathBuf> {
@@ -393,7 +404,13 @@ pub fn get_hook_status(state: tauri::State<AppState>) -> String {
 pub fn setup_hook(state: tauri::State<AppState>) -> Result<String, String> {
     let exe = hook_exe_path().ok_or("Hook binary (mouse-alerts-hook.exe) not found next to the app.")?;
     let exe = exe.to_string_lossy().to_string();
-    write_claude_settings_with(|s| { hook_setup::register(s, &exe); })?;
+    let newer = takes_newer_hooks();
+    write_claude_settings_with(|s| {
+        hook_setup::register(s, &exe);
+        if newer {
+            hook_setup::register_newer(s, &exe);
+        }
+    })?;
     claude_addon(&state, &exe)?.install().map_err(|e| format!("Alerts are on, but replies are not: {e}"))?;
     Ok(get_hook_status(state))
 }

@@ -7,13 +7,11 @@ use serde_json::{json, Value};
 /// ours, never the user's other hooks).
 pub const HOOK_MARKER: &str = "mouse-alerts-hook";
 
-/// The PermissionRequest matcher — every tool that should pop an alert. Keep in sync with
-/// docs/INSTALL.md. `PowerShell` is required (a separate tool from `Bash` in this harness).
-pub const PERMISSION_MATCHER: &str =
-    "Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion";
+/// Every tool of Claude Code: whatever it needs a yes for, the user should hear of it.
+pub const PERMISSION_MATCHER: &str = "*";
 
-/// Codex currently exposes shell and patch approvals through these tool names/aliases.
-pub const CODEX_PERMISSION_MATCHER: &str = "Bash|apply_patch|Edit|Write";
+/// Commands, changes to files, and the tools of servers that are connected to Codex.
+pub const CODEX_PERMISSION_MATCHER: &str = "^(Bash|apply_patch|Edit|Write|mcp__.*)$";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookStatus {
@@ -34,7 +32,9 @@ pub fn hook_status_str(s: HookStatus) -> &'static str {
 }
 
 /// The events we hook. Besides the alerts: before each command, for its turn, and at each start, for the rules.
-const EVENTS: [&str; 5] = ["PermissionRequest", "Stop", "PreToolUse", "SessionStart", "SubagentStart"];
+const EVENTS: [&str; 7] = ["PermissionRequest", "Stop", "PreToolUse", "SessionStart", "SubagentStart", "StopFailure", "Elicitation"];
+/// A Claude Code before this one ignores ALL settings when it finds a hook in them that it doesn't know.
+pub const TAKES_UNKNOWN_HOOKS: [u32; 3] = [2, 1, 101];
 /// Both programs call their shells one of these.
 const SHELLS: &str = "Bash|PowerShell";
 /// Not when a chat goes on: then it knows them already.
@@ -135,6 +135,23 @@ pub fn register(settings: &mut Value, hook_exe: &str) -> bool {
     *settings == before
 }
 
+/// The same for the hooks that an older Claude Code can't have: when it stops with an error, and when a connected tool asks something.
+pub fn register_newer(settings: &mut Value, hook_exe: &str) -> bool {
+    let before = settings.clone();
+    let Some(hooks) = settings.get_mut("hooks").filter(|h| h.is_object()) else { return true };
+    let mut waits = command_obj(hook_exe);
+    waits["timeout"] = json!(APPROVAL_TIMEOUT);
+    upsert_event(hooks, "StopFailure", json!({ "hooks": [command_obj(hook_exe)] }));
+    upsert_event(hooks, "Elicitation", json!({ "hooks": [waits] }));
+    *settings == before
+}
+
+/// The version in what `claude --version` says.
+pub fn version_of(said: &str) -> Option<[u32; 3]> {
+    let mut parts = said.split_whitespace().next()?.split('.').map(|p| p.parse().ok());
+    Some([parts.next()??, parts.next()??, parts.next()??])
+}
+
 /// Register (or update) the equivalent entries in `~/.codex/hooks.json`.
 pub fn register_codex(settings: &mut Value, hook_exe: &str) -> bool {
     let before = settings.clone();
@@ -226,6 +243,19 @@ mod tests {
             remove(&mut s);
             assert_eq!(s, json!({ "hooks": { "PreToolUse": [{ "hooks": [{ "type": "command", "command": "mine.exe" }] }] } }));
         }
+    }
+
+    #[test]
+    fn newer_hooks_come_on_top_and_go_with_the_others() {
+        let mut s = json!({});
+        assert!(register_newer(&mut s, EXE)); // not connected
+        register(&mut s, EXE);
+        assert!(!register_newer(&mut s, EXE) && register_newer(&mut s, EXE));
+        assert_eq!(s["hooks"]["Elicitation"][0]["hooks"][0]["timeout"], APPROVAL_TIMEOUT);
+        remove(&mut s);
+        assert_eq!(s, json!({}));
+        assert_eq!(version_of("2.1.358 (Claude Code)\n"), Some([2, 1, 358]));
+        assert!(version_of("2.1.99 (Claude Code)").unwrap() < TAKES_UNKNOWN_HOOKS && version_of("what?").is_none());
     }
 
     #[test]

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
+use protocol::form::Form;
 use tokio::process::ChildStdin;
 use tokio::sync::mpsc;
 
@@ -120,10 +121,30 @@ impl Out {
         self.0.push(Line::App(format!(r#"{{"type":"extension_ui_request",{}"#, &asked.to_string()[1..])));
     }
 
+    /// A form of a tool server, asked by `helper` if it isn't the agent itself.
+    pub fn form(&mut self, id: &str, form: &Form, helper: Option<String>) {
+        let ask = form.request();
+        let method = if ask.kind == protocol::RequestKind::Question { "questions" } else { "approval" };
+        self.dialog(json!({ "id": id, "method": method, "tool": ask.tool, "summary": ask.summary, "detail": ask.detail, "yes": ask.yes, "url": form.url,
+            "questions": ask.questions, "can_refuse": ask.can_refuse, "helper": helper }));
+    }
+
     /// That is out of date.
     pub fn withdraw(&mut self, id: &str) {
         self.dialog(json!({ "id": format!("{id}-gone"), "method": "cancel", "targetId": id }));
     }
+}
+
+/// What the user said to a dialog.
+pub fn response(frame: &Value) -> protocol::Response {
+    let answers: Vec<String> = frame["answers"].as_array().into_iter().flatten().map(|a| text(a).to_string()).collect();
+    let is_yes = !answers.is_empty() || matches!(text(&frame["decision"]), "allow" | "session");
+    protocol::Response { decision: if is_yes { protocol::Decision::Allow } else { protocol::Decision::Deny }, answers }
+}
+
+/// What to tell the user when `name` has no login, or none that works. The pages put a button to log in under this.
+pub fn not_logged_in(name: &str) -> String {
+    format!("{name} isn't logged in on this PC. Log in, then send your message again.")
 }
 
 pub trait Translator: Send {

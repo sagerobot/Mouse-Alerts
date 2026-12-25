@@ -297,8 +297,17 @@ const projects = new Projects($("home-list"), {
   },
 });
 
+/** For `not_logged_in` in `kinds.rs`: opens a terminal where the user logs in. */
+function logInButton(text: string): HTMLElement[] {
+  const name = /^(.{1,20}?) isn't logged in on this PC/.exec(text)?.[1];
+  if (!name) return [];
+  const button = Object.assign(document.createElement("button"), { type: "button", className: "ma-btn ma-btn-allow log-in", textContent: `Log in to ${name}` });
+  button.addEventListener("click", () => { invoke("log_in", { name }).catch((error) => { button.replaceWith(String(error)); }); });
+  return [button];
+}
+
 function homeNote(text: string, failed = false): void {
-  $("home-note").textContent = text;
+  $("home-note").replaceChildren(text, ...logInButton(text));
   $("home-note").classList.toggle("failed", failed);
 }
 
@@ -379,8 +388,11 @@ function drawLive(): void {
   const follow = isAtEnd();
   const said = items.slice(-MOST_SAID).filter((i) => i.who === "agent").map((i) => i.text);
   renderLive(liveBlock, live, said, inMessage);
-  notes.replaceChildren(...(live?.notes ?? []).filter((n) => n.id > notesFrom).map(({ text, failed }) =>
-    Object.assign(document.createElement("div"), { className: failed ? "notice failed" : "notice", textContent: text })));
+  notes.replaceChildren(...(live?.notes ?? []).filter((n) => n.id > notesFrom).map(({ text, failed }) => {
+    const notice = Object.assign(document.createElement("div"), { className: failed ? "notice failed" : "notice", textContent: text });
+    notice.append(...logInButton(text));
+    return notice;
+  }));
   $("controls").hidden = !live;
   if (live) {
     $("model").textContent = live.modelName || "Choose a model";
@@ -1166,7 +1178,7 @@ function offer(now: Replies): void {
 // ---- writing ----
 
 function tell(text: string, failed = false): void {
-  note.textContent = text;
+  note.replaceChildren(text, ...logInButton(text));
   note.classList.toggle("failed", failed);
 }
 

@@ -71,9 +71,8 @@ Work through these in order:
    `permissions` rules (allowlist), or you're in a bypass/accept-edits mode, the hook never
    runs and no alert appears — by design. To force an alert, trigger a tool that isn't pre-approved.
 
-5. **Tool isn't in the matcher.** The hook only fires for tools listed in the matcher
-   (`Bash|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion`). A tool outside that list won't
-   trigger an alert. Add it to the matcher in `settings.json` if you want coverage.
+5. **Tool isn't in the matcher.** The hook only fires for tools that the matcher in `settings.json` covers. Mouse Alerts sets it
+   to `*`, which is all of them; if yours lists tools by name, those outside that list won't trigger an alert.
 
 6. **The alert itself failed.** `%APPDATA%\mouse-alerts\box.log` has a `present:` line for every
    alert and a `show:` line when it reached the screen. If the alert doesn't come up within 5 seconds

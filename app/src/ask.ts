@@ -1,6 +1,6 @@
-import type { MessageHandlers } from "./markdown";
+import { showMarkdown, type MessageHandlers } from "./markdown";
 import { aboutForm, leadChip, programs, setLead, type About } from "./projects";
-import { questionForm, sendWith, type Question } from "./question";
+import { diffLines, questionForm, sendWith, type Question } from "./question";
 
 /** What an agent asks the user: `whole` in `dock.rs`. */
 export type Ask = {
@@ -13,6 +13,12 @@ export type Ask = {
   tool: string;
   summary: string;
   detail: string;
+  /** How it would change files, what a yes is called, and whether `detail` is a plan: as in `Payload`. */
+  diff?: string;
+  yes?: string;
+  plan?: boolean;
+  /** The questions can be turned down as a whole. */
+  canRefuse?: boolean;
   questions: Question[];
   dangerous: boolean;
   reasons: string[];
@@ -103,6 +109,12 @@ function teamForm(card: HTMLElement, team: Suggested[], changed: () => void): ()
   return () => rows.filter((r) => r.keep.checked).map((r) => ({ at: r.at, ...r.fields.get(), leads: r.lead.getAttribute("aria-pressed") === "true" }));
 }
 
+function planOf(ask: Ask, show: MessageHandlers): HTMLElement {
+  const plan = element("div", "ask-detail ask-plan ma-md");
+  showMarkdown(plan, ask.detail, show);
+  return plan;
+}
+
 /** `ask` with the buttons to answer it. Everything the agent wrote goes in as text. */
 export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTMLElement {
   const card = element("section", "ask");
@@ -146,14 +158,18 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
     buttons.append(hire, button("Keep it in this chat", "ma-btn-ask", () => ["Keep it in this chat"]));
   } else if (ask.kind === "question") {
     if (ask.questions.length === 1 && !ask.questions[0].card) card.append(element("h2", "", ask.questions[0].question.split("\n")[0]));
-    if (ask.detail) card.append(element("div", "ask-detail", ask.detail));
+    else if (ask.canRefuse) card.append(element("h2", "", ask.summary)); // a form of a connected tool
+    if (ask.plan) card.append(planOf(ask, show));
+    else if (ask.detail) card.append(element("div", "ask-detail", ask.detail));
     const send = questionForm(card, ask.questions, { send: (answers) => answer("allow", answers), started: () => {} }, show);
-    buttons.append(send!);
+    buttons.append(send!, ...(ask.canRefuse ? [button("Not now", "ma-btn-ask", undefined, "deny")] : []));
   } else {
     if (ask.dangerous && ask.reasons.length) card.append(element("div", "ask-why", `⚠ ${ask.reasons.join(", ")}`));
     card.append(element("h2", "", ask.summary || `${ask.tool} needs your OK`));
-    if (ask.detail) card.append(element("pre", "ask-detail", ask.detail));
-    const yes = [button("Approve", "ma-btn-allow")];
+    if (ask.plan) card.append(planOf(ask, show));
+    else if (ask.detail) card.append(element("pre", "ask-detail", ask.detail));
+    if (ask.diff) card.append(diffLines(ask.diff, "ask-detail"));
+    const yes = [button(ask.yes || "Approve", "ma-btn-allow")];
     if (ask.forSession) {
       const always = button("Approve for this session", "ma-btn-ask", () => ["session"]);
       always.title = `Don't ask again in this session: ${ask.forSession}`;

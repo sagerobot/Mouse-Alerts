@@ -5,9 +5,10 @@
 
 use std::collections::HashMap;
 
+use protocol::form::Form;
 use serde_json::{json, Value};
 
-use crate::kinds::{text, Line, Out, Setup, Translator, TOOLS};
+use crate::kinds::{not_logged_in, response, text, Line, Out, Setup, Translator, TOOLS};
 
 pub fn args(setup: &Setup, key: &str, folder: &str) -> Vec<String> {
     let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -47,6 +48,10 @@ struct Open {
     input: Value,
     /// What a yes for the whole session would change.
     session: Vec<Value>,
+    /// A tool server asks this.
+    form: Option<Form>,
+    /// Someone waits for it who goes on when the turn is over, like a helper in the background.
+    stays: bool,
 }
 
 pub struct Claude {
@@ -65,6 +70,7 @@ pub struct Claude {
     waiting: Vec<(String, String)>,
     /// The last thing it said in this turn, for the alert.
     said: String,
+    needs_login: bool,
     compacting: bool,
     /// What it started that goes on by itself; it wakes up when that is done.
     background: usize,
@@ -101,7 +107,7 @@ impl Claude {
     pub fn new(setup: Setup, key: &str) -> Self {
         Self {
             title: setup.title.clone(), setup, key: key.into(), is_ready: false, failed: None, early: Vec::new(), calls: HashMap::new(), last: 0,
-            working: false, stopping: false, waiting: Vec::new(), said: String::new(), compacting: false, background: 0, open: Vec::new(), models: Vec::new(),
+            working: false, stopping: false, waiting: Vec::new(), said: String::new(), needs_login: false, compacting: false, background: 0, open: Vec::new(), models: Vec::new(),
             commands: Vec::new(), model: String::new(), level: String::new(), full: 0.0, out: Out::default(),
         }
     }
@@ -215,27 +221,32 @@ impl Claude {
         let words = text(&result["result"]).trim();
         if result["is_error"] == true && !aborted {
             let why = result["errors"][0].as_str().filter(|_| words.is_empty()).unwrap_or(words);
-            self.said = format!("Claude Code stopped with an error: {why}");
+            let needs_login = std::mem::take(&mut self.needs_login) || ["Not logged in", "Failed to authenticate"].iter().any(|start| why.starts_with(start));
+            self.said = if needs_login { not_logged_in("Claude Code") } else { format!("Claude Code stopped with an error: {why}") };
             self.out.tell(json!({ "type": "notice", "level": "error", "message": self.said }));
         } else if self.said.is_empty() && !words.is_empty() && !aborted {
             self.out.tell(json!({ "type": "notice", "message": words })); // what a command of its own put out
         }
         self.working = false;
-        self.drop_open();
+        self.drop_open(|o| !o.stays);
         self.out.tell(json!({ "type": "agent_end", "isTerminal": true, "last": self.said, "aborted": aborted, "background": self.background > 0 }));
         self.look();
     }
 
     fn permission(&mut self, id: &str, asked: &Value) {
         let (tool, input) = (text(&asked["tool_name"]), &asked["input"]);
-        let mut open = Open { id: id.into(), input: input.clone(), session: Vec::new() };
+        let helper = asked["agent_id"].as_str().map(|agent| {
+            let file = crate::chat::homes().and_then(|h| h.find(&self.key));
+            file.and_then(|(_, f)| server::transcript::helper_name(&f, agent)).unwrap_or_else(|| "Helper".into())
+        });
+        let mut open = Open { id: id.into(), input: input.clone(), session: Vec::new(), form: None, stays: helper.is_some() || asked["non_blocking"] == true };
         if tool == "AskUserQuestion" {
             let questions: Vec<Value> = input["questions"].as_array().into_iter().flatten().map(|q| json!({
                 "question": q["question"], "multi_select": q["multiSelect"] == true,
                 "options": q["options"].as_array().into_iter().flatten()
                     .map(|o| json!({ "label": o["label"], "description": o["description"].as_str().unwrap_or_default() })).collect::<Vec<_>>(),
             })).collect();
-            self.out.dialog(json!({ "id": id, "method": "questions", "questions": questions }));
+            self.out.dialog(json!({ "id": id, "method": "questions", "questions": questions, "helper": helper }));
             self.open.push(open);
             return;
         }
@@ -255,18 +266,29 @@ impl Claude {
             ("WebFetch", _) => "Claude Code wants to open a web page".into(),
             _ => format!("Claude Code wants to use {}", tool.trim_start_matches("mcp__").replace("__", ": ").replace('_', " ")),
         };
-        let helper = asked["agent_id"].as_str().map(|agent| {
-            let file = crate::chat::homes().and_then(|h| h.find(&self.key));
-            file.and_then(|(_, f)| server::transcript::helper_name(&f, agent)).unwrap_or_else(|| "Helper".into())
-        });
-        self.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": means.join("; "), "helper": helper }));
+        self.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": means.join("; "), "helper": helper,
+            "diff": protocol::change::claude(tool, input), "plan": tool == "ExitPlanMode" }));
         self.open.push(open);
     }
 
-    fn drop_open(&mut self) {
-        for open in std::mem::take(&mut self.open) {
+    /// These are out of date: take them off the screen.
+    fn drop_open(&mut self, which: impl Fn(&Open) -> bool) {
+        let (gone, open): (Vec<_>, Vec<_>) = std::mem::take(&mut self.open).into_iter().partition(|o| which(o));
+        self.open = open;
+        for open in gone {
             self.out.withdraw(&open.id);
         }
+    }
+
+    /// A tool server wants something from the user.
+    fn form(&mut self, id: &str, asked: &Value) {
+        let form = Form {
+            server: asked["display_name"].as_str().unwrap_or(text(&asked["mcp_server_name"])).into(), message: text(&asked["message"]).into(),
+            url: asked["url"].as_str().map(String::from), schema: asked["requested_schema"].clone(),
+            order: asked["property_order"].as_array().into_iter().flatten().map(|n| text(n).to_string()).collect(),
+        };
+        self.out.form(id, &form, None);
+        self.open.push(Open { id: id.into(), input: Value::Null, session: Vec::new(), form: Some(form), stays: false });
     }
 
     // ---- what the app asks ----
@@ -306,8 +328,10 @@ impl Claude {
 
     fn reply(&mut self, frame: &Value) {
         let Some(at) = self.open.iter().position(|o| frame["id"] == o.id.as_str()) else { return };
-        let Open { id, mut input, session } = self.open.remove(at);
-        let decision = if let Some(answers) = frame["answers"].as_array() {
+        let Open { id, mut input, session, form, .. } = self.open.remove(at);
+        let decision = if let Some(form) = form {
+            form.result(&response(frame))
+        } else if let Some(answers) = frame["answers"].as_array() {
             let given: serde_json::Map<String, Value> = input["questions"].as_array().into_iter().flatten().zip(answers)
                 .map(|(q, answer)| (text(&q["question"]).to_string(), answer.clone())).collect();
             input["answers"] = given.into();
@@ -334,10 +358,11 @@ impl Translator for Claude {
             "control_response" => self.answered(&frame["response"]),
             "control_request" => {
                 let id = text(&frame["request_id"]);
-                if frame["request"]["subtype"] == "can_use_tool" {
-                    return self.permission(id, &frame["request"]);
+                match text(&frame["request"]["subtype"]) {
+                    "can_use_tool" => self.permission(id, &frame["request"]),
+                    "elicitation" => self.form(id, &frame["request"]),
+                    _ => self.out.agent(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "not supported" } })),
                 }
-                self.out.agent(json!({ "type": "control_response", "response": { "subtype": "error", "request_id": id, "error": "not supported" } }));
             }
             "control_cancel_request" => {
                 let id = text(&frame["request_id"]);
@@ -349,6 +374,7 @@ impl Translator for Claude {
             "system" => self.system(&frame),
             "stream_event" if is_main => self.stream(&frame["event"]),
             "assistant" if is_main => {
+                self.needs_login = frame["error"] == "authentication_failed";
                 let parts = frame["message"]["content"].as_array().into_iter().flatten().filter(|p| p["type"] == "text").filter_map(|p| p["text"].as_str());
                 let words = parts.collect::<Vec<_>>().join("\n\n");
                 if !words.trim().is_empty() {
@@ -387,7 +413,7 @@ impl Translator for Claude {
             }
             "abort_and_restore_queue" => {
                 self.stopping = self.working;
-                self.drop_open();
+                self.drop_open(|o| !o.stays);
                 self.request(json!({ "subtype": "interrupt", "cancel_queued": true }), Call::Stop(id.clone()));
             }
             "get_model_picker" => {
@@ -534,6 +560,38 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_still_gets_its_answer_when_the_turn_is_over() {
+        let mut c = ready();
+        say(&mut c, "Go");
+        let mut asked = ask("Edit", json!({ "file_path": "a.txt", "old_string": "1", "new_string": "2" }), Value::Null);
+        asked["request"]["agent_id"] = json!("ab1");
+        c.heard(asked);
+        c.heard(json!({ "type": "result", "result": "" }));
+        c.asked(json!({ "type": "abort_and_restore_queue", "id": "x" }));
+        let (_, app) = sent(&mut c);
+        let dialog = app.iter().find(|a| a["method"] == "approval").unwrap();
+        assert_eq!((text(&dialog["helper"]), text(&dialog["diff"]), app.iter().any(|a| a["method"] == "cancel")), ("Helper", "-1\n+2", false));
+        c.asked(json!({ "type": "extension_ui_response", "id": "q1", "decision": "allow" }));
+        assert_eq!(sent(&mut c).0[0]["response"]["response"]["behavior"], "allow");
+    }
+
+    #[test]
+    fn what_a_tool_server_asks_reaches_the_user() {
+        let mut c = ready();
+        let form = json!({ "type": "control_request", "request_id": "e1", "request": { "subtype": "elicitation", "mcp_server_name": "github", "message": "New issue",
+            "mode": "form", "requested_schema": { "properties": { "title": { "type": "string" } } } } });
+        c.heard(form);
+        let asked = &sent(&mut c).1[0];
+        assert_eq!((text(&asked["method"]), text(&asked["summary"]), &asked["can_refuse"]), ("questions", "github asks", &json!(true)));
+        c.asked(json!({ "type": "extension_ui_response", "id": "e1", "answers": ["Broken"] }));
+        assert_eq!(sent(&mut c).0[0]["response"]["response"], json!({ "action": "accept", "content": { "title": "Broken" } }));
+        c.heard(json!({ "type": "control_request", "request_id": "e2", "request": { "subtype": "elicitation", "mcp_server_name": "drive", "message": "Sign in", "mode": "url", "url": "https://a.b" } }));
+        assert_eq!(sent(&mut c).1[0]["url"], "https://a.b");
+        c.asked(json!({ "type": "extension_ui_response", "id": "e2", "decision": "deny" }));
+        assert_eq!(sent(&mut c).0[0]["response"]["response"], json!({ "action": "decline" }));
+    }
+
+    #[test]
     fn stopping_gives_back_what_it_had_not_read() {
         let mut c = ready();
         say(&mut c, "Write a story");
@@ -570,7 +628,10 @@ mod tests {
         assert!(app.iter().any(|a| a["type"] == "notice" && a["message"] == "You used 10%"));
         say(&mut c, "Hi");
         c.heard(json!({ "type": "result", "is_error": true, "result": "Not logged in" }));
-        assert_eq!(text(&sent(&mut c).1.last().unwrap()["last"]), "Claude Code stopped with an error: Not logged in");
+        assert_eq!(text(&sent(&mut c).1.last().unwrap()["last"]), not_logged_in("Claude Code"));
+        say(&mut c, "Hi");
+        c.heard(json!({ "type": "result", "is_error": true, "result": "Overloaded" }));
+        assert_eq!(text(&sent(&mut c).1.last().unwrap()["last"]), "Claude Code stopped with an error: Overloaded");
         let mut c = Claude::new(Setup::default(), "key-1");
         c.begin();
         c.asked(json!({ "type": "get_state", "id": "a" }));

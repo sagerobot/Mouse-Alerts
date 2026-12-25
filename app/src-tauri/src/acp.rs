@@ -5,10 +5,12 @@
 
 use std::collections::HashMap;
 
+use protocol::change::diff;
+use protocol::form::Form;
 use serde_json::{json, Value};
 
 use crate::book::Book;
-use crate::kinds::{kind, text, Line, Out, Setup, Translator, TOOLS};
+use crate::kinds::{kind, not_logged_in, response, text, Line, Out, Setup, Translator, TOOLS};
 
 pub const ARGS: &[&str] = &["acp"];
 const OUTPUT_CHARS: usize = 20_000;
@@ -24,13 +26,15 @@ enum Call {
     App(Value),
 }
 
-/// An approval the user hasn't answered.
+/// An approval or question the user hasn't answered.
 struct Open {
     id: String,
     /// The agent's own id of it.
     request: Value,
     step: String,
     options: Vec<Value>,
+    /// Something to fill in, rather than an approval.
+    form: Option<Form>,
 }
 
 pub struct Acp {
@@ -55,8 +59,6 @@ pub struct Acp {
     text: String,
     /// The last one, for the alert.
     said: String,
-    /// It prints its question too, which we did already.
-    is_muted: bool,
     /// OpenCode works a little differently.
     is_opencode: bool,
     /// What it called its steps at first: later that is what they do.
@@ -87,19 +89,15 @@ fn words(content: &Value) -> String {
     }
 }
 
-/// `new` against `old`, with `+`, `-` or a space in front of each line: one change, with a little around it.
-fn changes(old: &str, new: &str) -> String {
-    const AROUND: usize = 3;
-    let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
-    let before = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-    let after = old[before..].iter().rev().zip(new[before..].iter().rev()).take_while(|(a, b)| a == b).count();
-    let end = old.len() - after;
-    let line = |sign: char, l: &&str| format!("{sign}{l}");
-    old[before.saturating_sub(AROUND)..before].iter().map(|l| line(' ', l))
-        .chain(old[before..end].iter().map(|l| line('-', l)))
-        .chain(new[before..new.len() - after].iter().map(|l| line('+', l)))
-        .chain(old[end..].iter().take(AROUND).map(|l| line(' ', l)))
-        .collect::<Vec<_>>().join("\n")
+/// What a step did or would do to files.
+fn changes(call: &Value) -> String {
+    let all: Vec<&Value> = call["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "diff").collect();
+    let is_one = all.iter().all(|c| c["path"] == all[0]["path"]);
+    let one = |c: &&Value| {
+        let lines = diff(text(&c["oldText"]), text(&c["newText"]));
+        if is_one { lines } else { format!("{}\n{lines}", text(&c["path"])) }
+    };
+    all.iter().map(one).collect::<Vec<_>>().join(if is_one { "\n" } else { "\n\n" })
 }
 
 pub const TOO_OLD: &str = "This OpenCode is too old to run here. Open a terminal and type: opencode upgrade";
@@ -135,19 +133,13 @@ fn step_of(call: &Value) -> (String, Value, Option<String>) {
     }
 }
 
-fn command_of(call: &Value) -> &str {
-    [&call["rawInput"]["CommandLine"], &call["rawInput"]["command"], &call["title"]].into_iter().find_map(Value::as_str).unwrap_or_default()
+/// The helper of OpenCode that a step is of.
+fn helper_of(call: &Value) -> Option<&str> {
+    call["_meta"]["opencode/child-session"].as_object().map(|child| child.get("title").and_then(Value::as_str).unwrap_or("Helper"))
 }
 
-/// Its questions as a message, in the form the pages make buttons of.
-fn questions(asked: &Value) -> String {
-    let all: Vec<&Value> = asked.as_array().into_iter().flatten().collect();
-    let mark = |i: usize| if all.len() == 1 { format!("{}.", i + 1) } else { "-".into() };
-    all.iter().map(|q| {
-        let options = q["options"].as_array().into_iter().flatten().filter_map(|o| o.as_str().or(o["label"].as_str()));
-        let options: Vec<String> = options.enumerate().map(|(i, o)| format!("{} {o}", mark(i))).collect();
-        format!("{}\n\n{}", text(&q["question"]), options.join("\n")).trim().to_string()
-    }).collect::<Vec<_>>().join("\n\n")
+fn command_of(call: &Value) -> &str {
+    [&call["rawInput"]["CommandLine"], &call["rawInput"]["command"], &call["title"]].into_iter().find_map(Value::as_str).unwrap_or_default()
 }
 
 impl Acp {
@@ -158,7 +150,7 @@ impl Acp {
         Self {
             setup, name, key: key.into(), folder: folder.into(), book, is_begun: before.own.is_some(), own: before.own, is_ready: false, failed: None, early: Vec::new(),
             calls: HashMap::new(), last: 0, turns: 0, aborted: false, message: None, text: String::new(), said: String::new(),
-            is_muted: false, is_opencode, names: HashMap::new(), steps: HashMap::new(), open: Vec::new(), held: Vec::new(), is_settling: false, options: Value::Null, commands: Vec::new(), title: before.title, full: 0.0, out: Out::default(),
+            is_opencode, names: HashMap::new(), steps: HashMap::new(), open: Vec::new(), held: Vec::new(), is_settling: false, options: Value::Null, commands: Vec::new(), title: before.title, full: 0.0, out: Out::default(),
         }
     }
 
@@ -184,8 +176,7 @@ impl Acp {
 
     fn why(&self, error: &Value) -> String {
         if error["code"] == NOT_LOGGED_IN {
-            let program = kind(&self.setup.kind).map_or("it", |k| k.program);
-            return format!("{} isn't logged in on this PC. Open a terminal, type {program}, and log in there once.", self.name);
+            return not_logged_in(self.name);
         }
         [&error["data"]["message"], &error["data"]["details"], &error["message"]].into_iter().find_map(Value::as_str)
             .unwrap_or("Something went wrong.").to_string()
@@ -271,7 +262,7 @@ impl Acp {
 
     fn update(&mut self, update: &Value) {
         match text(&update["sessionUpdate"]) {
-            "agent_message_chunk" if !self.is_muted => {
+            "agent_message_chunk" => {
                 self.write(&update["messageId"]);
                 let more = text(&update["content"]["text"]);
                 self.text.push_str(more);
@@ -371,16 +362,9 @@ impl Acp {
         // OpenCode says "in_progress" while it waits for the user too.
         if is_over || (status != "pending" && !self.is_opencode) {
             self.is_settling = false;
-            self.drop_open(|o| o.step == id); // answered some other way
+            self.drop_open(|o| o.step == id && (is_over || o.form.is_none())); // answered some other way
         }
         if !self.steps.contains_key(&id) {
-            if call["name"] == "ask_question" {
-                self.steps.insert(id, true);
-                self.is_muted = true;
-                let asked = if call["rawInput"].is_object() { &call["rawInput"] } else { &call["args"] };
-                let asked = questions(&asked["questions"]);
-                return self.write_message(asked);
-            }
             self.flush();
             self.steps.insert(id.clone(), false);
             let (name, args, intent) = step_of(call);
@@ -392,9 +376,7 @@ impl Acp {
         }
         let output = words(&call["content"]);
         if is_over {
-            let diff: Vec<String> = call["content"].as_array().into_iter().flatten().filter(|c| c["type"] == "diff")
-                .map(|c| changes(text(&c["oldText"]), text(&c["newText"]))).collect();
-            self.close(&id, status == "failed", output, diff.join("\n"));
+            self.close(&id, status == "failed", output, changes(call));
             self.tell(json!({ "type": "tool_execution_end" }));
         } else if !output.is_empty() {
             self.tell(json!({ "type": "tool_execution_update", "partialResult": { "content": [{ "type": "text", "text": output }] } }));
@@ -444,10 +426,25 @@ impl Acp {
         // OpenCode would remember that for good, in the whole project.
         let always = options.iter().filter(|_| !self.is_opencode).find(|o| o["kind"] == "allow_always").map(|o| text(&o["name"]).to_string());
         let asked = json!({
-            "id": id, "method": "approval", "tool": tool, "summary": format!("{} wants to {wants}", self.name), "detail": detail, "session": always,
+            "helper": helper_of(call), "id": id, "method": "approval", "tool": tool, "summary": format!("{} wants to {wants}", self.name), "detail": detail, "diff": changes(call), "session": always,
         });
-        self.open.push(Open { id, request: request.clone(), step: text(&call["toolCallId"]).into(), options });
+        self.open.push(Open { id, request: request.clone(), step: text(&call["toolCallId"]).into(), options, form: None });
         self.dialog(asked);
+    }
+
+    /// It has questions of its own, or a tool server has.
+    fn form(&mut self, request: &Value, params: &Value) {
+        let mut form = Form {
+            server: self.name.into(), message: text(&params["message"]).into(), url: params["url"].as_str().map(String::from),
+            schema: params["requestedSchema"].clone(), ..Default::default()
+        };
+        if form.is_the_agents() {
+            form.message.clear(); // it only says that there are questions
+        }
+        self.last += 1;
+        let id = format!("form-{}", self.last);
+        self.out.form(&id, &form, None);
+        self.open.push(Open { id, request: request.clone(), step: text(&params["toolCallId"]).into(), options: Vec::new(), form: Some(form) });
     }
 
     /// The host keeps what starts like this until it is answered.
@@ -466,8 +463,8 @@ impl Acp {
     fn drop_open(&mut self, which: impl Fn(&Open) -> bool) {
         let (gone, open) = std::mem::take(&mut self.open).into_iter().partition(|o| which(o));
         self.open = open;
-        for Open { id, request, .. } in gone {
-            self.answer(&request, json!({ "outcome": { "outcome": "cancelled" } }));
+        for Open { id, request, form, .. } in gone {
+            self.answer(&request, if form.is_some() { json!({ "action": "cancel" }) } else { json!({ "outcome": { "outcome": "cancelled" } }) });
             self.dialog(json!({ "id": format!("{id}-gone"), "method": "cancel", "targetId": id }));
         }
     }
@@ -520,7 +517,6 @@ impl Acp {
     }
 
     fn send(&mut self, content: Vec<Value>) {
-        self.is_muted = false;
         self.turns += 1;
         if self.turns == 1 {
             self.said.clear();
@@ -543,7 +539,7 @@ impl Translator for Acp {
     fn begin(&mut self) {
         self.request("initialize", json!({
             "protocolVersion": 1, "clientInfo": { "name": "mouse-alerts", "version": env!("CARGO_PKG_VERSION") },
-            "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+            "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false, "elicitation": { "form": {}, "url": {} } },
         }), Call::Hello);
     }
 
@@ -551,6 +547,7 @@ impl Translator for Acp {
         match (frame["method"].as_str(), &frame["id"]) {
             (Some("session/update"), _) => self.update(&frame["params"]["update"]),
             (Some("session/request_permission"), id) => self.permission(id, &frame["params"]),
+            (Some("elicitation/create"), id) => self.form(id, &frame["params"]),
             (Some(_), Value::Null) => {}
             (Some(method), id) => self.out.0.push(Line::Agent(json!({
                 "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("{method} isn't supported") },
@@ -601,14 +598,17 @@ impl Translator for Acp {
             "set_thinking_level" => self.set("thought_level", &frame["level"], id),
             "extension_ui_response" => {
                 let Some(at) = self.open.iter().position(|o| *id == o.id.as_str()) else { return };
-                let Open { request, options, .. } = self.open.remove(at);
+                let Open { request, options, form, .. } = self.open.remove(at);
+                self.is_settling = self.turns > 0;
+                if let Some(form) = form {
+                    return self.answer(&request, form.result(&response(&frame)));
+                }
                 let kinds: &[&str] = match text(&frame["decision"]) {
                     "session" => &["allow_always", "allow_once"],
                     "allow" => &["allow_once"],
                     _ => &["reject_once", "reject_always"],
                 };
                 self.choose(&request, &options, kinds);
-                self.is_settling = self.turns > 0;
             }
             "set_event_filter" => {}
             other => {
@@ -847,19 +847,22 @@ mod tests {
     }
 
     #[test]
-    fn its_questions_become_a_message_with_choices() {
+    fn its_questions_reach_the_user() {
         let mut t = Test::ready();
         t.app(json!({ "type": "prompt", "id": "1", "message": "Ask me" }));
-        let asked = json!({ "questions": [{ "question": "Which fruit?", "options": ["apple", "pear"] }] });
-        t.update(json!({ "sessionUpdate": "tool_call", "toolCallId": "q", "name": "ask_question", "status": "pending", "args": asked }));
-        t.update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Which fruit?\n- [1] apple" } }));
-        t.agent(json!({ "id": 3, "result": { "stopReason": "end_turn" } }));
-        assert_eq!(text(&t.sent().1.last().unwrap()["last"]), "Which fruit?\n\n1. apple\n2. pear");
-        assert_eq!(t.chat(), ["User Ask me", "Agent Which fruit?\n\n1. apple\n2. pear"]);
-        t.app(json!({ "type": "prompt", "id": "2", "message": "pear" }));
-        t.update(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "Good." } }));
-        t.agent(json!({ "id": 4, "result": {} }));
-        assert_eq!(t.chat().last().unwrap(), "Agent Good.");
+        t.sent();
+        let form = json!({ "method": "elicitation/create", "id": "f1", "params": { "toolCallId": "q", "mode": "form", "message": "The agent has 1 question.", "requestedSchema": { "properties": {
+            "q1": { "type": "string", "title": "Which fruit?", "oneOf": [{ "const": "1", "title": "apple" }, { "const": "2", "title": "pear" }] }, "q1_other": { "type": "string" } } } } });
+        t.agent(form.clone());
+        t.update(json!({ "sessionUpdate": "tool_call", "toolCallId": "q", "name": "ask_question", "status": "in_progress" }));
+        let (agent, app) = t.sent();
+        assert_eq!((agent.len(), text(&app[0]["method"]), text(&app[0]["questions"][0]["question"]), text(&app[0]["detail"])), (0, "questions", "Which fruit?", ""));
+        t.app(json!({ "type": "extension_ui_response", "id": app[0]["id"], "answers": ["pear"] }));
+        assert_eq!(t.sent().0[0], json!({ "jsonrpc": "2.0", "id": "f1", "result": { "action": "accept", "content": { "q1": "2" } } }));
+        // It gave up on it.
+        t.agent(form);
+        t.update(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "q", "name": "ask_question", "status": "failed" }));
+        assert_eq!(t.sent().0[0]["result"], json!({ "action": "cancel" }));
     }
 
     #[test]
@@ -893,8 +896,9 @@ mod tests {
 
     #[test]
     fn shows_only_the_lines_that_changed() {
-        assert_eq!(changes("a\nb\nc\nd\ne\nf", "a\nb\nc\nd\nX\nf"), " b\n c\n d\n-e\n+X\n f");
-        assert_eq!(changes("", "one\ntwo"), "+one\n+two");
-        assert_eq!(changes("a\na", "a\na\na"), " a\n a\n+a");
+        let part = |path: &str, new: &str| json!({ "type": "diff", "path": path, "oldText": null, "newText": new });
+        assert_eq!(changes(&json!({ "content": [part("a", "1"), part("a", "2")] })), "+1\n+2");
+        assert_eq!(changes(&json!({ "content": [part("a", "1"), part("b", "2")] })), "a\n+1\n\nb\n+2");
+        assert_eq!(changes(&json!({ "content": [] })), "");
     }
 }

@@ -37,6 +37,10 @@ struct Ask {
     /// The one that `session` runs for itself and that asks this; empty for `session` and its sub-agents.
     run: String,
     kind: RequestKind,
+    /// The step of the agent it is about, if it says.
+    step: String,
+    /// Nobody else can answer it, so it stays until who asks takes it back.
+    patient: bool,
     about: String,
     /// All of it, for the chat: `Ask` in `ask.ts`.
     whole: Value,
@@ -267,10 +271,10 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
     let about = if req.helper.is_empty() { about.to_string() } else { format!("{} (a helper) asks: {about}", req.helper) };
     let whole = json!({
         "alert": alert, "kind": req.kind, "helper": req.helper, "tool": req.tool, "summary": req.summary, "detail": req.detail,
-        "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire, "start": req.start,
+        "diff": req.diff, "plan": req.plan, "yes": req.yes, "canRefuse": req.can_refuse, "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "hire": req.hire, "start": req.start,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
-        alert, session: req.session_id.clone(), run: run_by(app, &req.agent_id).map(|_| req.agent_id.clone()).unwrap_or_default(), kind: req.kind, about: about.chars().take(200).collect(), whole,
+        alert, session: req.session_id.clone(), run: run_by(app, &req.agent_id).map(|_| req.agent_id.clone()).unwrap_or_default(), kind: req.kind, step: req.step.clone(), patient: req.patient, about: about.chars().take(200).collect(), whole,
         parked: None, answer: Some(answer),
     });
     changed(app);
@@ -324,9 +328,10 @@ pub fn mark_asking(asks: &[Value], work: &mut Value) {
     }
 }
 
-/// Whether `session` waits for an approval that is listed.
-pub fn asks_approval(app: &AppHandle, session: &str) -> bool {
-    app.state::<Dock>().asks.lock().unwrap().iter().any(|a| a.session == session && a.kind == RequestKind::Approval)
+/// Whether the approval that `session` needs for `step` is listed. An older add-on doesn't say which one its approval is for.
+pub fn asks_approval(app: &AppHandle, session: &str, step: &str) -> bool {
+    app.state::<Dock>().asks.lock().unwrap().iter()
+        .any(|a| a.session == session && a.kind == RequestKind::Approval && (a.step == step || a.step.is_empty()))
 }
 
 /// The user answered `alert` in the chat.
@@ -357,7 +362,7 @@ pub async fn park(app: &AppHandle, alert: u64) -> Option<Unpark> {
 impl Dock {
     fn withdraw(&self, session: &str, which: impl Fn(RequestKind) -> bool) {
         let asks = |a: &&mut Ask| if a.run.is_empty() { a.session == session } else { a.run == session };
-        for ask in self.asks.lock().unwrap().iter_mut().filter(asks).filter(|a| which(a.kind)) {
+        for ask in self.asks.lock().unwrap().iter_mut().filter(asks).filter(|a| !a.patient && which(a.kind)) {
             if let Some(tx) = ask.parked.take() {
                 let _ = tx.send(Unpark::Withdraw);
             }

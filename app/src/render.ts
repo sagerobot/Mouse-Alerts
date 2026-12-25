@@ -1,7 +1,7 @@
 import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 import { answersFor, gist } from "./gist";
 import { pictureButton, type Picture } from "./picture";
-import { questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
+import { diffLines, questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
 
 export type Payload = {
   /** Which alert this is; every click reports it back. 0 = the "Test box" preview. */
@@ -11,6 +11,14 @@ export type Payload = {
   tool: string;
   summary: string;
   detail: string;
+  /** How it would change files: `diffLines` in `question.ts`. */
+  diff?: string;
+  /** `detail` is a plan, in Markdown. */
+  plan?: boolean;
+  /** What the button for a yes says, if not "Approve". */
+  yes?: string;
+  /** The questions can be turned down as a whole. */
+  canRefuse?: boolean;
   dangerous: boolean;
   reasons: string[];
   category?: string;
@@ -168,7 +176,7 @@ export function renderBox(
   box.appendChild(glance);
 
   // There is something to read, not just a command to approve.
-  box.classList.toggle("ma-wide", p.kind === "question" || !!p.message);
+  box.classList.toggle("ma-wide", p.kind === "question" || !!p.message || !!p.plan || !!p.diff);
 
   if (p.kind === "notification" && p.message) {
     const said = document.createElement("div");
@@ -178,19 +186,26 @@ export function renderBox(
   }
 
   // What an agent wrote around its questions.
-  if (p.kind === "question" && p.detail) {
+  if (p.kind === "question" && p.detail && !p.plan) {
     const context = document.createElement("div");
     context.className = "ma-message";
     context.append(...withLinks(p.detail, reply ?? {}));
     box.appendChild(context);
   }
 
-  if (p.kind !== "question" && p.detail) {
+  if (p.plan) {
+    const plan = document.createElement("div");
+    plan.className = "ma-message ma-md";
+    showMarkdown(plan, p.detail, reply);
+    box.appendChild(plan);
+  } else if (p.kind !== "question" && p.detail) {
     const detail = document.createElement("pre");
     detail.className = "ma-detail";
     detail.textContent = p.detail;
     box.appendChild(detail);
   }
+
+  if (p.diff) box.appendChild(diffLines(p.diff, "ma-detail"));
 
   // Actions. Notification + question get a single OK that engages then defers ("ask").
   if (p.kind === "notification" || p.kind === "question") {
@@ -225,11 +240,13 @@ export function renderBox(
         /* best-effort: ignore media-toggle failures */
       }
     });
-    box.appendChild(actions(answer ? [mediaToggle, ok, answer] : [mediaToggle, ok]));
+    const no = p.canRefuse && answer ? [button("deny", "Not now")] : [];
+    for (const each of no) each.addEventListener("click", () => onDecision("deny"));
+    box.appendChild(actions(answer ? [mediaToggle, ok, ...no, answer] : [mediaToggle, ok]));
     return box;
   }
 
-  const approve = button("allow", "Approve");
+  const approve = button("allow", p.yes || "Approve");
   const deny = button("deny", "Deny");
   if (p.dangerous) {
     approve.disabled = true;

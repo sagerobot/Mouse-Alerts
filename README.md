@@ -27,8 +27,9 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ![A normal approval and a dangerous one](docs/images/approvals.webp)
 
-- **Normal actions** get one line with **Approve** and **Deny**.
+- **Normal actions** get one line with **Approve** and **Deny**. A change to a file shows what goes and what comes, and a plan is there in full.
 - **Dangerous ones turn red**, show the whole command, and hold Approve for a moment so you read it first. That covers deleting files, rewriting git history, installing things or changing the system, and touching secrets or files outside the project. You can edit all four lists.
+- **Connected tools can ask you something too:** a form to fill in, or a page to open to sign in.
 - **Your click answers the alert you clicked.** An alert ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
 - **It never approves anything by itself.** If the app isn't running or something breaks, the normal terminal prompt takes over.
 - **One alert at a time**, approvals first. Sub-agents don't pop up alerts: one that needs your OK shows on its agent's bubble, and you answer it in the chat. An agent that finishes ten turns while you're away leaves one notice, not ten.
@@ -79,7 +80,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 ### OMP without a terminal
 
-- **Click +** under the bubbles for your projects. Each has a page with its agents and their jobs, the group chat, its drawer and its earlier chats. *Just a chat* there starts OMP, Claude Code, Codex, OpenCode or Antigravity without a job. Each needs its own program (`omp`, `claude`, `codex`, `opencode`, `agy`) installed and logged in once. OpenCode has to be a recent one (`opencode upgrade`), and only asks for approval if its own settings say so.
+- **Click +** under the bubbles for your projects. Each has a page with its agents and their jobs, the group chat, its drawer and its earlier chats. *Just a chat* there starts OMP, Claude Code, Codex, OpenCode or Antigravity without a job. Each needs its own program (`omp`, `claude`, `codex`, `opencode`, `agy`) installed and logged in once. When one isn't logged in, its chat has a button for that. OpenCode has to be a recent one (`opencode upgrade`), and only asks for approval if its own settings say so.
 - **Lasting agents:** give one a name and a job, like *Shop: in charge of the shop*. It stays when a chat of it ends: the next one begins with its job and its notes, which you can read and change. **+ New chat** and **End session** have it bring those notes up to date first; you can type your next message meanwhile. **Lead**, **Planner**, **Bug fixer** and **Reviewer** are ready-made starts. **+ Add another** hires a whole team with one click; they share a group chat from the start. With nothing to do, its program ends by itself after an hour, and it wakes up when you write to it. Send it to rest and it waits on the page of its project, or let it go. They run in OMP, Claude Code, Codex, OpenCode or Antigravity: you choose.
 - **One of them leads a project**, with a ★ on its bubble. Tell it everything that comes to mind, one thing after the other: it does small things with its own helpers, passes on what another agent looks after, and suggests a chat of its own for a big job, which you start with one click. That one reports back, and closes an hour after it is done. When the work moves on, **Make it the lead** on another agent (in its **⋯** menu, the group chat or on the page of its project) has the old one write a handover. A lead can suggest that too; you decide.
 - **What you asked for** is a list at the top of the lead's chat, in the group chat and on the page of the project: what is open, who has it and how far it is. The agents keep it, you can tick things off or take them out, and the next lead goes on with it.

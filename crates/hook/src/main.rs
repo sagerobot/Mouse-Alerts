@@ -2,6 +2,7 @@ use protocol::{
     read_frame, write_frame, AgentStatus, Decision, JobAsk, ModMessage, ReplyAnswer, QuestionOption, QuestionSpec, Request, RequestKind,
     Response, Told, Turn, PIPE_NAME,
 };
+use protocol::form::Form;
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -50,11 +51,25 @@ fn resolve_project(cwd: &str) -> (String, String) {
     resolve_project_with(cwd, |p| p.join(".git").exists())
 }
 
+/// A tool of a connected server, as `github: create issue`.
+fn server_tool(tool: &str) -> Option<String> {
+    Some(tool.strip_prefix("mcp__")?.replace("__", ": ").replace('_', " "))
+}
+
 /// What the sub-agent that raised `v` is called; empty for the main one.
 fn helper_of(v: &Value) -> String {
     let Some(id) = v["agent_id"].as_str().filter(|id| !id.is_empty()) else { return String::new() };
     v["transcript_path"].as_str().and_then(|file| transcript::helper_name(file.as_ref(), id))
         .unwrap_or_else(|| v["agent_type"].as_str().unwrap_or("Helper").to_string())
+}
+
+/// `req` with where `v` comes from.
+fn about(v: &Value, req: Request) -> Request {
+    let (project, project_dir) = resolve_project(v["cwd"].as_str().unwrap_or(""));
+    Request {
+        project, project_dir, session_id: v["session_id"].as_str().unwrap_or("").to_string(),
+        agent_id: v["agent_id"].as_str().unwrap_or("").to_string(), helper: helper_of(v), ..req
+    }
 }
 
 fn parse_hook_input(v: &Value) -> Request {
@@ -74,6 +89,8 @@ fn parse_hook_input(v: &Value) -> Request {
             ..Default::default()
         }).collect();
         (RequestKind::Question, "Claude has a question for you".to_string(), String::new(), questions)
+    } else if tool == PLAN {
+        (RequestKind::Approval, "Claude Code wants to start on this plan".into(), input["plan"].as_str().unwrap_or("").into(), Vec::new())
     } else {
         // detail: prefer command, then file_path/path/url, else compact JSON of the input.
         let detail = input["command"].as_str()
@@ -81,19 +98,52 @@ fn parse_hook_input(v: &Value) -> Request {
             .or_else(|| input["notebook_path"].as_str())
             .or_else(|| input["path"].as_str())
             .or_else(|| input["url"].as_str())
+            .or_else(|| input["query"].as_str().filter(|_| tool == "WebSearch"))
             .map(String::from)
-            .unwrap_or_else(|| input.to_string());
-        let summary = input["description"].as_str().unwrap_or("").to_string();
+            .unwrap_or_else(|| if input.as_object().is_none_or(|i| i.is_empty()) { String::new() } else { format!("{input:#}") });
+        let summary = match server_tool(&tool) {
+            Some(of) => format!("Use {of}"),
+            None if tool == "WebSearch" => "Search the web".into(),
+            None => input["description"].as_str().unwrap_or("").to_string(),
+        };
         (RequestKind::Approval, summary, detail, Vec::new())
     };
 
     let (project, project_dir) = resolve_project(&cwd);
     Request {
+        diff: protocol::change::claude(&tool, input),
+        plan: tool == PLAN && !detail.is_empty(),
         kind, project, project_dir, tool, summary, detail, questions,
         session_id: v["session_id"].as_str().unwrap_or("").to_string(),
         agent_id: v["agent_id"].as_str().unwrap_or("").to_string(),
         helper: helper_of(v),
         ..Default::default()
+    }
+}
+
+/// The tool with which Claude Code asks whether it may start on its plan.
+const PLAN: &str = "ExitPlanMode";
+
+/// A tool server asks the user something: the form for it.
+fn form_of(v: &Value) -> Form {
+    let text = |key: &str| v[key].as_str().unwrap_or("").to_string();
+    Form { server: text("mcp_server_name"), message: text("message"), url: v["url"].as_str().map(String::from), schema: v["requested_schema"].clone(), ..Default::default() }
+}
+
+/// The user's answer to that; nothing if they'd rather answer in the terminal.
+fn form_to_output(form: &Form, resp: &Response) -> Option<Value> {
+    if resp.decision == Decision::Ask {
+        return None;
+    }
+    let mut output = form.result(resp);
+    output["hookEventName"] = json!("Elicitation");
+    Some(json!({ "hookSpecificOutput": output }))
+}
+
+/// Open a web page the user agreed to.
+fn open_page(url: &str) {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", url]).spawn();
     }
 }
 
@@ -104,8 +154,8 @@ fn parse_hook_input(v: &Value) -> Request {
 /// So Ask returns `None` and `main` prints nothing.
 ///
 /// An answered question is an `allow` whose `updatedInput` is the tool's own `input` plus `answers`,
-/// by question text: Claude Code then doesn't ask it again in the terminal.
-fn response_to_output(resp: &Response, input: &Value) -> Option<Value> {
+/// by question text: Claude Code then doesn't ask it again in the terminal. A plan needs its `input` back too.
+fn response_to_output(resp: &Response, tool: &str, input: &Value) -> Option<Value> {
     let behavior = match resp.decision {
         Decision::Allow => "allow",
         Decision::Deny => "deny",
@@ -119,6 +169,8 @@ fn response_to_output(resp: &Response, input: &Value) -> Option<Value> {
             .map(|(q, answer)| (q["question"].as_str().unwrap_or("").to_string(), json!(answer)))
             .collect();
         decision["updatedInput"] = updated;
+    } else if tool == PLAN && resp.decision == Decision::Allow {
+        decision["updatedInput"] = input.clone();
     }
     Some(json!({
         "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision }
@@ -309,6 +361,12 @@ fn extract_last_assistant_message(jsonl: &str) -> Option<String> {
     last
 }
 
+/// Why Claude stopped, from a `StopFailure` payload. Its "last message" is what the terminal shows of the error.
+fn failure(v: &Value) -> String {
+    let why = ["last_assistant_message", "error_details", "error"].iter().find_map(|k| v[*k].as_str().filter(|w| !w.trim().is_empty()));
+    format!("Claude Code stopped with an error: {}", why.unwrap_or("unknown"))
+}
+
 /// Best-effort: read Claude's last message for the Stop payload — prefer the inline
 /// `last_assistant_message` field, else parse the pre-read transcript contents.
 fn read_last_message(v: &Value, transcript: Option<&str>) -> String {
@@ -404,15 +462,21 @@ fn main() {
     // The app runs this chat itself and is asked there. Not one that this chat starts: that has its own id.
     // Codex has an id of its own for the chat.
     let is_hosted = std::env::var("MOUSE_ALERTS_HOSTED").is_ok_and(|session| provider == Provider::Codex || v["session_id"] == session.as_str());
-    if is_hosted && matches!(v["hook_event_name"].as_str(), Some("Stop" | "PermissionRequest")) {
+    if is_hosted && matches!(v["hook_event_name"].as_str(), Some("Stop" | "StopFailure" | "PermissionRequest" | "Elicitation")) {
         return;
     }
 
     // Stop: Claude finished a turn. Fire a non-blocking alert and exit WITHOUT any stdout —
     // a Stop hook that writes decision JSON could prevent Claude from stopping.
-    if v["hook_event_name"].as_str() == Some("Stop") {
+    if matches!(v["hook_event_name"].as_str(), Some("Stop" | "StopFailure")) {
         let transcript = v["transcript_path"].as_str().and_then(|p| std::fs::read_to_string(p).ok());
         let mut req = stop_notification(&v, provider, transcript.as_deref());
+        if v["hook_event_name"] == "StopFailure" {
+            if !req.agent_id.is_empty() {
+                return; // its agent hears of that
+            }
+            req.last_message = failure(&v);
+        }
         req.started_by = foreground::hook_started_by();
         if is_one_shot(&v, provider, transcript.as_deref(), std::env::var("CLAUDE_CODE_ENTRYPOINT").ok().as_deref()) {
             log_invocation(&format!("event=Stop project={} -> a script's, left alone", req.project));
@@ -440,6 +504,19 @@ fn main() {
             }
             return;
         }
+        Some("Elicitation") => {
+            let form = form_of(&v);
+            let req = Request { program: "Claude Code".into(), started_by: foreground::hook_started_by(), tool: form.server.clone(), ..about(&v, form.request()) };
+            let resp = ask_daemon(&req);
+            log_invocation(&format!("event=Elicitation project={} decision={:?}", req.project, resp.decision));
+            if let Some(url) = form.url.as_ref().filter(|_| resp.decision == Decision::Allow) {
+                open_page(url);
+            }
+            if let Some(out) = form_to_output(&form, &resp) {
+                println!("{out}");
+            }
+            return;
+        }
         _ => {}
     }
 
@@ -453,7 +530,7 @@ fn main() {
     let note = if resp.answers.is_empty() { format!("{:?}", resp.decision) } else { "Answered".into() };
     log_invocation(&format!("tool={} project={} decision={note}", req.tool, req.project));
     // Ask => print nothing (defer to the interactive prompt). Allow/Deny => emit the JSON.
-    if let Some(out) = response_to_output(&resp, &v["tool_input"]) {
+    if let Some(out) = response_to_output(&resp, &req.tool, &v["tool_input"]) {
         let _ = writeln!(std::io::stdout(), "{out}");
     }
 }
@@ -579,7 +656,7 @@ mod tests {
 
     #[test]
     fn allow_maps_to_permissionrequest_allow() {
-        let out = response_to_output(&Decision::Allow.into(), &json!({})).expect("allow emits JSON");
+        let out = response_to_output(&Decision::Allow.into(), "Bash", &json!({})).expect("allow emits JSON");
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
         assert_eq!(out["hookSpecificOutput"]["decision"], json!({ "behavior": "allow" }));
     }
@@ -591,7 +668,7 @@ mod tests {
             { "question": "Which days?", "header": "Days", "options": [], "multiSelect": true },
         ]});
         let resp = Response { decision: Decision::Allow, answers: vec!["SQLite".into(), "Mon, Tue".into()] };
-        let out = response_to_output(&resp, &input).unwrap();
+        let out = response_to_output(&resp, "AskUserQuestion", &input).unwrap();
         let decision = &out["hookSpecificOutput"]["decision"];
         assert_eq!(decision["behavior"], "allow");
         assert_eq!(decision["updatedInput"]["questions"], input["questions"]);
@@ -600,7 +677,7 @@ mod tests {
 
     #[test]
     fn deny_maps_to_permissionrequest_deny() {
-        let out = response_to_output(&Decision::Deny.into(), &json!({})).expect("deny emits JSON");
+        let out = response_to_output(&Decision::Deny.into(), "Bash", &json!({})).expect("deny emits JSON");
         assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PermissionRequest");
         assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "deny");
     }
@@ -608,7 +685,41 @@ mod tests {
     #[test]
     fn ask_emits_no_output_so_terminal_prompt_shows() {
         // PermissionRequest has no "ask" behavior: deferring means writing nothing.
-        assert!(response_to_output(&Decision::Ask.into(), &json!({})).is_none());
+        assert!(response_to_output(&Decision::Ask.into(), "Bash", &json!({})).is_none());
+    }
+
+    #[test]
+    fn a_plan_is_shown_and_goes_back_whole() {
+        let input = json!({ "plan": "# Do it", "planFilePath": "x.md" });
+        let req = parse_hook_input(&json!({ "tool_name": "ExitPlanMode", "cwd": "/p", "tool_input": input }));
+        assert_eq!((req.plan, req.detail.as_str()), (true, "# Do it"));
+        assert_eq!(response_to_output(&Decision::Allow.into(), PLAN, &input).unwrap()["hookSpecificOutput"]["decision"], json!({ "behavior": "allow", "updatedInput": input }));
+        assert!(response_to_output(&Decision::Deny.into(), PLAN, &input).unwrap()["hookSpecificOutput"]["decision"]["updatedInput"].is_null());
+    }
+
+    #[test]
+    fn shows_what_changes_and_which_connected_tool() {
+        let ask = |tool: &str, input: Value| parse_hook_input(&json!({ "tool_name": tool, "cwd": "/p", "tool_input": input }));
+        assert_eq!(ask("Edit", json!({ "file_path": "a", "old_string": "1", "new_string": "2" })).diff, "-1\n+2");
+        assert_eq!(ask("mcp__github__create_issue", json!({ "title": "x" })).summary, "Use github: create issue");
+        let search = ask("WebSearch", json!({ "mode": "standard", "query": "pear" }));
+        assert_eq!((search.summary.as_str(), search.detail.as_str()), ("Search the web", "pear"));
+        assert_eq!(ask("mcp__a__b", json!({})).detail, "");
+    }
+
+    #[test]
+    fn says_why_claude_stopped() {
+        let v = json!({ "error": "rate_limit", "last_assistant_message": "You've hit your limit" });
+        assert_eq!(failure(&v), "Claude Code stopped with an error: You've hit your limit");
+        assert_eq!(failure(&json!({ "error": "server_error", "error_details": "" })), "Claude Code stopped with an error: server_error");
+    }
+
+    #[test]
+    fn a_connected_tool_gets_its_answer() {
+        let form = form_of(&json!({ "mcp_server_name": "github", "message": "?", "mode": "form", "requested_schema": { "properties": { "title": { "type": "string" } } } }));
+        let resp = Response { decision: Decision::Allow, answers: vec!["Broken".into()] };
+        assert_eq!(form_to_output(&form, &resp).unwrap(), json!({ "hookSpecificOutput": { "hookEventName": "Elicitation", "action": "accept", "content": { "title": "Broken" } } }));
+        assert!(form_to_output(&form, &Decision::Ask.into()).is_none());
     }
 
     #[test]

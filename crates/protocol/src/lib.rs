@@ -2,6 +2,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
+pub mod change;
+pub mod form;
+
 pub const PIPE_NAME: &str = r"\\.\pipe\mouse-alerts";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,6 +68,21 @@ pub struct Request {
     /// An approval that can also cover the rest of the session: what that would allow.
     #[serde(default)]
     pub for_session: String,
+    /// An approval that changes files: how, with `+`, `-` or a space in front of each line.
+    #[serde(default)]
+    pub diff: String,
+    /// `detail` is a plan the user has to agree to, in Markdown.
+    #[serde(default)]
+    pub plan: bool,
+    /// The step of the agent this is about, by its own id.
+    #[serde(default)]
+    pub step: String,
+    /// What the button for a yes says, if not "Approve".
+    #[serde(default)]
+    pub yes: String,
+    /// A question that the user may also turn down as a whole: that is a [`Decision::Deny`].
+    #[serde(default)]
+    pub can_refuse: bool,
     /// A question that offers to hire a lasting agent: who, to change before the user says yes.
     #[serde(default)]
     pub hire: Option<HireCard>,
@@ -294,6 +312,15 @@ pub struct QuestionSpec {
     /// Pictures that go with it: files on this PC, or `data:` URLs.
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// The answer is a password or the like, so it isn't shown while it is typed.
+    #[serde(default)]
+    pub secret: bool,
+    /// Only the options will do, not the user's own words.
+    #[serde(default)]
+    pub closed: bool,
+    /// It can't stay empty, though it is one of several.
+    #[serde(default)]
+    pub required: bool,
     /// One of a stack to swipe through: the first option is yes, the second no, and it may be skipped.
     #[serde(default)]
     pub card: bool,

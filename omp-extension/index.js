@@ -566,6 +566,9 @@ async function tellApp(message, not) {
 /** What a yes to all of `agents` is called. */
 const yesTo = agents => (agents.length === 1 ? `Hire ${agents[0].name}` : `Hire all ${agents.length}`);
 
+/** The ways to go on with a plan; the others keep it open. */
+const PLAN_WAYS = ["execute", "compact", "keep"];
+
 /** A question with these answers to pick from. */
 const pickOne = (question, ...labels) =>
 	({ question, options: labels.map(label => ({ label, description: "" })), multi_select: false, selected: [], value: "" });
@@ -956,6 +959,7 @@ export default function mouseAlerts(pi) {
 			summary: `${event.toolName} needs your OK`,
 			detail: shellCommand ?? full,
 			for_session: event.prompt.session ?? "",
+			step: event.toolCallId ?? "",
 		};
 		if (!ctx.hasUI) return;
 		asks(ctx, event.approvalId);
@@ -970,6 +974,33 @@ export default function mouseAlerts(pi) {
 	pi.on("tool_approval_resolved", (event, ctx) => {
 		hangUp(event.approvalId);
 		answered(ctx, event.approvalId);
+	});
+
+	// In a chat without a terminal the app asks that itself. An older OMP has no such event.
+	pi.on("plan_review_requested", (event, ctx) => {
+		if (!ctx.hasUI || !ctx.resolvePlanReview) return;
+		try {
+			const { reviewId, title, planContent } = event;
+			const ways = event.options.filter(option => !option.disabled && PLAN_WAYS.includes(option.id));
+			asks(ctx, reviewId);
+			open.set(reviewId, insist({
+				...from(ctx), kind: "question", tool: "Plan", summary: "OMP wants to start on its plan", detail: planContent, plan: true,
+				questions: [pickOne(`Start on this plan?${title ? ` ${title}` : ""}\nOr write what should be different.`, ...ways.map(way => way.label))],
+			}, answer => {
+				open.delete(reviewId);
+				const words = answer?.answers?.[0];
+				if (!words) return;
+				const way = ways.find(way => way.label === words);
+				if (way) ctx.resolvePlanReview(reviewId, way.id);
+				else ctx.resolvePlanReview(reviewId, "refine", { feedback: words });
+			}));
+		} catch (error) {
+			pi.logger.warn("Mouse Alerts could not show a plan", { error: String(error) });
+		}
+	});
+	pi.on("plan_review_resolved", (event, ctx) => {
+		hangUp(event.reviewId);
+		answered(ctx, event.reviewId);
 	});
 
 	const leave = () => {

@@ -3,6 +3,7 @@ import type { Asked } from "./asked";
 import { hue, type Agent, type Cache, type Glimpse, type Home } from "./dock-ui";
 import { answersFor, gist } from "./gist";
 import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
+import { diffLines } from "./question";
 
 /** One thing in a conversation: `Item` in `transcript`. */
 export type Item = {
@@ -193,11 +194,10 @@ function pictures(names: string[], on: ChatHandlers): HTMLElement {
 export const openSteps = new Set<number>();
 
 function detail({ input, output, diff }: Detail, on: ChatHandlers): HTMLElement[] {
-  const lines = diff?.split("\n").map((line) =>
-    element("span", line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "", `${line}\n`));
+  if (diff) return [diffLines(diff)];
   return [
-    ...(lines ? [element("pre", "diff", ...lines)] : input ? [element("pre", "", ...withLinks(input, on))] : []),
-    ...(output && !lines ? [element("pre", "output", ...withLinks(output, on))] : []),
+    ...(input ? [element("pre", "", ...withLinks(input, on))] : []),
+    ...(output ? [element("pre", "output", ...withLinks(output, on))] : []),
   ];
 }
 

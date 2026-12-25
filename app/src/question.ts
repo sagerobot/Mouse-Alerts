@@ -1,6 +1,13 @@
 import { deck } from "./deck";
 import { picture, type MessageHandlers } from "./markdown";
 
+/** A change to files, whose lines begin with `+`, `-` or a space, in the colors for that. */
+export function diffLines(diff: string, className = ""): HTMLElement {
+  const all = el("pre", `diff ${className}`.trim());
+  all.append(...diff.split("\n").map((line) => el("span", line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : "", `${line}\n`)));
+  return all;
+}
+
 /** One question; mirrors `QuestionSpec` in crates/protocol. */
 export type Question = {
   question: string;
@@ -12,6 +19,12 @@ export type Question = {
   value: string;
   /** What it is about: files on this PC, web pages, or drawings as `data:` URLs. */
   pictures?: string[];
+  /** A password or the like: it isn't shown while it is typed. */
+  secret?: boolean;
+  /** Only the options will do. */
+  closed?: boolean;
+  /** It can't stay empty, though it is one of several. */
+  required?: boolean;
   /** One of a stack to swipe through: yes, no, or skipped. */
   card?: boolean;
 };
@@ -101,7 +114,7 @@ export function questionForm(box: HTMLElement, questions: Question[], on?: Quest
   let sending = false;
   // A pick-many question may be left empty, and so may a text field among other questions.
   const unanswered = () => questions.filter((q, i) =>
-    !answers[i]() && !q.multi_select && (q.options.length > 0 || questions.length === 1)).length;
+    !answers[i]() && !q.multi_select && (q.required || q.options.length > 0 || questions.length === 1)).length;
   const update = () => {
     const missing = unanswered();
     send.disabled = sending || missing > 0;
@@ -147,11 +160,12 @@ export function questionForm(box: HTMLElement, questions: Question[], on?: Quest
 
     if (on) {
       const field = el("textarea", "ma-reply") as HTMLTextAreaElement;
+      field.classList.toggle("ma-secret", !!q.secret);
       field.rows = 1;
       field.value = q.value;
       field.placeholder = cards.length ? "Something else…" : "Type your answer…";
       field.setAttribute("aria-label", cards.length ? `Something else: ${title}` : title);
-      part.append(field);
+      if (!q.closed) part.append(field);
 
       cards.forEach((card, i) => {
         card.classList.add("ma-option-clickable");

@@ -93,18 +93,20 @@ unit-tested — verify by running the app (see "Testing alerts manually").
 Configured in the **user's global** `~/.claude/settings.json` (per-machine, NOT in
 this repo), under `hooks`:
 
-- `PermissionRequest`, matcher
-  `"Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion"` →
-  `mouse-alerts-hook.exe`. The matcher lists which tools fire an alert; add a tool
-  name to cover it. (`PowerShell` was added 2026-06 — this Claude Code harness
-  exposes a separate `PowerShell` tool distinct from `Bash`, so PowerShell
-  commands need it explicitly or they never reach the daemon.)
+- `PermissionRequest`, matcher `"*"` → `mouse-alerts-hook.exe`: every tool that needs a yes, also plans (`ExitPlanMode`), web
+  searches and connected tools. A yes to a plan has to hand its whole input back as `updatedInput`.
+- `StopFailure` (stopped with an error or at a limit) and `Elicitation` (a connected tool asks something). Only with Claude Code
+  2.1.101 or newer: an older one ignores the whole settings file when it has a hook it doesn't know.
 - `PreToolUse` (`Bash|PowerShell`), `SessionStart`, `SubagentStart` → the same exe, see "Sharing the PC". `refresh_hooks`
   adds them at startup for programs that were connected before.
 - `Stop` → `mouse-alerts-hook.exe` (the "Claude is waiting" nudge — fires at the
   end of every turn).
 
 Hook config changes apply to **new/resumed** Claude Code sessions only.
+
+**Forms of connected tools** (MCP elicitation) come from the hook, Claude Code, Codex and ACP alike: `protocol::form::Form` turns them into
+questions, or an approval with "Open the page", and the answers back into what MCP wants. What changes in a file is
+`protocol::change::diff`, in `Request.diff`; the pages color it with `diffLines`.
 
 Codex is registered separately in `~/.codex/hooks.json` by the General settings page. Its
 command is shell-form with a quoted executable plus `--provider codex`; do not add Claude's
@@ -355,6 +357,10 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 They run in the host (`--host-acp`), where a `Translator` (`kinds.rs`) turns what they say into the lines `omp.rs` knows, so that to
 the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` in `transcript`, and a translator.
 
+**What a helper asks stays** when the turn of its agent ends or is stopped, in each of them: only its own end takes it back (`drop_open`).
+**No login:** `kinds::not_logged_in` is the text for it, and the chat page puts a button under exactly that text, which opens a terminal
+(`log_in` in `omp.rs`).
+
 **Claude Code** (`claude.rs`) is the user's own `claude -p` with stream-json both ways, as the Agent SDK runs it.
 
 - It keeps its chat in its own file, in `~/.claude/projects`; `isSynthetic` hides the opener there. Approvals and questions are
@@ -380,6 +386,7 @@ the app they look like an OMP. Another program is a line in `KINDS`, an `Agent` 
 - They and Codex have the chat written down (`book.rs`) in OMP's form, in `%APPDATA%\mouse-alerts\chats\<program>\<session>.jsonl`. The first line has the
   program's own id of the chat (`own`), to go on with it.
 - They have no extension of ours, so `speak_for` in `omp.rs` does what it would: status, alerts and approvals.
+- Questions of theirs, and of tool servers, are ACP's `elicitation/create`, which we announce in `initialize`.
 - Our tools come from `tools.rs` (`--tools`), an MCP server the agent starts itself. Antigravity gives up on a tool after 3 minutes,
   so the hire card answers with a message when the user takes longer.
 - Antigravity takes no message while an approval is open; `held` keeps it until then.
@@ -441,6 +448,8 @@ OMP loads it at session start.
   is skipped when background work ends without waking the agent.
 - **Questions** (`ask`): `readForm` turns the HTML form into the same `questions` Claude Code sends. The
   answers go back with `pi.sendUserMessage`; OMP closes its form when a message arrives.
+- **Plans:** `plan_review_requested` → `ctx.resolvePlanReview`, in a terminal. In the background it is a dialog with `planFilePath`
+  (`plan_in` in `omp.rs`).
 - **Approvals:** `tool_approval_requested` → `ctx.resolveToolApproval`. The box and OMP's own dialog
   are both live; whichever is answered first wins, and hanging up the pipe withdraws the box.
 - A throw in a socket callback would crash the user's OMP session, and a throw in `tool_call` blocks
@@ -461,6 +470,8 @@ OMP loads it at session start.
   asked again after the app was away. RPC `form` requests are ignored for that reason; the other dialogs
   (plans, logins, other extensions) become questions in `omp::asked`.
 - The conversation still comes from the session file. RPC only adds what isn't in it yet (`Live`).
+- Its own approval dialogs are left out when our extension has listed the one for the same step (`asks_approval`).
+- OMP refuses to start a chat whose model is gone; `start` then tries once more with the user's default one.
 - `omp_do` takes only the commands the page needs. OMP makes no titles in this mode, so the first message is it.
 - When testing, start the app through `explorer.exe`: a shell that kills its children takes the hosts along.
 

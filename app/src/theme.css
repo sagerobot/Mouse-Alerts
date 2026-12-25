@@ -127,6 +127,10 @@ body { padding: 40px; box-sizing: border-box; }
   margin: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 200px; overflow-y: auto;
 }
+.diff span { display: block; }
+.diff .added { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.diff .removed { background: color-mix(in srgb, var(--ma-danger) 14%, transparent); color: var(--ma-danger); }
+.ma-detail + .ma-detail { margin-top: 8px; max-height: min(320px, var(--ma-screen, 900px) * .35); }
 .ma-detail, .ma-questions, .ma-message {
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 35%, transparent) transparent;
 }
@@ -247,6 +251,7 @@ body { padding: 40px; box-sizing: border-box; }
   color: var(--ma-fg); background: color-mix(in srgb, var(--ma-fg) 8%, transparent);
   border: 1px solid color-mix(in srgb, var(--cat) 45%, transparent); border-radius: var(--r-s);
 }
+.ma-secret { -webkit-text-security: disc; }
 .ma-reply::placeholder { color: var(--ma-fg); opacity: .6; }
 .ma-reply:focus { outline: 2px solid var(--cat); outline-offset: 0; }
 .ma-replies { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 14px 0; }

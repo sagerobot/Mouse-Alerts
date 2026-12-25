@@ -3,10 +3,11 @@
 
 use std::collections::HashMap;
 
+use protocol::form::Form;
 use serde_json::{json, Value};
 
 use crate::book::Book;
-use crate::kinds::{text, Line, Out, Setup, Translator, TOOLS};
+use crate::kinds::{not_logged_in, response, text, Line, Out, Setup, Translator, TOOLS};
 
 pub const ARGS: &[&str] = &["app-server"];
 const OUTPUT_CHARS: usize = 20_000;
@@ -30,6 +31,8 @@ struct Open {
     id: String,
     /// Its own id of it.
     request: Value,
+    /// The helper that asks, by the id of its chat; empty for the agent itself.
+    helper: String,
     asked: Asked,
 }
 
@@ -38,7 +41,7 @@ enum Asked {
     /// These permissions.
     Permissions(Value),
     /// From another tool server.
-    Server,
+    Server(Form),
     /// The ids of its questions.
     Questions(Vec<Value>),
 }
@@ -75,6 +78,8 @@ pub struct Codex {
     output: String,
     /// The files it wants to change, by step.
     files: HashMap<String, String>,
+    /// What its helpers are called, by the ids of their chats.
+    helpers: HashMap<String, String>,
     /// Its steps that aren't over.
     steps: Vec<String>,
     open: Vec<Open>,
@@ -100,6 +105,39 @@ fn short(words: &str) -> String {
 fn command_of(item: &Value) -> String {
     let parts: Vec<&str> = item["commandActions"].as_array().into_iter().flatten().filter_map(|a| a["command"].as_str()).collect();
     if parts.is_empty() { text(&item["command"]).into() } else { parts.join("\n") }
+}
+
+/// What it wants to run, for the user to approve: the command as it is, only without the shell that runs it.
+fn asked_command(params: &Value) -> String {
+    let command = text(&params["command"]);
+    let is_shell = |start: &str| start.contains("powershell") || start.contains("pwsh");
+    let inner = command.split_once(" -Command ").filter(|(start, _)| is_shell(&start.to_lowercase())).map_or(command, |(_, rest)| rest.trim());
+    let bare = ['"', '\''].iter().find_map(|q| inner.strip_prefix(*q)?.strip_suffix(*q)).unwrap_or(inner);
+    if bare.is_empty() { command_of(params) } else { bare.into() }
+}
+
+/// What more it may do with `permissions`, a line for each.
+fn access(permissions: &Value) -> String {
+    let mut all = Vec::new();
+    if permissions["network"]["enabled"] == true {
+        all.push("use the internet".to_string());
+    }
+    let files = &permissions["fileSystem"];
+    for (key, may) in [("read", "read"), ("write", "change")] {
+        all.extend(files[key].as_array().into_iter().flatten().map(|p| format!("{may} {}", text(p))));
+    }
+    for entry in files["entries"].as_array().into_iter().flatten() {
+        let path = &entry["path"];
+        let place = [&path["path"], &path["pattern"], &path["value"]["kind"]].into_iter().find_map(Value::as_str).unwrap_or("something");
+        all.push(format!("{} {place}", match text(&entry["access"]) { "write" => "change", "deny" => "not touch", _ => "read" }));
+    }
+    if all.is_empty() { format!("{permissions:#}") } else { all.join("\n") }
+}
+
+/// Whether `error` says that there is no login, or none that works.
+fn needs_login(error: &Value) -> bool {
+    let info = &error["codexErrorInfo"];
+    info == "unauthorized" || info.as_object().is_some_and(|o| o.values().any(|v| v["httpStatusCode"] == 401)) || text(&error["message"]).contains("unauthorized (401)")
 }
 
 /// A change with `+`, `-` or a space in front of each line.
@@ -136,7 +174,7 @@ impl Codex {
         Self {
             setup, key: key.into(), folder: folder.into(), book, is_begun: before.own.is_some(), own: before.own, is_ready: false, failed: None,
             early: Vec::new(), calls: HashMap::new(), last: 0, working: false, turn: None, stopping: false, sent: HashMap::new(), steered: Vec::new(), held: Vec::new(),
-            said: String::new(), writing: String::new(), output: String::new(), files: HashMap::new(), steps: Vec::new(), open: Vec::new(), models: Vec::new(),
+            said: String::new(), writing: String::new(), output: String::new(), files: HashMap::new(), helpers: HashMap::new(), steps: Vec::new(), open: Vec::new(), models: Vec::new(),
             model: String::new(), level: String::new(), title: before.title, full: 0.0, out: Out::default(),
         }
     }
@@ -233,12 +271,29 @@ impl Codex {
     }
 
     fn told(&mut self, method: &str, params: &Value) {
+        let item = &params["item"];
         // Its helpers are chats of their own.
-        if params["threadId"].as_str().is_some_and(|id| Some(id) != self.own.as_deref()) {
+        if let Some(helper) = params["threadId"].as_str().filter(|id| Some(*id) != self.own.as_deref()) {
+            match method {
+                "item/started" => self.note_files(item),
+                "item/completed" => drop(self.files.remove(text(&item["id"]))),
+                "turn/completed" => self.drop_open(|o| o.helper == helper),
+                "serverRequest/resolved" => self.drop_open(|o| o.request == params["requestId"]),
+                _ => {}
+            }
             return;
         }
-        let item = &params["item"];
         match method {
+            "thread/started" => {
+                let thread = &params["thread"];
+                if let Some(name) = [&thread["agentNickname"], &thread["agentRole"], &thread["name"]].into_iter().find_map(Value::as_str) {
+                    self.helpers.insert(text(&thread["id"]).into(), name.into());
+                }
+            }
+            "error" if params["willRetry"] == true => {
+                let message = format!("Codex keeps trying: {}", text(&params["error"]["message"]));
+                self.out.tell(json!({ "type": "notice", "level": "error", "message": message }));
+            }
             "turn/started" => {
                 let turn = text(&params["turn"]["id"]).to_string();
                 self.works();
@@ -253,7 +308,13 @@ impl Codex {
             "turn/completed" => {
                 let turn = &params["turn"];
                 let why = turn["error"]["message"].as_str().or((turn["status"] == "failed").then_some("Something went wrong."));
-                self.ended(why, turn["status"] == "interrupted");
+                if needs_login(&turn["error"]) && self.working {
+                    let message = not_logged_in("Codex");
+                    self.out.tell(json!({ "type": "notice", "level": "error", "message": message }));
+                    self.ended(Some(&message), false);
+                } else {
+                    self.ended(why, turn["status"] == "interrupted");
+                }
             }
             "item/started" => self.begun(item),
             "item/completed" => self.done(item),
@@ -311,15 +372,20 @@ impl Codex {
             _ => {
                 let Some((tool, args)) = step_of(item) else { return };
                 let id = text(&item["id"]);
-                if let Some(changes) = item["changes"].as_array() {
-                    let all: Vec<String> = changes.iter().map(|c| format!("{}\n{}", text(&c["path"]), diff_of(c))).collect();
-                    self.files.insert(id.into(), all.join("\n\n"));
-                }
+                self.note_files(item);
                 self.output.clear();
                 self.steps.push(id.into());
                 self.book.step(&mut self.out, id, &tool, &args, None);
                 self.out.tell(json!({ "type": "tool_execution_start" }));
             }
+        }
+    }
+
+    /// It may ask whether it can make these changes.
+    fn note_files(&mut self, item: &Value) {
+        if let Some(changes) = item["changes"].as_array() {
+            let all: Vec<String> = changes.iter().map(|c| format!("{}\n{}", text(&c["path"]), diff_of(c))).collect();
+            self.files.insert(text(&item["id"]).into(), all.join("\n\n"));
         }
     }
 
@@ -385,8 +451,8 @@ impl Codex {
         }
         (self.working, self.turn, self.stopping) = (false, None, false);
         self.steered.clear();
-        self.files.clear();
-        self.drop_open(|_| true);
+        // A helper goes on, so it still needs its answer.
+        self.drop_open(|o| o.helper.is_empty());
         self.out.tell(json!({ "type": "agent_end", "isTerminal": true, "last": self.said, "aborted": aborted }));
         for (id, content) in std::mem::take(&mut self.held) {
             if self.working { self.hold(id, content) } else { self.start(id, content) }
@@ -396,29 +462,55 @@ impl Codex {
     // ---- what it asks ----
 
     fn wants(&mut self, request: &Value, method: &str, params: &Value) {
-        let approval = |me: &mut Self, asked: Asked, tool: &str, summary: String, detail: String, session: &str| {
-            let id = format!("ask-{request}");
-            me.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "session": session }));
-            me.open.push(Open { id, request: request.clone(), asked });
+        let id = format!("ask-{request}");
+        let helper = params["threadId"].as_str().filter(|t| Some(*t) != self.own.as_deref()).unwrap_or_default().to_string();
+        let called = (!helper.is_empty()).then(|| self.helpers.get(&helper).cloned().unwrap_or_else(|| "Helper".into()));
+        let approval = |me: &mut Self, asked: Asked, tool: &str, summary: String, detail: String, diff: String, session: &str| {
+            me.out.dialog(json!({ "id": id, "method": "approval", "tool": tool, "summary": summary, "detail": detail, "diff": diff, "session": session, "helper": called }));
+            me.open.push(Open { id: id.clone(), request: request.clone(), helper: helper.clone(), asked });
         };
         let because = |wants: &str| params["reason"].as_str().filter(|r| !r.is_empty()).map_or_else(|| format!("Codex wants to {wants}"), String::from);
         match method {
             "item/commandExecution/requestApproval" => {
                 let offers = params["availableDecisions"].as_array().is_none_or(|all| all.iter().any(|d| d == "acceptForSession"));
-                approval(self, Asked::Approval, "PowerShell", because("run a command"), command_of(params), if offers { "this same command" } else { "" });
+                let session = if offers { "this same command" } else { "" };
+                if let Some(host) = params["networkApprovalContext"]["host"].as_str() {
+                    return approval(self, Asked::Approval, "Internet", because(&format!("reach {host}")), host.into(), String::new(), session);
+                }
+                let mut detail = asked_command(params);
+                if let Some(cwd) = params["cwd"].as_str().filter(|c| *c != self.folder) {
+                    detail += &format!("\n\nin {cwd}");
+                }
+                if params["additionalPermissions"].is_object() {
+                    detail += &format!("\n\nand may:\n{}", access(&params["additionalPermissions"]));
+                }
+                approval(self, Asked::Approval, "PowerShell", because("run a command"), detail, String::new(), session);
             }
             "item/fileChange/requestApproval" => {
                 let files = self.files.get(text(&params["itemId"])).cloned().unwrap_or_default();
-                approval(self, Asked::Approval, "Edit", because("change files"), files, "changing these files");
+                let folder = params["grantRoot"].as_str().map(|r| format!("and anything else in {r}")).unwrap_or_default();
+                approval(self, Asked::Approval, "Edit", because("change files"), folder, files, "changing these files");
             }
             "item/permissions/requestApproval" => {
                 let wanted = &params["permissions"];
-                approval(self, Asked::Permissions(wanted.clone()), "Permissions", because("get more access"), format!("{wanted:#}"), "that access");
+                approval(self, Asked::Permissions(wanted.clone()), "Permissions", because("get more access"), access(wanted), String::new(), "that access");
             }
-            // Without anything to fill in, it is a yes or no.
-            "mcpServer/elicitation/request" if params["requestedSchema"]["properties"].as_object().is_some_and(|p| p.is_empty()) => {
-                let server = text(&params["serverName"]);
-                approval(self, Asked::Server, server, format!("{server} asks"), text(&params["message"]).into(), "");
+            "mcpServer/elicitation/request" if matches!(text(&params["mode"]), "form" | "url") => {
+                let form = Form {
+                    server: text(&params["serverName"]).into(), message: text(&params["message"]).into(),
+                    url: params["url"].as_str().map(String::from), schema: params["requestedSchema"].clone(), ..Default::default()
+                };
+                let about = &params["_meta"];
+                if about["codex_approval_kind"] != "mcp_tool_call" {
+                    self.out.form(&id, &form, called);
+                    return self.open.push(Open { id, request: request.clone(), helper, asked: Asked::Server(form) });
+                }
+                // It wants to use a tool of that server.
+                let given = &about["tool_params"];
+                let detail = if given.as_object().is_some_and(|g| !g.is_empty()) { format!("{}\n\n{given:#}", form.message) } else { form.message.clone() };
+                let offers = about["persist"] == "session" || about["persist"].as_array().is_some_and(|p| p.iter().any(|k| k == "session"));
+                let (server, session) = (form.server.clone(), if offers { "this tool" } else { "" });
+                approval(self, Asked::Server(form), &server, format!("Codex wants to use {server}"), detail, String::new(), session);
             }
             "mcpServer/elicitation/request" => {
                 self.out.agent(json!({ "id": request, "result": { "action": "decline", "content": null, "_meta": null } }));
@@ -428,13 +520,12 @@ impl Codex {
             "item/tool/requestUserInput" => {
                 let all = params["questions"].as_array().cloned().unwrap_or_default();
                 let questions: Vec<Value> = all.iter().map(|q| json!({
-                    "question": q["question"], "options": q["options"].as_array().into_iter().flatten()
+                    "question": q["question"], "secret": q["isSecret"] == true, "options": q["options"].as_array().into_iter().flatten()
                         .map(|o| json!({ "label": o["label"], "description": o["description"].as_str().unwrap_or_default() })).collect::<Vec<_>>(),
                 })).collect();
-                let id = format!("ask-{request}");
-                self.out.dialog(json!({ "id": id, "method": "questions", "questions": questions }));
+                self.out.dialog(json!({ "id": id, "method": "questions", "questions": questions, "helper": called }));
                 let asked = Asked::Questions(all.iter().map(|q| q["id"].clone()).collect());
-                self.open.push(Open { id, request: request.clone(), asked });
+                self.open.push(Open { id, request: request.clone(), helper, asked });
             }
             _ => self.out.agent(json!({ "id": request, "error": { "code": -32601, "message": format!("{method} isn't supported") } })),
         }
@@ -453,7 +544,14 @@ impl Codex {
                     .filter(|(_, v)| is_yes && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())).collect();
                 json!({ "permissions": given, "scope": if decision == "session" { "session" } else { "turn" } })
             }
-            Asked::Server => json!({ "action": if is_yes { "accept" } else { "decline" }, "content": is_yes.then(|| json!({})), "_meta": null }),
+            Asked::Server(form) => {
+                let mut result = form.result(&response(frame));
+                result["_meta"] = if decision == "session" { json!({ "persist": "session" }) } else { Value::Null };
+                if result["content"].is_null() {
+                    result["content"] = Value::Null; // it wants to see that
+                }
+                result
+            }
             Asked::Questions(ids) => {
                 let answers: serde_json::Map<String, Value> = ids.iter().zip(frame["answers"].as_array().into_iter().flatten())
                     .map(|(id, answer)| (text(id).to_string(), json!({ "answers": [answer] }))).collect();
@@ -585,7 +683,7 @@ impl Translator for Codex {
                 Ok(json!({}))
             }
             "abort_and_restore_queue" => {
-                self.drop_open(|_| true);
+                self.drop_open(|o| o.helper.is_empty());
                 match &self.turn {
                     Some(turn) => self.request("turn/interrupt", json!({ "threadId": self.own, "turnId": turn }), Call::Quiet),
                     None => self.stopping = self.working,
@@ -796,18 +894,55 @@ mod tests {
             json!({ "threadId": "own-1", "reason": "Needs the network", "commandActions": [{ "command": "curl x" }], "availableDecisions": ["accept", "cancel"] }), json!({ "decision": "allow" }));
         assert_eq!((text(&asked["summary"]), text(&asked["detail"]), text(&asked["session"]), result), ("Needs the network", "curl x", "", json!({ "decision": "accept" })));
         let (asked, result) = ask(1, "item/fileChange/requestApproval", json!({ "itemId": "f" }), json!({ "decision": "deny" }));
-        assert_eq!((text(&asked["detail"]), result), ("a.txt\n-old\n+new", json!({ "decision": "decline" })));
+        assert_eq!((text(&asked["diff"]), result), ("a.txt\n-old\n+new", json!({ "decision": "decline" })));
         let wanted = json!({ "permissions": { "network": { "enabled": true }, "fileSystem": null } });
         assert_eq!(ask(2, "item/permissions/requestApproval", wanted.clone(), json!({ "decision": "session" })).1, json!({ "permissions": { "network": { "enabled": true } }, "scope": "session" }));
         assert_eq!(ask(3, "item/permissions/requestApproval", wanted, json!({ "decision": "deny" })).1, json!({ "permissions": {}, "scope": "turn" }));
         let (_, result) = ask(4, "item/tool/requestUserInput", json!({ "questions": [{ "id": "fruit", "question": "Which?", "options": [{ "label": "Pear", "description": "" }] }] }), json!({ "answers": ["Pear"] }));
         assert_eq!(result, json!({ "answers": { "fruit": { "answers": ["Pear"] } } }));
+        // Tool servers: a form, a page, and using one of their tools.
+        let form = json!({ "mode": "form", "serverName": "github", "message": "New issue", "requestedSchema": { "properties": { "title": { "type": "string" } } } });
+        let (asked, result) = ask(7, "mcpServer/elicitation/request", form, json!({ "answers": ["Broken"] }));
+        assert_eq!((text(&asked["method"]), result), ("questions", json!({ "action": "accept", "content": { "title": "Broken" }, "_meta": null })));
+        let page = json!({ "mode": "url", "serverName": "drive", "message": "Sign in", "url": "https://a.b" });
+        let (asked, result) = ask(8, "mcpServer/elicitation/request", page, json!({ "decision": "deny" }));
+        assert_eq!((text(&asked["url"]), result), ("https://a.b", json!({ "action": "decline", "content": null, "_meta": null })));
+        let tool = json!({ "mode": "form", "serverName": "github", "message": "Allow it?", "requestedSchema": { "properties": {} },
+            "_meta": { "codex_approval_kind": "mcp_tool_call", "persist": ["session", "always"], "tool_params": { "title": "x" } } });
+        let (asked, result) = ask(9, "mcpServer/elicitation/request", tool, json!({ "decision": "session" }));
+        assert!(text(&asked["detail"]).contains("\"title\": \"x\"") && asked["session"] == "this tool");
+        assert_eq!(result["_meta"], json!({ "persist": "session" }));
+        let (asked, _) = ask(10, "item/commandExecution/requestApproval", json!({ "command": "curl", "networkApprovalContext": { "host": "a.b", "protocol": "https" } }), json!({ "decision": "deny" }));
+        assert_eq!((text(&asked["summary"]), text(&asked["detail"])), ("Codex wants to reach a.b", "a.b"));
+        let more = json!({ "command": "\"C:\\pwsh.exe\" -Command 'npm i'", "cwd": "C:\\Other", "commandActions": [{ "command": "npm" }], "additionalPermissions": { "network": { "enabled": true }, "fileSystem": { "write": ["C:\\x"] } } });
+        assert_eq!(text(&ask(11, "item/commandExecution/requestApproval", more, json!({ "decision": "deny" })).0["detail"]), "npm i\n\nin C:\\Other\n\nand may:\nuse the internet\nchange C:\\x");
         // Answered some other way, or the turn is over.
         t.agent(json!({ "id": 5, "method": "item/fileChange/requestApproval", "params": { "itemId": "f" } }));
         t.tell("serverRequest/resolved", json!({ "requestId": 5 }));
         t.agent(json!({ "id": 6, "method": "item/fileChange/requestApproval", "params": { "itemId": "f" } }));
         t.tell("turn/completed", json!({ "turn": { "status": "completed" } }));
         assert_eq!(t.sent().1.iter().filter(|a| a["method"] == "cancel").count(), 2);
+    }
+
+    #[test]
+    fn a_helper_still_gets_its_answer_when_the_turn_is_over() {
+        let mut t = Test::ready();
+        t.say("Go");
+        t.tell("turn/started", json!({ "turn": { "id": "t1" } }));
+        t.agent(json!({ "method": "thread/started", "params": { "thread": { "id": "kid", "parentThreadId": "own-1", "agentNickname": "Ada" } } }));
+        t.agent(json!({ "method": "item/started", "params": { "threadId": "kid", "item": { "type": "fileChange", "id": "k", "changes": [{ "path": "b.txt", "kind": { "type": "add" }, "diff": "hi" }] } } }));
+        t.agent(json!({ "id": 20, "method": "item/fileChange/requestApproval", "params": { "threadId": "kid", "itemId": "k" } }));
+        t.codex.asked(json!({ "type": "abort_and_restore_queue", "id": "x" }));
+        t.tell("turn/completed", json!({ "turn": { "status": "interrupted" } }));
+        let (_, app) = t.sent();
+        let asked = app.iter().find(|a| a["method"] == "approval").unwrap();
+        assert_eq!((text(&asked["helper"]), text(&asked["diff"]), app.iter().any(|a| a["method"] == "cancel")), ("Ada", "b.txt\n+hi", false));
+        t.codex.asked(json!({ "type": "extension_ui_response", "id": asked["id"], "decision": "allow" }));
+        assert_eq!(t.sent().0[0]["result"]["decision"], "accept");
+        // Its own turn is over: then nobody waits for the answer.
+        t.agent(json!({ "id": 21, "method": "item/fileChange/requestApproval", "params": { "threadId": "kid", "itemId": "k" } }));
+        t.agent(json!({ "method": "turn/completed", "params": { "threadId": "kid", "turn": {} } }));
+        assert_eq!(t.sent().1.last().unwrap()["method"], "cancel");
     }
 
     #[test]
@@ -824,5 +959,8 @@ mod tests {
         t.say("Hi");
         t.tell("turn/completed", json!({ "turn": { "status": "failed", "error": { "message": "You are out of credits" } } }));
         assert_eq!(text(&t.sent().1.last().unwrap()["last"]), "Codex stopped with an error: You are out of credits");
+        t.say("Hi");
+        t.tell("turn/completed", json!({ "turn": { "status": "failed", "error": { "message": "401", "codexErrorInfo": { "httpConnectionFailed": { "httpStatusCode": 401 } } } } }));
+        assert!(t.sent().1.iter().any(|a| a["type"] == "notice" && a["message"] == not_logged_in("Codex").as_str()));
     }
 }

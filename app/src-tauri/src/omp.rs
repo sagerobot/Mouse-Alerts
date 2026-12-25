@@ -127,6 +127,11 @@ impl Live {
             }
             "agent_end" => {
                 self.output.clear();
+                // Its file has that too, but not as something it said.
+                let last = event["messages"].as_array().and_then(|all| all.iter().rev().find(|m| m["role"] == "assistant"));
+                if let Some(why) = last.filter(|m| m["stopReason"] == "error").map(|m| m["errorMessage"].as_str().unwrap_or("unknown")) {
+                    self.note(&if needs_login(why) { crate::kinds::not_logged_in("OMP") } else { format!("OMP stopped with an error: {why}") }, true);
+                }
                 self.working = event["isTerminal"] == false && event["yielded"] != true;
                 return true;
             }
@@ -279,6 +284,11 @@ pub fn program(name: &str) -> Option<PathBuf> {
         .map(|dir| dir.join(&file)).find(|f| f.is_file())
 }
 
+/// The user's Claude Code.
+pub fn claude() -> Option<PathBuf> {
+    program("claude").or_else(|| of_npm("claude"))
+}
+
 /// The program of `kind` as npm installs it: what is on the PATH is only a script that starts this.
 fn of_npm(kind: &str) -> Option<PathBuf> {
     let files: &[&str] = match kind {
@@ -364,12 +374,46 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
     if !crate::settings_window::has_omp_addon(app) {
         return Err("First connect OMP in the settings, under Agents.".into());
     }
-    let options = crate::pc::options(folder)?;
-    launch(app, folder, &key, omp, FLAG, |host| {
-        host.args(crate::roles::brief_of(&key).map(|b| format!("--append-system-prompt={}", b.display())))
-            .args(options).envs(crate::pc::notes_for(folder)).envs(crate::crew::notes_for(app, &key))
+    let (options, key) = (&crate::pc::options(folder)?, &key);
+    let run = |model: &'static [&'static str]| launch(app, folder, key, omp.clone(), FLAG, move |host| {
+        host.args(crate::roles::brief_of(key).map(|b| format!("--append-system-prompt={}", b.display())))
+            .args(options).args(model).envs(crate::pc::notes_for(folder)).envs(crate::crew::notes_for(app, key))
             .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))); // for our extension in OMP
-    }).await
+    });
+    let started = match run(&[]).await {
+        // It refuses a chat whose model is gone.
+        Err(e) if e.contains("Could not restore model") => {
+            let started = run(&["--model", "@default"]).await;
+            if let Some(omp) = started.as_ref().ok().and_then(|session| find(app, session)) {
+                omp.live.lock().unwrap().note("The AI model this chat used isn't there any more, so it goes on with your usual one.", false);
+                omp.changed.notify_one();
+            }
+            started
+        }
+        started => started,
+    };
+    started.map_err(|e| if needs_login(&e) { crate::kinds::not_logged_in("OMP") } else { e })
+}
+
+/// Whether `error` of OMP means that there is no login, or none that works.
+fn needs_login(error: &str) -> bool {
+    ["/login", "sign in again", "No API key found", "No model selected", "No models available", "OAuth token refresh failed"].iter().any(|e| error.contains(e))
+}
+
+/// Open a terminal where the user logs in to the program called `name`.
+#[tauri::command]
+pub fn log_in(name: String) -> Result<(), String> {
+    let (id, file, how): (_, _, &[&str]) = match name.as_str() {
+        "OMP" => ("omp", "omp", &["login"]),
+        "Claude Code" => ("claude", "claude", &["auth", "login"]),
+        "Codex" => ("codex", "codex", &["login"]),
+        "OpenCode" => ("opencode", "opencode", &["auth", "login"]),
+        "Antigravity" => ("antigravity", "agy", &[]),
+        _ => return Err("Mouse Alerts doesn't know that program.".into()),
+    };
+    let exe = program(file).or_else(|| of_npm(id)).ok_or_else(|| format!("{name} isn't installed on this PC."))?;
+    let run: Vec<String> = std::iter::once(exe.to_string_lossy().into_owned()).chain(how.iter().map(|h| h.to_string())).collect();
+    in_terminal(&dirs::home_dir().unwrap_or_default().to_string_lossy(), &run)
 }
 
 /// Start a chat that has its id already, as its brief is kept under it.
@@ -564,7 +608,8 @@ fn approval(omp: &Omp, dialog: &Value) -> Request {
     let text = |key: &str| dialog[key].as_str().unwrap_or_default().to_string();
     Request {
         kind: RequestKind::Approval, session_id: omp.session(), tool: text("tool"), summary: text("summary"), detail: text("detail"),
-        for_session: text("session"), helper: text("helper"), project: project_name(&omp.folder), patient: true,
+        for_session: text("session"), helper: text("helper"), diff: text("diff"), plan: dialog["plan"] == true, yes: text("yes"),
+        project: project_name(&omp.folder), patient: true,
         project_dir: crate::icons::root(Path::new(&omp.folder)).to_string_lossy().into_owned(), ..Default::default()
     }
 }
@@ -631,7 +676,10 @@ fn questions(dialog: &Value) -> Option<QuestionSpec> {
             question.question = [question.question, text("message")].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
             question.options = vec![option("Yes", ""), option("No", "")];
         }
-        "input" | "editor" => question.value = dialog["prefill"].as_str().unwrap_or_default().into(),
+        "input" | "editor" => {
+            question.value = dialog["prefill"].as_str().unwrap_or_default().into();
+            question.secret = dialog["secret"] == true;
+        }
         _ => return None,
     }
     if question.question.is_empty() {
@@ -655,11 +703,20 @@ fn reply_to(dialog: &Value, answer: &str) -> (Value, Option<String>) {
     (reply, None)
 }
 
-/// One of its approvals is off the screen.
+/// One of its approvals is off the screen. It may have been a helper's, while the agent itself was done.
 fn answered(app: &AppHandle, omp: &Omp) {
     if omp.kind.is_some() && omp.asking.lock().unwrap().is_empty() {
-        report(app, omp, AgentState::Working);
+        let is_working = omp.live.lock().unwrap().working;
+        report(app, omp, if is_working { AgentState::Working } else { AgentState::Idle });
     }
+}
+
+/// The plan in `file`, which OMP wants to start on. Of what it says itself only the start of it is there.
+fn plan_in(file: &str) -> Option<String> {
+    const MOST: u64 = 1024 * 1024;
+    let path = Path::new(file);
+    let is_small = path.is_absolute() && path.metadata().is_ok_and(|m| m.len() < MOST);
+    is_small.then(|| std::fs::read_to_string(path).ok()).flatten().filter(|p| !p.trim().is_empty())
 }
 
 fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
@@ -684,6 +741,9 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
                     }
                 };
                 asker.asking.lock().unwrap().remove(dialog["id"].as_str().unwrap_or_default());
+                if let Some(url) = dialog["url"].as_str().filter(|_| reply["decision"] != "deny") {
+                    crate::presenter::open_link(url.into());
+                }
                 let _ = asker.to.send(reply.to_string());
                 answered(&to, &asker);
             });
@@ -694,7 +754,10 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
         "questions" => {
             let Ok(questions) = serde_json::from_value::<Vec<QuestionSpec>>(dialog["questions"].clone()) else { return };
             let request = Request {
-                kind: RequestKind::Question, session_id: omp.session(), summary: format!("{} has a question for you", omp.name()), questions, patient: true,
+                kind: RequestKind::Question, session_id: omp.session(), questions, patient: true,
+                summary: dialog["summary"].as_str().map_or_else(|| format!("{} has a question for you", omp.name()), String::from),
+                detail: dialog["detail"].as_str().unwrap_or_default().into(), helper: dialog["helper"].as_str().unwrap_or_default().into(),
+                can_refuse: dialog["can_refuse"] == true,
                 project: project_name(&omp.folder), project_dir: crate::icons::root(Path::new(&omp.folder)).to_string_lossy().into_owned(), ..Default::default()
             };
             let (to, asker) = (app.clone(), omp.clone());
@@ -702,15 +765,21 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
             let task = tauri::async_runtime::spawn(async move {
                 let cfg = to.state::<AppState>().config.lock().unwrap().clone();
                 let presenter = crate::presenter::TauriPresenter { app: to.clone() };
-                let answers = loop {
+                let mut reply = json!({ "type": "extension_ui_response", "id": id });
+                loop {
                     let response = server::handle_request(request.clone(), &cfg, None, &presenter).await;
                     if response.decision == Decision::Allow && !response.answers.is_empty() {
-                        break response.answers;
+                        reply["answers"] = json!(response.answers);
+                        break;
+                    }
+                    if response.decision == Decision::Deny && request.can_refuse {
+                        reply["decision"] = json!("deny");
+                        break;
                     }
                     tokio::time::sleep(ASK_AGAIN).await;
-                };
+                }
                 asker.asking.lock().unwrap().remove(&id);
-                let _ = asker.to.send(json!({ "type": "extension_ui_response", "id": id, "answers": answers }).to_string());
+                let _ = asker.to.send(reply.to_string());
                 answered(&to, &asker);
             });
             omp.asking.lock().unwrap().insert(key, task);
@@ -729,15 +798,19 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
             }
         }
         _ => {
-            let Some(question) = questions(&dialog) else { return };
+            let Some(mut question) = questions(&dialog) else { return };
+            let plan = dialog["planFilePath"].as_str().and_then(plan_in);
+            if plan.is_some() {
+                question.question = question.question.lines().next().unwrap_or_default().into();
+            }
             let (app, asker) = (app.clone(), omp.clone());
             let key = id.clone();
             let task = tauri::async_runtime::spawn(async move {
                 let session = asker.session();
                 // Our extension brings approvals too, with more about them. A plan is only asked here.
-                if dialog["approval"] == true && dialog["planFilePath"].is_null() {
+                if let Some(step) = dialog["toolCallId"].as_str().filter(|_| dialog["approval"] == true) {
                     tokio::time::sleep(LISTED).await;
-                    if crate::dock::asks_approval(&app, &session) {
+                    if crate::dock::asks_approval(&app, &session, step) {
                         return;
                     }
                 }
@@ -746,7 +819,7 @@ fn asked(app: &AppHandle, omp: &Arc<Omp>, dialog: Value) {
                     kind: RequestKind::Question, session_id: session, summary: "OMP has a question for you".into(),
                     project: project_name(&asker.folder),
                     project_dir: project.to_string_lossy().into_owned(), questions: vec![question], patient: true,
-                    ..Default::default()
+                    plan: plan.is_some(), detail: plan.unwrap_or_default(), ..Default::default()
                 };
                 let cfg = app.state::<AppState>().config.lock().unwrap().clone();
                 let presenter = crate::presenter::TauriPresenter { app: app.clone() };

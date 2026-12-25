@@ -394,6 +394,7 @@ pub fn run() {
             omp::omp_live,
             omp::omp_do,
             omp::omp_start,
+            omp::log_in,
             roles::start_choices,
             roles::start_agent,
             crew::crew_start,

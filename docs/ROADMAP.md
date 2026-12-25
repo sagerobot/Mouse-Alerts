@@ -41,7 +41,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 - **Dock on any edge or in a corner** (2026-12), moved by a small grab bar.
 - **Plan and helpers above the message field** (2026-12); each half of a bubble shows its own card.
 - Never auto-approves; fail-safe to the terminal if anything goes wrong.
-- Watched tools: Bash, **PowerShell**, Write, Edit, NotebookEdit, WebFetch, AskUserQuestion.
+- Watched tools: all of them, with plans, connected tools and their forms.
 - Autostarts at login (system-tray app).
 
 ---

@@ -61,7 +61,7 @@ where you built the hook:
   "hooks": {
     "PermissionRequest": [
       {
-        "matcher": "Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|AskUserQuestion",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
@@ -89,12 +89,14 @@ where you built the hook:
 Two events drive the tool:
 
 - **`PermissionRequest`** — fires when Claude Code would otherwise show a permission prompt;
-  this is what pops the approve/deny alert. The matcher covers every tool that can modify files,
-  run shell commands, fetch the network, or prompt you directly. Adjust the path if you built
+  this is what pops the approve/deny alert. The matcher covers every tool. Adjust the path if you built
   to a different location.
 - **`Stop`** — fires when Claude finishes a turn; the hook uses it to show the *"Claude is
   waiting for you"* nudge. `Stop` takes no matcher (it always fires), so it's registered with
   a bare `hooks` array.
+
+The button in the settings also adds `StopFailure` (Claude stopped with an error, like a usage limit) and `Elicitation` (a connected
+tool asks you something). Leave those out with a Claude Code older than 2.1.101, which would ignore all of your settings.
 
 > **Important — use `PermissionRequest`, not `PreToolUse`.** The hook emits
 > `PermissionRequest`-shaped decision JSON (`decision.behavior` = `allow`/`deny`). Registered
@@ -135,8 +137,8 @@ entries into `~/.codex/hooks.json`, backing up an existing file as `hooks.json.b
 CLI and VS Code extension share this configuration, so one setup covers both. Restart Codex,
 then run `/hooks` once to review and trust the new hooks.
 
-The generated handlers cover `PermissionRequest` for `Bash`, `apply_patch`, `Edit`, and
-`Write`, plus `Stop`. Codex uses shell-form hook commands, so Mouse Alerts quotes the Windows
+The generated handlers cover `PermissionRequest` for `Bash`, `apply_patch`, `Edit`, `Write` and the tools of
+connected servers (`mcp__...`), plus `Stop`. Codex uses shell-form hook commands, so Mouse Alerts quotes the Windows
 path and appends `--provider codex` to give the shared binary provider-appropriate wording.
 The hook format and trust workflow follow the [official Codex hooks documentation](https://learn.chatgpt.com/docs/hooks).
 

@@ -241,10 +241,12 @@ textarea:disabled ~ .attach { visibility: hidden; }
 .ask h2 { margin: 0 14px 8px; font-size: 1.05em; font-weight: 600; overflow-wrap: anywhere; }
 .ask-detail { max-height: 28vh; overflow: auto; margin: 0 14px 8px; font-size: .92em; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 pre.ask-detail, .detail pre, .output { padding: 8px 10px; border-radius: var(--r-s); background: var(--well); font-family: var(--ma-mono); font-size: .86em; }
+.ask-plan { max-height: 45vh; white-space: normal; }
 .ask-why { margin: 0 14px 6px; color: var(--ma-danger); font-weight: 600; }
 .ask-who { margin: 0 14px 4px; font-size: .92em; opacity: .75; overflow-wrap: anywhere; }
 .ask .ma-questions { max-height: none; }
-.ask-buttons { display: flex; gap: 8px; margin: 10px 14px 0; }
+/* Always in sight, also below a long form. */
+.ask-buttons { position: sticky; bottom: 0; display: flex; gap: 8px; margin: 2px 0 -12px; padding: 8px 14px 12px; background: var(--ma-bg); }
 .ask-buttons .ma-btn { min-height: 38px; padding: 8px; font-size: 1em; }
 .ask.ma-danger .ma-btn-allow { background: transparent; color: var(--ma-danger); box-shadow: inset 0 0 0 2px var(--ma-danger); }
 
@@ -271,13 +273,11 @@ pre.ask-detail, .detail pre, .output { padding: 8px 10px; border-radius: var(--r
 .output { max-height: 180px; overflow: auto; margin: 8px 0; opacity: .75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .notice { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--cat); border-radius: 0 var(--r-s) var(--r-s) 0; background: color-mix(in srgb, var(--ma-fg) 6%, transparent); font-size: .92em; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .notice.failed { border-color: var(--ma-danger); }
+.log-in { display: block; flex: none; min-height: 34px; margin-top: 8px; padding: 6px 14px; font-size: 1em; }
 
 .steps li details > summary { opacity: 1; }
 .detail { margin: 4px 0 8px; }
 .detail pre { max-height: 320px; overflow: auto; margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ma-fg); }
-.diff span { display: block; }
-.diff .added { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
-.diff .removed { background: color-mix(in srgb, var(--ma-danger) 14%, transparent); color: var(--ma-danger); }
 
 /* The group chat of a project. */
 #room { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--hair); }

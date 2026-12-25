@@ -79,5 +79,5 @@
 .hire-who span { overflow-wrap: anywhere; }
 .start-task { max-height: 24vh; overflow: auto; margin: 10px 2px 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .hire [hidden] { display: none; }
-.hire .ask-buttons { margin: 12px 0 0; }
+.hire .ask-buttons { margin: 4px 0 -12px; padding: 8px 0 12px; }
 .hire input { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; }
