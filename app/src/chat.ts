@@ -608,7 +608,7 @@ async function makeDrawer(): Promise<boolean> {
 
 /** `forGood`: its next chat, if it is one that stays, begins without this one. */
 async function end(forGood = true): Promise<boolean> {
-  tell(forGood && homeOf(agentHere()) ? "Its notes are being saved, then it ends…" : "Ending it…");
+  tell(forGood && agentHere()?.crew ? "Its notes are being saved, then it ends…" : "Ending it…");
   try {
     await invoke("session_end", { session, forGood });
     tell("");
@@ -700,7 +700,7 @@ $("fresh").addEventListener("click", () => { if (last?.home) nextChat(last.home)
 /** Go on to a new chat with the agent of `home`. */
 function nextChat(home: Home): void {
   goHome(home);
-  saveNotes(home);
+  if (home !== "pc") saveNotes(home);
 }
 
 /** The agents that are writing down what their next chat has to know. */

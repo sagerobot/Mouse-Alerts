@@ -326,8 +326,8 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
 
 - **Its chats come and go.** `chats` has all of them, `chat` the one it goes on with; none after the user ended it. Then its session
   for the pages is `crew:<id>`, whose page is that of My PC (`goHome`, `Home`). Each new chat gets a new brief: job, others, notes.
-- **Notes before a new chat** (`noting.rs`, My PC too): **+ New chat** and **End session** ask the old chat to bring its notes up to date, unless they are
-  newer than what was said (`is_behind`). `crew_start` and `pc_start` wait for that, 3 minutes at most. Its answer is kept `quiet`: no alert, nothing unread.
+- **Notes before a new chat** (`noting.rs`; not My PC, which is for quick questions): **+ New chat** and **End session** ask the old chat to bring its notes up to date, unless they are
+  newer than what was said (`is_behind`). `crew_start` waits for that, 3 minutes at most. Its answer is kept `quiet`: no alert, nothing unread.
 - **Who leads** is a flag (`leads`), one per project, that the user passes on: `make_lead` keeps it one, `room::lead_passed` asks the old one for a
   handover and tells the new one. The lead's instructions (`roles/lead.md`) are in its brief only while it leads. An old `role: "lead"` becomes the flag at load.
 - **A team** is hired in one go (`crew::hire`). Only the lead, or the first, starts and says hello; the others have no chat until someone writes to them.

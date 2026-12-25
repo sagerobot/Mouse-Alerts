@@ -70,10 +70,6 @@ pub fn notes_for(folder: &str) -> Option<(&'static str, PathBuf)> {
     is_its(folder).then(|| dir().map(|d| ("MOUSE_ALERTS_PC", d.join("notes.md")))).flatten()
 }
 
-pub fn notes() -> Option<PathBuf> {
-    Some(dir()?.join("notes.md"))
-}
-
 fn is_on(app: &AppHandle) -> bool {
     app.state::<AppState>().config.lock().unwrap().pc_agent && crate::settings_window::has_omp_addon(app)
 }
@@ -161,7 +157,6 @@ async fn start(app: &AppHandle) -> Result<String, String> {
 /// Start a new chat with it. Returns its session.
 #[tauri::command]
 pub async fn pc_start(app: AppHandle) -> Result<String, String> {
-    crate::noting::settled(&app, RESTING).await;
     fresh(&app).await
 }
 

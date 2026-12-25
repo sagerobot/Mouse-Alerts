@@ -1,5 +1,6 @@
 //! Before a new chat takes over from one with an agent that stays, the old one writes down what the new one has to know:
-//! only the agent's notes go along. The user can already type meanwhile; the new chat waits for it.
+//! only the agent's notes go along. The user can already type meanwhile; the new chat waits for it. Not for My PC: that is for
+//! quick questions, and notes what lasts when it comes up.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -29,11 +30,6 @@ pub struct Noting {
 
 /// The agent `session` is with, the chat it goes on with, and its notes.
 fn whose(app: &AppHandle, session: &str) -> Option<(String, String, PathBuf)> {
-    let pc = crate::pc::current(app);
-    if session == crate::pc::RESTING || pc.as_deref() == Some(session) {
-        let chat = pc.filter(|chat| crate::omp::has(app, chat))?; // one that has ended stays ended
-        return Some((crate::pc::RESTING.into(), chat, crate::pc::notes()?));
-    }
     let m = crate::crew::of(app, session)?;
     let (_, notes) = crate::crew::notes_for(app, session)?;
     Some((m.id, m.chat?, notes))
