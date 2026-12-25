@@ -107,16 +107,17 @@ function textOf(message) {
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
-/** `html` source text as one readable line. */
-function clean(text) {
-	return text
-		.replace(/&(#x?[\da-f]+|\w+);/gi, (whole, name) => {
-			if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
-			const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-		})
-		.replace(/\s+/g, " ").trim();
+/** `html` source text with its entities as the characters they stand for. */
+function plain(text) {
+	return text.replace(/&(#x?[\da-f]+|\w+);/gi, (whole, name) => {
+		if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
+		const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+		return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+	});
 }
+
+/** The same as one readable line. */
+const clean = text => plain(text).replace(/\s+/g, " ").trim();
 
 function attribute(attributes, name) {
 	for (const [, key, a, b, c] of attributes.matchAll(/([^\s=/"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g)) {
@@ -144,7 +145,8 @@ export function readForm(html) {
 	let said = []; // lines not yet known to belong to a question
 	let line = "";
 	let legend;
-	let label, select, option, card, textarea, sides;
+	let label, select, option, card, textarea, sides, own;
+	let seen = ""; // what the first picture on a card shows, for one without words
 	let pre = false;
 
 	const endLine = () => {
@@ -182,7 +184,8 @@ export function readForm(html) {
 	const source = html
 		.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, "")
 		.replace(/<svg\b[\s\S]*?<\/svg>/gi, svg => `<img src="${drawing(svg)}">`)
-		.replace(/<pre\b[^>]*\bmermaid\b[\s\S]*?<\/pre>/gi, "<p>[diagram, shown in the terminal]</p>");
+		.replace(/<pre\b[^>]*\bmermaid\b[^>]*>([\s\S]*?)<\/pre>/gi, (_, words) =>
+			`<img src="data:text/x-mermaid;base64,${Buffer.from(plain(words).trim()).toString("base64")}">`); // the page draws it: `diagram.ts`
 	const token = /<(\/?)([a-z][\w-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>|[^<]+|</gi;
 	for (const [text, close, tagName, at] of source.matchAll(token)) {
 		const tag = tagName?.toLowerCase();
@@ -227,6 +230,7 @@ export function readForm(html) {
 		} else if (tag === "img" && !label) {
 			const from = attribute(at, "src");
 			if (from) pictures.push(from);
+			seen ||= attribute(at, "alt") ?? "";
 		} else if (tag === "input") {
 			const name = attribute(at, "name");
 			const type = attribute(at, "type")?.toLowerCase() || "text";
@@ -269,9 +273,11 @@ export function readForm(html) {
 			if (!close) {
 				about.push(...said);
 				card = attribute(at, "name");
+				own = [attribute(at, "yes"), attribute(at, "no")];
+				seen = "";
 			} else if (card) {
-				const options = (sides ?? ["Yes", "No"]).map(side => ({ label: side, description: "" }));
-				fields.set(card, { question: said.join("\n"), options, multi_select: false, selected: [], value: "", pictures });
+				const options = (sides ?? ["Yes", "No"]).map((side, i) => ({ label: own[i] || side, description: "" }));
+				fields.set(card, { question: said.join("\n") || seen, options, multi_select: false, selected: [], value: "", pictures, card: true });
 				pictures = [];
 			}
 			said = [];

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { picturesLoaded, showMarkdown } from "./markdown";
 
+const draw = vi.hoisted(() => vi.fn());
+vi.mock("./diagram", async (all) => ({ ...(await all<object>()), draw })); // the engine needs a real browser
+
 function show(source: string, openLink?: (url: string) => void) {
   const el = document.createElement("div");
   showMarkdown(el, source, { openLink });
@@ -70,12 +73,26 @@ describe("showMarkdown", () => {
     expect(findPlace.mock.calls.flat()).not.toContain("word");
   });
 
-  it("drops OMP's block fences and drawings, but not inside code", () => {
-    const el = show(":::note Watch out\nHot.\n:::\n\n```\n:::kept\n```\n\n```mermaid\na-->b\n```");
+  it("drops OMP's block fences, but not inside code", () => {
+    const el = show(":::note Watch out\nHot.\n:::\n\n```\n:::kept\n```");
     expect(el.querySelector("strong")?.textContent).toBe("Watch out");
     expect(el.querySelector("pre")?.textContent).toBe(":::kept");
-    expect(el.textContent).not.toContain("a-->b");
     expect(el.querySelector("p")?.textContent).not.toContain(":::");
+  });
+
+  it("draws diagrams, and shows the words of one that can't be drawn", async () => {
+    draw.mockImplementation(async (words: string) => { if (words === "bad") throw new Error("no"); return "data:image/svg+xml;base64,eA=="; });
+    const el = document.createElement("div");
+    const viewPicture = vi.fn();
+    showMarkdown(el, "```mermaid\na-->b\n```\n\n```mermaid\nbad\n```\n\n```svg\n<svg onload=\"x()\"></svg>\n```", { viewPicture });
+    await picturesLoaded(el);
+    const [diagram, svg] = el.querySelectorAll("img");
+    expect(diagram.getAttribute("src")).toBe("data:image/svg+xml;base64,eA==");
+    diagram.closest("button")!.click();
+    expect(viewPicture).toHaveBeenCalledWith("data:image/svg+xml;base64,eA==", diagram);
+    expect(el.querySelector("pre")!.textContent).toBe("bad");
+    expect(svg.getAttribute("src")).toMatch(/^data:image\/svg/); // only ever as a picture, which can't run anything
+    expect(el.querySelector("svg")).toBeNull();
   });
 
   it("shows pictures from this PC, and only links the web's", async () => {

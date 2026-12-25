@@ -145,7 +145,7 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
     card.append(note);
     buttons.append(hire, button("Keep it in this chat", "ma-btn-ask", () => ["Keep it in this chat"]));
   } else if (ask.kind === "question") {
-    if (ask.questions.length === 1) card.append(element("h2", "", ask.questions[0].question.split("\n")[0]));
+    if (ask.questions.length === 1 && !ask.questions[0].card) card.append(element("h2", "", ask.questions[0].question.split("\n")[0]));
     if (ask.detail) card.append(element("div", "ask-detail", ask.detail));
     const send = questionForm(card, ask.questions, { send: (answers) => answer("allow", answers), started: () => {} }, show);
     buttons.append(send!);

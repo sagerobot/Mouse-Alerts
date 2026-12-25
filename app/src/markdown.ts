@@ -1,4 +1,5 @@
 import { lexer, type Token, type Tokens } from "marked";
+import { DIAGRAM, draw, known, svgUrl, wordsOf } from "./diagram";
 
 /** An agent's message as Markdown tokens. */
 export function parse(source: string): Token[] {
@@ -47,10 +48,8 @@ export function picturesLoaded(target: HTMLElement): Promise<unknown> | undefine
 export function picture(source: string, words: string, on: MessageHandlers): Node {
   const label = `[picture: ${words || source}]`;
   if (/^https?:/i.test(source)) return link(source, [label], on);
-  if (/^data:image\//i.test(source)) {
-    const drawn = Object.assign(document.createElement("img"), { src: source, alt: words });
-    return make("span", [drawn], "ma-md-picture ma-md-drawn");
-  }
+  if (source.startsWith(DIAGRAM)) return diagram(wordsOf(source), on);
+  if (/^data:image\//i.test(source)) return drawing(source, words, on);
   const place = make("span", [label], "ma-md-aside");
   if (on.loadPicture) pending.push(on.loadPicture(source).then(async (url) => {
     const img = document.createElement("img");
@@ -63,6 +62,28 @@ export function picture(source: string, words: string, on: MessageHandlers): Nod
     place.replaceWith(button);
     on.resized?.();
   }).catch(() => {})); // its description stays
+  return place;
+}
+
+/** A picture that came with the text itself. */
+function drawing(url: string, words: string, on: MessageHandlers): HTMLElement {
+  const img = Object.assign(document.createElement("img"), { src: url, alt: words });
+  // One that doesn't say how big it is would be shown with no width at all.
+  img.addEventListener("load", () => { if (!img.width) img.width = img.naturalWidth; on.resized?.(); });
+  if (!on.viewPicture) return make("span", [img], "ma-md-picture ma-md-drawn");
+  const button = make("button", [img], "ma-md-picture");
+  button.title = "See it bigger";
+  button.addEventListener("click", () => on.viewPicture?.(url, img));
+  return button;
+}
+
+/** A Mermaid diagram; its words, if they don't make one. */
+function diagram(words: string, on: MessageHandlers): Node {
+  const before = known(words);
+  if (before) return drawing(before, "diagram", on);
+  const place = make("span", ["[drawing a diagram…]"], "ma-md-aside");
+  pending.push(draw(words).then((url) => place.replaceWith(drawing(url, "diagram", on)), () => place.replaceWith(make("pre", [make("code", [words])])))
+    .then(() => on.resized?.()));
   return place;
 }
 
@@ -148,7 +169,8 @@ function plainBlocks(source: string): string {
   }).join("\n");
 }
 
-const DRAWINGS = ["mermaid", "svg"];
+/** Without this a picture of it stays empty; agents leave it out. */
+const withSpace = (svg: string) => (/^\s*<svg\b[^>]*\sxmlns=/i.test(svg) ? svg : svg.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"'));
 
 function make(tag: string, children: (Node | string)[], className = ""): HTMLElement {
   const e = document.createElement(tag);
@@ -166,8 +188,10 @@ function block(token: Token, on: MessageHandlers): Node[] {
     case "hr": return [make("hr", [])];
     case "blockquote": return [make("blockquote", (t.tokens ?? []).flatMap((x) => block(x, on)))];
     case "code":
-      return DRAWINGS.includes(t.lang) ? [make("p", ["[drawing, shown in the terminal]"], "ma-md-aside")]
-        : [make("pre", [make("code", withLinks(t.text, on))])];
+      if (t.lang === "mermaid") return [make("div", [diagram(t.text, on)])];
+      // As a picture it can't run anything, or load anything.
+      if (t.lang === "svg" && /^\s*<svg\b[\s\S]*<\/svg>\s*$/i.test(t.text)) return [make("div", [drawing(svgUrl(withSpace(t.text)), "drawing", on)])];
+      return [make("pre", [make("code", withLinks(t.text, on))])];
     case "list": {
       const list = make(t.ordered ? "ol" : "ul", (t as Tokens.List).items.map((item) =>
         make("li", [...(item.task ? [item.checked ? "☑ " : "☐ "] : []), ...item.tokens.flatMap((x) => block(x, on))],

@@ -43,9 +43,13 @@ pub fn save_picture(request: tauri::ipc::Request<'_>) -> Result<String, String> 
 /// Larger files aren't screenshots.
 const MAX_SHOWN: u64 = 30 * 1024 * 1024;
 
-/// Read the picture `source` names, relative to `project`. Agents write `source`, so it must be on a
-/// drive: opening `\\\\server\\x.png` would send the user's Windows login to that server.
+/// Read the picture `source` names, relative to `project`, or that it is, as a `data:` URL. Agents write `source`, so it must
+/// be on a drive: opening `\\\\server\\x.png` would send the user's Windows login to that server.
 pub fn load(project: &Path, source: &str) -> Option<Vec<u8>> {
+    if let Some((_, data)) = source.strip_prefix("data:image/").and_then(|s| s.split_once(";base64,")) {
+        use base64::Engine;
+        return base64::engine::general_purpose::STANDARD.decode(data).ok();
+    }
     let path = project.join(source.strip_prefix("file:///").unwrap_or(source));
     let on_drive = matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)));
     if !on_drive || !path.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_SHOWN) {
@@ -98,6 +102,8 @@ mod tests {
             assert!(load(&dir, source).is_none(), "{source}");
         }
         assert!(load(Path::new(""), "shots/a b.png").is_none());
+        assert_eq!(load(&dir, "data:image/svg+xml;base64,PHN2Zz4=").as_deref(), Some(&b"<svg>"[..]));
+        assert!(load(&dir, "data:text/x-mermaid;base64,PHN2Zz4=").is_none());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

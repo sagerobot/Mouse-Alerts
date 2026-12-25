@@ -86,7 +86,9 @@ async function open(): Promise<void> {
   const asked = await invoke<Opening | null>("viewer_opening");
   if (!asked) return; // the window was only made ready
   opening = asked;
-  const url = URL.createObjectURL(new Blob([await invoke<ArrayBuffer>("viewer_picture")]));
+  const bytes = await invoke<ArrayBuffer>("viewer_picture");
+  const isDrawing = /^\s*</.test(new TextDecoder().decode(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength))));
+  const url = URL.createObjectURL(new Blob([bytes], isDrawing ? { type: "image/svg+xml" } : {})); // others are known by their bytes
   img.src = url;
   await img.decode().finally(() => URL.revokeObjectURL(url));
   document.documentElement.style.setProperty("--accent", opening.accent);

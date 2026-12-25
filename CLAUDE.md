@@ -129,6 +129,9 @@ its own prompt at the same time and doesn't stop the hook when you answer there,
 `tool.call` hook runs `--prompted` once the question is over. Approvals answered in the terminal have
 the same problem; there the session's next status closes the box (see "The dock").
 
+**Cards:** OMP's `<booldeck>` arrives as questions with `card` set; when all are cards, `deck.ts` shows them as a stack to swipe. The
+answer to each is the label of its side, or `skipped`, with the user's note behind it.
+
 **Background-task suppression:** a **Notification** is silently dropped when Claude only
 paused to wait on a background task — the hook reads the `Stop` payload's `background_tasks`
 array (Claude Code ≥ 2.1.145) and sets `Request.has_background_tasks`; the daemon suppresses
@@ -192,6 +195,8 @@ chat's folder in inline code). Those only ever show in Explorer: never open the 
 **Message formatting:** `markdown.ts` builds elements from `marked`'s tokens. Never put agent text in
 `innerHTML`: this page can approve commands. Pictures in a message load through `load_picture`: files
 on this PC's drives only. Web ones are links, since fetching one would let agent text phone home.
+Drawings (`mermaid` and `svg` blocks, `<pre class="mermaid">` in a question) are only ever an `<img>`. `diagram.ts` has Mermaid draw them in a
+sandboxed frame without network, which can't reach this page; keep the engine out of the page itself.
 `viewer.rs` + `viewer.ts` pop a picture out of the box: a clear window over the monitor's work area,
 created once a chat shows a picture and then hidden, on which the picture animates from where it was clicked. While
 it is open nothing takes the box away (`viewing`); it closes when it loses focus.

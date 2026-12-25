@@ -1,3 +1,4 @@
+import { deck } from "./deck";
 import { picture, type MessageHandlers } from "./markdown";
 
 /** One question; mirrors `QuestionSpec` in crates/protocol. */
@@ -11,6 +12,8 @@ export type Question = {
   value: string;
   /** What it is about: files on this PC, web pages, or drawings as `data:` URLs. */
   pictures?: string[];
+  /** One of a stack to swipe through: yes, no, or skipped. */
+  card?: boolean;
 };
 
 export type QuestionHandlers = {
@@ -84,6 +87,7 @@ function el(tag: string, className: string, text = ""): HTMLElement {
 
 /** Show `questions` in `box`. With `on`, they can be answered: returns the Send button. */
 export function questionForm(box: HTMLElement, questions: Question[], on?: QuestionHandlers, show: MessageHandlers = {}): HTMLButtonElement | null {
+  if (on && questions.length && questions.every((q) => q.card)) return deck(box, questions, on, show);
   const list = el("div", "ma-questions");
   const answers: (() => string)[] = [];
   // One pick-one question: clicking an option is the whole answer.

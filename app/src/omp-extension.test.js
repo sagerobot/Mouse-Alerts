@@ -53,10 +53,12 @@ test("a form with every kind of control", () => {
 test("yes/no cards", () => {
   const { about, questions } = readForm(`<form><p>Which should I fix?</p><booldeck yes="Fix" no="Ignore">
     <card name="slow"><pre class="mermaid">a --> b</pre><p>Slow orders page</p></card>
-    <card name="badge"><p>Stale badge</p></card></booldeck></form>`);
+    <card name="badge" no="Later"><p>Stale badge</p></card><card name="look"><img src="a.png" alt="The new look"></card></booldeck></form>`);
   expect(about).toBe("Which should I fix?");
-  expect(questions.map((q) => q.question)).toEqual(["[diagram, shown in the terminal]\nSlow orders page", "Stale badge"]);
-  expect(labels(questions[0])).toEqual(["Fix", "Ignore"]);
+  expect(questions.map((q) => q.question)).toEqual(["Slow orders page", "Stale badge", "The new look"]);
+  expect(questions.map(labels)).toEqual([["Fix", "Ignore"], ["Fix", "Later"], ["Fix", "Ignore"]]);
+  expect(questions.every((q) => q.card)).toBe(true);
+  expect(questions[0].pictures).toEqual([`data:text/x-mermaid;base64,${Buffer.from("a --> b").toString("base64")}`]);
 });
 
 test("odd forms never throw, and can always be answered", () => {

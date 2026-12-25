@@ -294,6 +294,9 @@ pub struct QuestionSpec {
     /// Pictures that go with it: files on this PC, or `data:` URLs.
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// One of a stack to swipe through: the first option is yes, the second no, and it may be skipped.
+    #[serde(default)]
+    pub card: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

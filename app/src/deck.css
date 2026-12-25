@@ -1,0 +1,52 @@
+/* Cards to swipe: right for yes, left for no. In the alert and in the chat. */
+.ma-deck { --yes-color: var(--ok); --no-color: var(--ma-danger); margin: 0 14px; border-radius: var(--r-m); outline: none; }
+.ma-deck:focus-visible .ma-deck-card:not(.behind) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ma-deck-count { margin-bottom: 8px; font-size: calc(12px * var(--ma-text-scale)); opacity: .7; text-align: center; }
+.ma-deck-stack { position: relative; margin: 0 10px 20px; }
+.ma-deck-card {
+  position: relative; z-index: 2; box-sizing: border-box; min-height: 130px; max-height: min(420px, var(--ma-screen, 900px) * .42); overflow: hidden auto; padding: 16px;
+  display: flex; flex-direction: column; justify-content: center; border: 1px solid var(--line); border-radius: var(--r-l);
+  background: color-mix(in srgb, var(--ma-fg) 7%, var(--ma-bg-solid)); box-shadow: 0 4px 14px rgba(0, 0, 0, .28); cursor: grab; user-select: none; touch-action: pan-y;
+  transform: translateX(var(--dx, 0)) rotate(calc(var(--dx, 0px) / 1px * .04deg)); transition: transform 220ms cubic-bezier(.2, 1.4, .4, 1);
+}
+.ma-deck-card.held { cursor: grabbing; transition: none; }
+.ma-deck-card.behind { position: absolute; z-index: calc(2 - var(--n)); inset: 0; min-height: 0; transform: translateY(calc(var(--n) * 7px)) scale(calc(1 - var(--n) * .035)); box-shadow: none; opacity: calc(1 - var(--n) * .25); }
+.ma-deck-card.flying { position: absolute; z-index: 3; inset: 0 0 auto; pointer-events: none; transition: none; animation: ma-deck-fly 260ms ease-in both; }
+.ma-deck-card.flying[data-verdict="yes"] { --to: 130%; --turn: 16deg; }
+.ma-deck-card.flying[data-verdict="no"] { --to: -130%; --turn: -16deg; }
+.ma-deck-card.flying[data-verdict="skip"] { --drop: 40px; }
+@keyframes ma-deck-fly {
+  from { transform: translateX(var(--from, 0)) rotate(calc(var(--from, 0px) / 1px * .04deg)); opacity: 1; }
+  to { transform: translate(var(--to, 0), var(--drop, 0)) rotate(var(--turn, 0deg)); opacity: 0; }
+}
+.ma-deck-pictures { margin-bottom: 10px; }
+.ma-deck-pictures .ma-md-picture { margin: 0 auto 8px; }
+.ma-deck-pictures img { max-height: 220px; -webkit-user-drag: none; }
+.ma-deck-title { font-weight: 700; font-size: calc(17px * var(--ma-text-scale)); line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.ma-deck-help { margin-top: 6px; font-size: calc(13px * var(--ma-text-scale)); line-height: 1.45; opacity: .85; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What it will say, coming up as the card is dragged; and what it says already, on one the user went back to. */
+.ma-deck-stamp { position: absolute; top: 12px; max-width: 60%; padding: 3px 10px; border: 2px solid; border-radius: var(--r-s); background: var(--ma-bg-solid); font-weight: 800; font-size: calc(14px * var(--ma-text-scale)); opacity: 0; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ma-deck-stamp.yes { left: 12px; color: var(--yes-color); rotate: -8deg; opacity: var(--yes, 0); }
+.ma-deck-stamp.no { right: 12px; color: var(--no-color); rotate: 8deg; opacity: var(--no, 0); }
+.ma-deck-card[data-verdict="yes"] .yes, .ma-deck-card[data-verdict="no"] .no { opacity: 1; }
+.ma-deck-card.held[data-verdict] .ma-deck-stamp.yes { opacity: var(--yes, 0); }
+.ma-deck-card.held[data-verdict] .ma-deck-stamp.no { opacity: var(--no, 0); }
+.ma-deck .ma-deck-note { width: 100%; margin: 0 0 10px; }
+.ma-deck [hidden] { display: none !important; }
+.ma-deck-sides { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; }
+.ma-deck-sides button { min-height: 42px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--raised); color: inherit; font: inherit; font-weight: 700; font-size: calc(14px * var(--ma-text-scale)); overflow-wrap: anywhere; cursor: pointer; }
+.ma-deck-sides .ma-deck-yes { border-color: var(--yes-color); color: var(--yes-color); }
+.ma-deck-sides .ma-deck-no { border-color: var(--no-color); color: var(--no-color); }
+.ma-deck-sides button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.ma-deck-tools { display: flex; justify-content: space-between; margin-top: 6px; }
+.ma-deck-small { padding: 5px 2px; border: 0; background: none; color: var(--accent); font: inherit; font-size: calc(12.5px * var(--ma-text-scale)); cursor: pointer; }
+.ma-deck-small:hover:not(:disabled) { text-decoration: underline; }
+.ma-deck-small:disabled { visibility: hidden; }
+.ma-deck.done .ma-deck-stack { display: flex; flex-direction: column; gap: 5px; margin: 0 0 4px; max-height: min(420px, var(--ma-screen, 900px) * .42); overflow-y: auto; }
+.ma-deck-row { display: flex; align-items: baseline; gap: 10px; flex: none; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--raised); color: inherit; font: inherit; font-size: calc(13.5px * var(--ma-text-scale)); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ma-deck-row:hover { border-color: var(--accent); }
+.ma-deck-row small { display: block; margin-top: 2px; opacity: .75; }
+.ma-deck-verdict { flex: none; min-width: 62px; max-width: 40%; font-weight: 700; opacity: .7; }
+.ma-deck-verdict.yes { color: var(--yes-color); opacity: 1; }
+.ma-deck-verdict.no { color: var(--no-color); opacity: 1; }
+:is([data-still], [data-reduce-motion]) .ma-deck-card { transition: none; animation-duration: 1ms; }

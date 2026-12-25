@@ -20,6 +20,63 @@ function show(questions: Question[], more: Partial<Payload> = {}, send = vi.fn(a
   return { box, cards, fields, type, enter, button, send, onDecision, draft };
 }
 
+describe("cards to swipe", () => {
+  const card = (question: string) => q(question, ["Fix", "Ignore"], { card: true });
+  const deck = (n = 3) => {
+    const s = show(Array.from({ length: n }, (_, i) => card(`Card ${i + 1}\nmore`)));
+    document.body.replaceChildren(s.box);
+    const all = s.box.querySelector<HTMLElement>(".ma-deck")!;
+    const press = (key: string) => all.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    const swipe = (dx: number) => {
+      const top = all.querySelector<HTMLElement>(".ma-deck-card:not(.behind, .flying)")!;
+      top.setPointerCapture = () => {};
+      const at = (type: string, x: number) => top.dispatchEvent(new PointerEvent(type, { clientX: x, button: 0, bubbles: true }));
+      at("pointerdown", 100);
+      at("pointermove", 100 + dx);
+      at("pointerup", 100 + dx);
+    };
+    return { ...s, press, swipe, title: () => all.querySelector(".ma-deck-card:not(.behind, .flying) .ma-deck-title")?.textContent, all };
+  };
+
+  it("go right for yes, left for no, or are skipped, and are sent together", () => {
+    const { box, press, swipe, title, button, send } = deck();
+    expect(box.querySelector(".ma-glance")!.textContent).toBe("3 cards for you");
+    swipe(200);
+    expect(title()).toBe("Card 2");
+    swipe(-200);
+    press("Enter");
+    expect(send).not.toHaveBeenCalled(); // one is left
+    press("s");
+    expect(button!.disabled).toBe(false);
+    press("Enter");
+    expect(send).toHaveBeenCalledWith(["Fix", "Ignore", "skipped"]);
+  });
+
+  it("can be changed after a look back, and carry a note", () => {
+    const { box, all, press, title, button, send } = deck(2);
+    press("ArrowRight");
+    press("ArrowDown");
+    expect(title()).toBe("Card 1");
+    press("ArrowUp");
+    const note = all.querySelector("textarea")!;
+    note.value = "only on Windows";
+    note.dispatchEvent(new Event("input"));
+    press("ArrowLeft");
+    press("ArrowLeft");
+    box.querySelectorAll<HTMLElement>(".ma-deck-row")[1].click();
+    expect(title()).toBe("Card 2");
+    press("ArrowRight");
+    button!.click();
+    expect(send).toHaveBeenCalledWith(["Ignore (my note: only on Windows)", "Fix"]);
+  });
+
+  it("stay where they are after a small move", () => {
+    const { swipe, title, button } = deck(1);
+    swipe(3);
+    expect([title(), button!.disabled]).toEqual(["Card 1", true]);
+  });
+});
+
 describe("answering questions", () => {
   it("one question: a click on an option is the answer", () => {
     const { box, cards, send, onDecision, draft } = show([q("Which database?", ["SQLite", "Redis"], { selected: [0] })]);

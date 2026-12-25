@@ -39,6 +39,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 
 - **Reply** when an agent is done: the alert shows what it said, with a field to answer in and one-click replies. You can attach pictures. Links, folders and files in it open as in the chat.
 - **Questions with options** show their options, and the pictures that go with them. Pick one, tick several, or type your own answer. When a message lists three or more choices, **Pick several** sends them together.
+- **Cards to swipe**: an OMP agent with many yes-or-no questions can bring a stack of cards. Drag one to the right for yes or to the left for no, skip it, or add a note. You can look over all of them before you send.
 - **Going back to the terminal?** Click **OK** and it can pause your video on the way, and drop it out of fullscreen if you turn that on. **Game mode** switches both off.
 
 ### All your agents at the edge
@@ -70,6 +71,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **A question stays open until you answer it.** Its reply buttons stay in the chat, also when the agent carries on with something else meanwhile.
 - **Pause what you're watching** from the corner of the chat: it shows the logo of what is playing, like YouTube or Spotify, with a pause button.
 - **The chat keeps the keyboard** when another program comes in front by itself, for example when an agent opens a page in your browser. It still goes away when you click somewhere else.
+- **Diagrams** an agent describes in Mermaid or SVG are drawn, in messages and in questions.
 - **Click a picture** in the chat to pop it out over the screen. The chat stays out behind it. Scroll to zoom, drag to move around.
 - It works over fullscreen video and stays out of fullscreen games. Drag the small bar next to the bubbles to move them to another edge, or into a corner, where they fan out. You can turn them off in the settings.
 
