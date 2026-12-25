@@ -1,4 +1,5 @@
 import { showMarkdown, type MessageHandlers } from "./markdown";
+import { holdUntilRead, plainly } from "./careful";
 import { aboutForm, leadChip, programs, setLead, type About } from "./projects";
 import { diffLines, questionForm, sendWith, type Question } from "./question";
 
@@ -164,10 +165,15 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
     const send = questionForm(card, ask.questions, { send: (answers) => answer("allow", answers), started: () => {} }, show);
     buttons.append(send!, ...(ask.canRefuse ? [button("Not now", "ma-btn-ask", undefined, "deny")] : []));
   } else {
+    let command: HTMLElement | null = null;
     if (ask.dangerous && ask.reasons.length) card.append(element("div", "ask-why", `⚠ ${ask.reasons.join(", ")}`));
     card.append(element("h2", "", ask.summary || `${ask.tool} needs your OK`));
     if (ask.plan) card.append(planOf(ask, show));
-    else if (ask.detail) card.append(element("pre", "ask-detail", ask.detail));
+    else if (ask.detail) {
+      command = element("pre", "ask-detail");
+      command.append(...plainly(ask.detail));
+      card.append(command);
+    }
     if (ask.diff) card.append(diffLines(ask.diff, "ask-detail"));
     const yes = [button(ask.yes || "Approve", "ma-btn-allow")];
     if (ask.forSession) {
@@ -175,12 +181,7 @@ export function renderAsk(ask: Ask, answer: Answer, show: MessageHandlers): HTML
       always.title = `Don't ask again in this session: ${ask.forSession}`;
       yes.push(always);
     }
-    if (ask.dangerous) {
-      for (const b of yes) {
-        b.disabled = true;
-        window.setTimeout(() => { b.disabled = false; }, DANGER_MS);
-      }
-    }
+    if (ask.dangerous) holdUntilRead(yes, command, DANGER_MS);
     buttons.append(...yes, button("Deny", "ma-btn-deny", undefined, "deny"));
     card.append(note);
   }

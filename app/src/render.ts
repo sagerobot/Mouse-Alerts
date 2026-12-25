@@ -1,5 +1,6 @@
 import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 import { answersFor, gist } from "./gist";
+import { holdUntilRead, plainly } from "./careful";
 import { pictureButton, type Picture } from "./picture";
 import { diffLines, questionForm, quickAnswers, sendWith, SEND_HINT, GUESS_HINT, type Question } from "./question";
 
@@ -202,7 +203,7 @@ export function renderBox(
   } else if (p.kind !== "question" && p.detail) {
     const detail = document.createElement("pre");
     detail.className = "ma-detail";
-    detail.textContent = p.detail;
+    detail.append(...plainly(p.detail));
     box.appendChild(detail);
   }
 
@@ -250,8 +251,7 @@ export function renderBox(
   const approve = button("allow", p.yes || "Approve");
   const deny = button("deny", "Deny");
   if (p.dangerous) {
-    approve.disabled = true;
-    setTimeout(() => { approve.disabled = false; }, 1000);
+    holdUntilRead([approve], box.querySelector("pre.ma-detail:not(.diff)"), 1000, true);
   }
   approve.addEventListener("click", () => onDecision("allow"));
   deny.addEventListener("click", () => onDecision("deny"));
@@ -443,9 +443,11 @@ function replyForm(box: HTMLElement, p: Payload, reply: ReplyHandlers): HTMLButt
 }
 
 /** The button the alert window anchors under the cursor: the primary action, never a
- *  secondary control like the media toggle. Approve on approvals, OK on notification/question. */
+ *  secondary control like the media toggle. Approve on approvals, but Deny on dangerous ones, so that
+ *  a click without thinking does no harm; OK on notification/question. */
 export function primaryButton(box: HTMLElement): HTMLElement | null {
   return box.querySelector<HTMLElement>(".ma-btn-ask")
+    ?? (box.classList.contains("ma-danger") ? box.querySelector<HTMLElement>(".ma-btn-deny") : null)
     ?? box.querySelector<HTMLElement>(".ma-btn-allow")
     ?? box.querySelector<HTMLElement>(".ma-btn");
 }

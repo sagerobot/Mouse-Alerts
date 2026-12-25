@@ -238,7 +238,7 @@ pub(crate) fn show_test_box(app: &tauri::AppHandle) {
             "dangerous":false,"reasons":[],"category":"git","peacockColor":"#2aa889" }),
         serde_json::json!({ "kind":"approval","project":"infra-terraform","tool":"Bash",
             "summary":"Remove build folder","detail":"rm -rf build",
-            "dangerous":true,"reasons":["Destructive file operation"],"category":"run","peacockColor":"#e08a3c" }),
+            "dangerous":true,"reasons":["Can delete or overwrite"],"category":"run","peacockColor":"#e08a3c" }),
         serde_json::json!({ "kind":"approval","project":"api","tool":"Write",
             "summary":"","detail":"C:/proj/src/auth.rs",
             "dangerous":false,"reasons":[],"category":"edit","peacockColor":serde_json::Value::Null }),

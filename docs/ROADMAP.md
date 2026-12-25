@@ -8,7 +8,7 @@ Where each feature we've discussed stands. **Shipped** items are live on `main`.
 ## Shipped
 
 - At-cursor approval alert, visible over fullscreen video (driven by the `PermissionRequest` hook).
-- Adaptive alert: calm one-liner normally; **red + expanded + briefly-held Approve** for dangerous
+- Adaptive alert: calm one-liner normally; **red + expanded, Deny under the mouse, Approve held until read** for dangerous
   actions. Four danger categories (destructive, git/remote, system/install/network, secrets/outside-project).
 - **Question alert** (`AskUserQuestion`): shows the actual questions and options; never auto-answered.
 - **"Claude is waiting for you"** alert when a turn ends (`Stop` hook) — covers plain-text questions

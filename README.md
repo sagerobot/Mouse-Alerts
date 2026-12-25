@@ -28,7 +28,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 ![A normal approval and a dangerous one](docs/images/approvals.webp)
 
 - **Normal actions** get one line with **Approve** and **Deny**. A change to a file shows what goes and what comes, and a plan is there in full.
-- **Dangerous ones turn red**, show the whole command, and hold Approve for a moment so you read it first. That covers deleting files, rewriting git history, installing things or changing the system, and touching secrets or files outside the project. You can edit all four lists.
+- **Dangerous ones turn red**, show the whole command, and put **Deny** under your mouse, so a quick click does no harm. Approve waits a moment, until you have moved the mouse, and until a long command was scrolled to its end. That covers deleting files, databases or things in the cloud, rewriting git history, installing or publishing things, changing the system, and touching secrets or files outside the project. You can edit all four lists. Characters you couldn't see are shown, and turn an alert red too.
 - **Connected tools can ask you something too:** a form to fill in, or a page to open to sign in.
 - **Your click answers the alert you clicked.** An alert ignores clicks for a moment after it appears, and the second half of a double-click can't approve the next request.
 - **It never approves anything by itself.** If the app isn't running or something breaks, the normal terminal prompt takes over.
@@ -174,7 +174,7 @@ On 0.4.0 or older, do it by hand one last time: quit Mouse Alerts from the tray,
 Once installed, just use your agent normally. When it needs you:
 
 - **Calm alert** — `Project · Bash: run the tests` with **Approve** / **Deny**. Glance, click.
-- **Red alert** — a dangerous action; the full command and the reason(s) are shown, and Approve is held for a moment.
+- **Red alert** — a dangerous action; the full command and the reason(s) are shown, Deny is under your mouse, and Approve is held until you had a chance to read it.
 - **Question** — when Claude Code or OMP asks you something, the alert shows it with its options. Click one, tick several, or type your own answer; the answer goes straight back to the agent. Or choose **In terminal** to answer there.
 
 - **Waiting for you** — what the agent said last, with a reply field. Click in it, type, press Enter (Shift+Enter for a new line), or click one of your quick replies to send it. The buttons under the field come from the message itself: the choices it lists, the things it says you can say, or yes and no. The add-ons ask agents to end a question with a few replies to choose from; you can turn that off in Settings > Quick Replies. A dashed one is the agent's own guess at your next message (Claude Code and OMP make it anyway, so it costs nothing extra); press Tab to edit it first. To add pictures, paste them, drop them on the alert, or click the picture button. Click any picture to pop it out bigger. Scroll to zoom, drag to move around, and click outside it or press Esc to put it back. **OK** just closes the alert. If a reply can't be delivered, the alert stays open with your text and says so.
@@ -197,9 +197,9 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 
 | Key | Flags | Default values |
 |---|---|---|
-| `destructive_patterns` | Destructive file ops | `rm `, `rmdir`, `rd `, `del `, `erase `, `ri `, `remove-item`, `clear-content`, `truncate`, `shred `, `-delete `, `format-volume`, `mkfs`, `dd if=` |
+| `destructive_patterns` | Deleting or overwriting | `rm `, `rmdir`, `rd `, `del `, `erase `, `ri `, `remove-item`, `clear-content`, `truncate`, `shred `, `-delete `, `format-volume`, `mkfs`, `dd if=`, `rimraf`, `shutil.rmtree`, formatting a drive, `drop table`, `drop database`, `drop schema`, `delete from ` |
 | `git_patterns` | Risky git/remote | `push --force`, `push -f`, `reset --hard`, `git clean`, `branch -d`, `push --delete`, `tag -d` |
-| `system_patterns` | Installs / network / system | package installs (npm, pnpm, yarn, bun, pip, uv, cargo, winget, choco, scoop), downloads (`curl `, `wget `, `iwr `, `irm `), `iex `, `sudo `, registry and service changes |
+| `system_patterns` | Installs / network / system | package installs (npm, pnpm, yarn, bun, pip, uv, cargo, winget, choco, scoop), downloads (`curl `, `wget `, `iwr `, `irm `), `iex `, `sudo `, registry and service changes, publishing (`npm publish`, `cargo publish`, `docker push`, …), `ssh `, `scp `, `s3 sync`, `s3 cp`, `-encodedcommand` |
 | `secret_patterns` | Credential / secret paths | `.env`, `.credentials`, `id_rsa`, `.pem`, `.key`, `secrets` |
 | `path_tools` | Tools whose target is a path (checked for writes outside the project) | `Write`, `Edit`, `NotebookEdit` |
 | `suppress_in_vscode` | If `true`, stay silent (defer to the terminal) while that project's VS Code window, or that OMP session's terminal tab, is focused | `false` (always show the alert) |
@@ -209,6 +209,8 @@ If the file is absent, the built-in defaults apply. Providing a list **replaces*
 Matching ignores case. A pattern that starts with a letter must start a word (`rm ` doesn't match `docker run --rm `), and one that starts with a dot must be a whole file extension (`.key` doesn't match `Object.keys`).
 
 Git commands are also read properly, so `git push origin main --force`, `git push origin +main` or `git checkout -- .` turn red wherever the flag is. Set `git_patterns = []` to switch the git checks off altogether.
+
+The same goes for deleting with cloud and server tools (`kubectl -n prod delete …`, `terraform destroy`, `gh repo delete`) and for connected tools with a name like `delete_repository`; `destructive_patterns = []` switches those off. Installing just what the project already lists (`npm install`) and asking a server on your own PC (`curl http://localhost:3000`) stay calm.
 
 This is a warning light, not a sandbox: a command can be written so that no pattern sees it. Read before you approve.
 

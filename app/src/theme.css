@@ -127,6 +127,7 @@ body { padding: 40px; box-sizing: border-box; }
   margin: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 200px; overflow-y: auto;
 }
+.ma-hidden { padding: 0 3px; border-radius: 3px; background: var(--ma-danger); color: var(--on-accent); font-size: .85em; }
 .diff span { display: block; }
 .diff .added { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 .diff .removed { background: color-mix(in srgb, var(--ma-danger) 14%, transparent); color: var(--ma-danger); }
@@ -327,12 +328,11 @@ body { padding: 40px; box-sizing: border-box; }
   0%,100% { box-shadow: 0 0 12px color-mix(in srgb, var(--ma-danger) 55%, transparent), 0 6px 22px rgba(0,0,0,.45); }
   50%     { box-shadow: 0 0 30px color-mix(in srgb, var(--ma-danger) 95%, transparent), 0 6px 22px rgba(0,0,0,.45); }
 }
-/* On danger, Approve is the deliberate armed action: dim red outline (positions unchanged). */
+/* On danger, Approve is the deliberate armed action: only an outline (positions unchanged). */
 .ma-box.ma-danger .ma-btn-allow {
   background: transparent; color: var(--ma-danger);
-  border: 2px solid var(--ma-danger); opacity: .55;
+  border: 2px solid var(--ma-danger);
 }
-.ma-box.ma-danger .ma-btn-allow:disabled { opacity: .35; }
 
 /* ---- reduced motion: no pulse / spin, static glow only ---- */
 @media (prefers-reduced-motion: reduce) {

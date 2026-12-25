@@ -127,12 +127,12 @@ describe("renderBox", () => {
   });
 
   it("adds danger class, shows detail, and disables Approve briefly when dangerous", () => {
-    const el = renderBox({ ...base, detail: "rm -rf build", dangerous: true, reasons: ["Destructive file operation"] }, () => {});
+    const el = renderBox({ ...base, detail: "rm -rf build", dangerous: true, reasons: ["Can delete or overwrite"] }, () => {});
     expect(el.classList.contains("ma-danger")).toBe(true);
     expect(el.querySelector(".ma-detail")?.textContent).toContain("rm -rf build");
     const approve = el.querySelector('[data-action="allow"]') as HTMLButtonElement;
     expect(approve.disabled).toBe(true); // re-enabled by a timer in the real app
-    expect(el.querySelector(".ma-reasons")?.textContent).toContain("Destructive file operation");
+    expect(el.querySelector(".ma-reasons")?.textContent).toContain("Can delete or overwrite");
   });
 
   it("renders a header band with project and a category chip", () => {
@@ -153,9 +153,9 @@ describe("renderBox", () => {
 
   it("keeps Approve before Deny and marks danger", () => {
     const el = renderBox({ ...base, category: "run", dangerous: true,
-      detail: "rm -rf build", reasons: ["Destructive file operation"] }, () => {});
+      detail: "rm -rf build", reasons: ["Can delete or overwrite"] }, () => {});
     expect(el.classList.contains("ma-danger")).toBe(true);
-    expect(el.querySelector(".ma-reasons")?.textContent).toContain("Destructive");
+    expect(el.querySelector(".ma-reasons")?.textContent).toContain("delete");
     const btns = [...el.querySelectorAll(".ma-actions .ma-btn")];
     expect((btns[0] as HTMLElement).dataset.action).toBe("allow");
     expect((btns[1] as HTMLElement).dataset.action).toBe("deny");
@@ -315,6 +315,31 @@ describe("renderBox", () => {
     const el = renderBox(base, () => {});
     const primary = primaryButton(el);
     expect(primary).toBe(el.querySelector('[data-action="allow"]'));
+  });
+
+  it("primaryButton anchors on Deny when it is dangerous", () => {
+    const el = renderBox({ ...base, dangerous: true, reasons: ["x"] }, () => {});
+    expect(primaryButton(el)).toBe(el.querySelector('[data-action="deny"]'));
+  });
+
+  it("Approve on a dangerous one waits for the end of the command and a real move of the mouse", () => {
+    vi.useFakeTimers();
+    const el = renderBox({ ...base, dangerous: true, reasons: ["x"], detail: "a\u202eb" }, () => {});
+    document.body.replaceChildren(el);
+    const command = el.querySelector<HTMLElement>(".ma-detail")!;
+    expect(command.textContent).toBe("aU+202Eb");
+    Object.defineProperties(command, { clientHeight: { value: 100 }, scrollHeight: { value: 300 } });
+    const approve = el.querySelector<HTMLButtonElement>('[data-action="allow"]')!;
+    const move = (x: number) => document.dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", screenX: x, screenY: 0 }));
+    vi.advanceTimersByTime(1100);
+    move(10); move(11);
+    expect([approve.disabled, approve.textContent]).toEqual([true, "Scroll ↓"]);
+    command.scrollTop = 200;
+    command.dispatchEvent(new Event("scroll"));
+    expect([approve.disabled, approve.textContent]).toEqual([true, "Approve"]);
+    move(30);
+    expect(approve.disabled).toBe(false);
+    vi.useRealTimers();
   });
 });
 

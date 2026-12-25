@@ -150,7 +150,7 @@ the defaults), plus a built-in check for risky git commands
 
 Over-flagging works the same way in reverse — narrow or remove the offending pattern. The tool
 **never auto-approves either way**; classification only changes how the alert *looks* (calm vs.
-red + expanded + briefly-held Approve), never whether you must click.
+red + expanded, with Approve held until you could read it), never whether you must click.
 
 ---
 

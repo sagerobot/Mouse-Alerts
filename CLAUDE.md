@@ -131,6 +131,10 @@ its own prompt at the same time and doesn't stop the hook when you answer there,
 `tool.call` hook runs `--prompted` once the question is over. Approvals answered in the terminal have
 the same problem; there the session's next status closes the box (see "The dock").
 
+**Red alerts** (`careful.ts`, for the box and the chat): Deny is under the mouse, and Approve waits a second, for the mouse to really move
+and for a long command to be scrolled to its end. Characters nobody would see are shown as `U+202E`, and are a reason for red (`is_hidden`).
+A default list in `classify` that changes needs its old version in `upgrade_unedited`, since every list is saved in `config.toml`.
+
 **Cards:** OMP's `<booldeck>` arrives as questions with `card` set; when all are cards, `deck.ts` shows them as a stack to swipe. The
 answer to each is the label of its side, or `skipped`, with the user's note behind it.
 
