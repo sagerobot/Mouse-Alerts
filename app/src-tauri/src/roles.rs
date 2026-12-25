@@ -158,7 +158,7 @@ pub async fn start_on(app: AppHandle, folder: String, program: String, role: Str
     let session = uuid::Uuid::new_v4().to_string();
     let file = role.as_ref().map(|r| write_brief(&session, &r.brief)).transpose()?;
     if let Some((file, r)) = file.as_ref().zip(role) {
-        std::fs::write(file.with_extension("role"), json!([r.id, r.name]).to_string()).map_err(|e| e.to_string())?; // for the group chat
+        std::fs::write(file.with_extension("role"), json!([r.id, r.name]).to_string()).map_err(|e| e.to_string())?; // for what other agents call it
     }
     let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
     if program != "omp" && crate::kinds::kind(&program).is_none() {

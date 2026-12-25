@@ -81,6 +81,7 @@ describe("one-click replies", () => {
     const on = [...asked, item("step", "Reading"), item("agent", "Is it the cache? The helper is back.")];
     expect(replies(agent("working"), on, news)).toEqual(still);
     expect(replies(agent("done"), [...on, item("agent", "The helper is done.")], { ...news, guess: null })).toEqual(still);
+    expect(replies(agent("working"), [...on, item("user", "Are you there?", { by: "Shop" })], news)).toEqual(still); // that is another agent
     expect(replies(agent("working"), [...on, item("user", "2"), item("agent", "Waiting.")], news).answers).toEqual([]);
   });
 
@@ -103,6 +104,11 @@ describe("renderGroup", () => {
       expect(e.querySelector("img, b")).toBeNull();
       expect(e.textContent).toContain("hi");
     }
+  });
+
+  it("shows what another agent wrote as from that one, not from the user", () => {
+    const e = renderGroup([item("user", "Is **it** done?", { by: "Shop" })], on);
+    expect([e.className, e.querySelector(".by")!.textContent, e.querySelector("strong")!.textContent]).toEqual(["from-agent", "From Shop", "it"]);
   });
 
   it("shows the pictures of all steps, and enlarges the one clicked", async () => {

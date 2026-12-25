@@ -185,7 +185,7 @@ pub fn line_for(app: &AppHandle, session: &str, once: bool) -> Option<String> {
     if jobs.board.lock().unwrap().waiting(&project, now).len() < 2 {
         return None;
     }
-    let (_, names) = crate::room::leader(app, &project).filter(|(lead, _)| lead == session)?;
+    let (_, names) = crate::team::leader(app, &project).filter(|(lead, _)| lead == session)?;
     let board = jobs.board.lock().unwrap();
     let waiting = board.waiting(&project, now);
     let mut ids: Vec<u64> = waiting.iter().map(|j| j.id).collect();
@@ -208,7 +208,7 @@ pub fn line_for(app: &AppHandle, session: &str, once: bool) -> Option<String> {
 pub async fn order(app: AppHandle, pids: Vec<u32>, ids: Vec<u64>) -> Result<String, String> {
     let session = crate::dock::in_process(&app, &pids).ok_or("Mouse Alerts doesn't know this agent.")?;
     let project = crate::dock::project_of(&app, &session).unwrap_or_default();
-    if crate::room::leader(&app, &project).is_none_or(|(lead, _)| lead != session) {
+    if crate::team::leader(&app, &project).is_none_or(|(lead, _)| lead != session) {
         return Err("Only the agent that leads this project can order its jobs.".into());
     }
     if !ids.is_empty() {

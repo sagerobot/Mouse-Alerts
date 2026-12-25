@@ -14,24 +14,9 @@ export type Item = {
   failed: boolean;
   /** To ask for what a step did exactly. */
   number?: number;
-  /** Who said it, in a group chat. */
+  /** The agent that sent it, when it is a message to this one. */
   by?: string | null;
 };
-
-/** One in a group chat. */
-export type Member = {
-  session: string;
-  name: string;
-  lead: boolean;
-  /** Its id, if it is a lasting agent. */
-  crew?: string | null;
-  doing: Agent["doing"] | null;
-  /** What it changed since it last began to work, given from the project's folder. */
-  files?: string[];
-};
-
-/** A file that more than one agent wants to change now. */
-export type Clash = { file: string; who: string[] };
 
 /** What a step did: `Detail` in `transcript`. */
 export type Detail = { input: string; output: string | null; diff: string | null };
@@ -58,7 +43,7 @@ export type News = {
   away: boolean;
   /** What it asks the user. */
   asks?: Ask[];
-  /** What they asked for in the project, for the one that leads and the group chat. */
+  /** What they asked for in the project, for the one that leads. */
   asked?: Asked | null;
   /** It runs without a terminal. */
   background?: boolean;
@@ -67,8 +52,6 @@ export type News = {
   /** It is with an agent that stays: `pc`, or `crew:` and its id. */
   home?: Home | null;
   cache?: Cache | null;
-  /** It is the group chat of a project. */
-  room?: { members: Member[]; paused: boolean; clashes?: Clash[] };
 };
 
 export type ChatHandlers = Pick<MessageHandlers, "openLink" | "findPlace" | "showPlace"> & {
@@ -128,7 +111,7 @@ export function replies(agent: Agent | undefined, items: Item[], news: Omit<News
   const answers = isTurn ? answersFor(last.text, news.quickReplies, news.quickDefault) : [];
   const guess = isTurn && news.guess && !answers.includes(news.guess) ? news.guess : "";
   if (isTurn && gist(last.text).question) return { answers, guess, question: "" };
-  for (let i = items.length - 1; i >= 0 && items[i].who !== "user"; i--) {
+  for (let i = items.length - 1; i >= 0 && (items[i].who !== "user" || items[i].by); i--) {
     if (items[i].who !== "agent") continue;
     const open = asks(items[i]);
     if (open.answers.length) return { answers: open.answers, guess, question: items[i] === last ? "" : open.question };
@@ -234,7 +217,7 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
     return element("div", "steps", list, ...shots);
   }
   const time = element("time", "", when(first.at, now));
-  if (first.who === "user") {
+  if (first.who === "user" && !first.by) {
     return element("div", "you", ...shots, ...(first.text ? [element("div", "bubble", ...withLinks(first.text, on))] : []), time);
   }
   const said = element("div", "ma-md");
@@ -243,9 +226,9 @@ export function renderGroup(group: Item[], on: ChatHandlers, now = new Date()): 
   });
   if (on.speak) time.append(on.speak(said));
   if (!first.by) return element("div", "agent-said", said, time);
-  const by = element("div", "by", first.by);
+  const by = element("div", "by", `From ${first.by}`);
   by.style.setProperty("--hue", String(hue(first.by)));
-  return element("div", "agent-said", by, said, time);
+  return element("div", "from-agent", by, said, time);
 }
 
 /** What `show` made, with the items in it. */

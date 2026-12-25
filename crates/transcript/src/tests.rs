@@ -65,6 +65,21 @@ fn texts(t: &Transcript) -> Vec<&str> {
 const EVER: SystemTime = SystemTime::UNIX_EPOCH;
 
 #[test]
+fn a_message_of_another_agent_shows_as_from_that_one() {
+    let dir = Folder::new();
+    let words = "Is it done?\n\n---\nI need it today.";
+    let file = dir.write("s.jsonl", &[
+        omp(1, 0, asks(&message_from("Bug fixer", words, "You are Shop.\n\nMore about it"))),
+        omp(2, 1, call("c", "message_agent", json!({"to": "Lead", "text": "Yes"}))),
+        omp(3, 2, says("-")),
+        omp(4, 3, asks("[Message from me] hi")),
+    ]);
+    let t = open(Agent::Omp, &file);
+    assert_eq!(texts(&t), [words, "Writing to Lead", "[Message from me] hi"]);
+    assert_eq!(t.live().iter().map(|i| i.by.as_deref()).collect::<Vec<_>>(), [Some("Bug fixer"), None, None]);
+}
+
+#[test]
 fn knows_how_long_the_conversation_is_remembered() {
     let of = |agent, usage: &[&str]| {
         let mut t = Transcript::new(agent, PathBuf::new());

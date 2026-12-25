@@ -253,7 +253,7 @@ export class Projects {
   }
 
   private projectCard(p: Project): HTMLElement {
-    const open = this.host.agents().filter((a) => a.project === p.name && !a.room && !a.resting && !a.asleep);
+    const open = this.host.agents().filter((a) => a.project === p.name && !a.resting && !a.asleep);
     const busy = open.filter((a) => a.doing === "working").length;
     const asks = open.some((a) => a.doing === "asking");
     const count = p.members.length;
@@ -275,8 +275,7 @@ export class Projects {
     const agents = this.host.agents();
     const here = p.members.filter((m) => !m.gone);
     const gone = p.members.filter((m) => m.gone);
-    const others = agents.filter((a) => a.project === p.name && !a.crew && !a.room && !a.pc);
-    const room = agents.find((a) => a.room && a.project === p.name);
+    const others = agents.filter((a) => a.project === p.name && !a.crew && !a.pc);
     const back = button("back", () => { this.show(); }, "← All projects");
     const isEmpty = !here.length;
     const drop = async () => { if (await this.act("project_keep", { folder: p.folder, keep: false })) await this.show(); };
@@ -299,9 +298,8 @@ export class Projects {
         this.load();
       })));
     }
-    if (others.length || room) {
-      parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...(room ? [card(emoji("💬"), "Group chat", describe(room, Date.now()), () => this.host.open(room.session))] : []),
-        ...others.map((a) => card(emoji("💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
+    if (others.length) {
+      parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...others.map((a) => card(emoji("💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
     }
     if (p.exists) parts.push(element("h3", "", "Just a chat, without a lasting job"), element("div", "start-cards", ...(Object.keys(PROGRAMS) as Program[]).map((id) => {
       const { name, about, hue: color, mark } = PROGRAMS[id];
@@ -410,7 +408,7 @@ export class Projects {
       save.textContent = all.length > 1 ? `Hire all ${all.length}` : "Hire";
       const leads = all.some((n) => n.get().leads);
       takesOver.textContent = leads && now ? `${now.name} leads now. It will write a handover for the new one.`
-        : all.length > 1 ? "They share a group chat. The one that leads says hello, the others start when you or it writes to them." : "";
+        : all.length > 1 ? "They can write to each other. The one that leads says hello, the others start when you or it writes to them." : "";
     };
     const add = () => {
       const one = this.newcomer(() => {

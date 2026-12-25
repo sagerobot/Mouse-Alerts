@@ -78,9 +78,6 @@ pub async fn read<T: Send + 'static>(
 #[tauri::command]
 pub async fn glimpse(app: AppHandle, session: String, chat: Option<bool>) -> Result<Value, String> {
     let chat = chat.unwrap_or(false);
-    if let Some(project) = crate::room::project_of(&session) {
-        return Ok(crate::room::glimpse(&app, project, chat));
-    }
     let started = crate::dock::started(&app, &session);
     let writable = app.state::<Pending>().replies.can_reach(&session) || crate::omp::has(&app, &session);
     let (this, more, its) = (session.clone(), app.clone(), session.clone());
@@ -104,10 +101,6 @@ pub async fn glimpse(app: AppHandle, session: String, chat: Option<bool>) -> Res
 
 /// Show the conversation of `session`. False if there is none on this PC.
 pub async fn open(app: &AppHandle, session: &str) -> Result<bool, String> {
-    if let Some(project) = crate::room::project_of(session) {
-        crate::room::show(app, project);
-        return come_out(app, session, "").await.map(|()| true);
-    }
     if !crate::omp::has(app, session) && read(app, session.to_string(), |_, _| ()).await.is_err() {
         return Ok(false);
     }
@@ -400,10 +393,6 @@ pub async fn chat_step(app: AppHandle, session: String, number: usize) -> Result
 /// What changed in the conversation since `since`: `News` in `chat-ui.ts`.
 #[tauri::command]
 pub async fn chat_read(app: AppHandle, session: String, since: u64) -> Result<Value, String> {
-    if let Some(project) = crate::room::project_of(&session) {
-        *app.state::<Chats>().shown.lock().unwrap() = session.clone();
-        return Ok(crate::room::read(&app, project, since));
-    }
     let started = crate::dock::started(&app, &session);
     let (writable, guess) = {
         let replies = &app.state::<Pending>().replies;
@@ -458,10 +447,6 @@ pub async fn chat_picture(app: AppHandle, session: String, name: String) -> Resu
 }
 
 async fn picture(app: &AppHandle, session: String, name: String) -> Result<Vec<u8>, String> {
-    if crate::room::project_of(&session).is_some() {
-        let folder = crate::icons::folder_of(app, &session).await.unwrap_or_default();
-        return crate::pictures::load(folder.as_ref(), &name).ok_or_else(|| "not a picture".into());
-    }
     let find = move |t: &mut Transcript, homes: &Homes| {
         t.picture(&name, homes).or_else(|| crate::pictures::load(t.cwd().as_ref(), &name))
     };
@@ -478,11 +463,8 @@ pub async fn chat_view_picture(app: AppHandle, session: String, name: String, op
 /// Send `text` to `session`. An error means it was NOT sent.
 #[tauri::command]
 pub async fn chat_write(app: AppHandle, session: String, text: String, pictures: Vec<String>) -> Result<(), String> {
-    if let Some(project) = crate::room::project_of(&session) {
-        return crate::room::write(&app, project, &text, pictures).await;
-    }
     let session = if session == crate::pc::RESTING { crate::pc::running(&app).await? } else { crate::crew::awake(&app, session).await? };
-    crate::room::is_spoken_to(&app, &session);
+    crate::team::is_spoken_to(&app, &session);
     crate::noting::spoken_to(&app, &session);
     let (written, from) = (text.clone(), crate::news::extent(&app, &session).await);
     match crate::omp::write(&app, &session, &text, &pictures).await {

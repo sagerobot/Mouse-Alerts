@@ -261,7 +261,7 @@ fn prepare(app: &AppHandle, m: &Member, session: &str) -> Result<(), String> {
     let all = see(app, |s| s.members.clone());
     let asked = crate::asked::open_ones(app, &m.project());
     let file = crate::roles::write_brief(session, &brief(m, &all, &known, &notes, asked.as_deref()))?;
-    std::fs::write(file.with_extension("role"), json!([m.role, m.name]).to_string()).map_err(|e| e.to_string()) // for the group chat
+    std::fs::write(file.with_extension("role"), json!([m.role, m.name]).to_string()).map_err(|e| e.to_string()) // for what other agents call it
 }
 
 /// `session` is what it goes on with from now on. The one before ends, once it is done and read.
@@ -436,7 +436,7 @@ pub async fn hire(app: &AppHandle, asks: Vec<Hire>) -> Result<Vec<Member>, Strin
     }
     let first = new.iter().position(|m| m.leads).unwrap_or(0);
     let (id, project, leads) = (new[first].id.clone(), new[first].project(), new[first].leads);
-    let led = leads.then(|| crate::room::chosen_lead(app, &project)).flatten();
+    let led = leads.then(|| crate::team::chosen_lead(app, &project)).flatten();
     let before = with(app, |s| {
         s.members.extend(new.iter().cloned());
         if !s.projects.iter().any(|p| key(p) == key(&new[0].folder)) {
@@ -449,7 +449,7 @@ pub async fn hire(app: &AppHandle, asks: Vec<Hire>) -> Result<Vec<Member>, Strin
         None => {
             let _turn = ONE_AT_A_TIME.lock().await;
             let team = if new.len() > 1 {
-                " The others who were hired with you have not started yet: each wakes up when you name it in the group chat. Give them nothing to do before the user has answered."
+                " The others who were hired with you have not started yet: each wakes up when you write to it with `message_agent`. Give them nothing to do before the user has answered."
             } else { "" };
             start(app, &id, Some(&format!("{}{team}", crate::roles::OPENER))).await
         }
@@ -467,16 +467,12 @@ pub async fn hire(app: &AppHandle, asks: Vec<Hire>) -> Result<Vec<Member>, Strin
             return Err(e);
         }
     };
-    if new.len() > 1 {
-        let names: Vec<String> = new.iter().map(|m| format!("{} @{}", m.icon, crate::room::as_name(&m.name))).collect();
-        crate::room::note(app, &project, &format!("New here: {}. Write to all of them, or name one with @.", names.join(", ")));
-    }
     if leads {
         if let Some(before) = before.and_then(|id| of(app, &format!("{PREFIX}{id}"))) {
             brief_again(app, &before);
         }
         let app = app.clone();
-        tauri::async_runtime::spawn(async move { crate::room::lead_passed(&app, &project, led, &session, (false, true)).await });
+        tauri::async_runtime::spawn(async move { crate::team::lead_passed(&app, &project, led, &session, (false, true)).await });
     }
     crate::dock::changed(app);
     Ok(see(app, |s| new.iter().filter_map(|m| s.members.iter().find(|o| o.id == m.id).cloned()).collect()))
@@ -484,7 +480,7 @@ pub async fn hire(app: &AppHandle, asks: Vec<Hire>) -> Result<Vec<Member>, Strin
 
 /// What the agent that hired them is told.
 pub fn who_came(all: &[Member]) -> String {
-    let names: Vec<String> = all.iter().map(|m| format!("{} (@{} in the group chat{})", m.name, crate::room::as_name(&m.name), if m.leads { ", leads" } else { "" })).collect();
+    let names: Vec<String> = all.iter().map(|m| format!("{} ({} for `message_agent`{})", m.name, crate::team::as_name(&m.name), if m.leads { ", leads" } else { "" })).collect();
     let then = if all.len() > 1 { " The first to speak is the one that leads, or the first of them; the others wake up when someone writes to them." } else { "" };
     format!("Here now, each with a bubble of its own: {}.{then}", names.join(", "))
 }
@@ -503,7 +499,7 @@ fn lead(app: &AppHandle, id: &str, old_knows: bool) -> Result<(), String> {
         return Err(format!("{} leads already.", m.name));
     }
     let project = m.project();
-    let led = crate::room::chosen_lead(app, &project);
+    let led = crate::team::chosen_lead(app, &project);
     let before = with(app, |s| {
         let before = make_lead(s, id);
         s.members.iter_mut().filter(|m| m.id == id).for_each(|m| m.resting = false);
@@ -517,7 +513,7 @@ fn lead(app: &AppHandle, id: &str, old_knows: bool) -> Result<(), String> {
     let (app, session) = (app.clone(), m.session());
     // One without a chat reads it when it gets one.
     let knows = m.chat.is_none();
-    tauri::async_runtime::spawn(async move { crate::room::lead_passed(&app, &project, led, &session, (old_knows, knows)).await });
+    tauri::async_runtime::spawn(async move { crate::team::lead_passed(&app, &project, led, &session, (old_knows, knows)).await });
     Ok(())
 }
 
@@ -529,19 +525,19 @@ pub fn crew_lead(app: AppHandle, id: String) -> Result<(), String> {
 /// The agent of `session` asked the user to have the one called `to` lead, and they agreed. Returns what it has to do now.
 pub fn pass_lead(app: &AppHandle, session: &str, to: &str) -> Result<String, String> {
     let project = project_of(app, session).ok_or("Mouse Alerts doesn't know your project.")?;
-    let to = crate::room::as_name(to.trim_start_matches('@')).to_lowercase();
+    let to = crate::team::as_name(to.trim_start_matches('@')).to_lowercase();
     let all = in_project(app, &project);
-    let m = all.iter().find(|m| crate::room::as_name(&m.name).to_lowercase() == to)
+    let m = all.iter().find(|m| crate::team::as_name(&m.name).to_lowercase() == to)
         .ok_or_else(|| format!("No lasting agent here is called that. There are: {}.", all.iter().map(|m| m.name.as_str()).collect::<Vec<_>>().join(", ")))?;
-    let is_own = crate::room::chosen_lead(app, &project).is_some_and(|(lead, _)| lead == session);
+    let is_own = crate::team::chosen_lead(app, &project).is_some_and(|(lead, _)| lead == session);
     lead(app, &m.id, is_own)?;
     if m.is(session) {
         let guide = crate::roles::lead_guide()?;
         return Ok(format!("You lead now. How that works is in {}: read it. The one that led before writes you a handover.", guide.display()));
     }
-    let name = crate::room::as_name(&m.name);
+    let name = crate::team::as_name(&m.name);
     Ok(if is_own {
-        crate::room::handover(&name, &format!("Send it with the group_chat tool, beginning with @{name}. Then tell the user in a sentence that {} leads now.", m.name))
+        crate::team::handover(&name, &format!("Then tell the user in a sentence that {} leads now.", m.name))
     } else { format!("{} leads now, and was told.", m.name) })
 }
 
@@ -577,7 +573,7 @@ pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: 
         is_renamed.then(|| m.clone())
     })?;
     if let Some(m) = m {
-        crate::room::forget_name(&app, &m.project(), &m.session());
+        crate::team::forget_name(&app, &m.project(), &m.session());
     }
     crate::dock::changed(&app);
     Ok(())

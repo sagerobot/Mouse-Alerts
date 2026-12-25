@@ -84,7 +84,7 @@ pub async fn save(app: &AppHandle, session: &str) -> Result<bool, String> {
     }
     let asked = Instant::now();
     let before = changed(&notes);
-    crate::room::deliver(app, &session, request(&notes, is_busy), Vec::new()).await.inspect_err(|_| spoken_to(app, &session))?;
+    crate::team::deliver(app, &session, request(&notes, is_busy)).await.inspect_err(|_| spoken_to(app, &session))?;
     let mut was_seen_working = false;
     loop {
         tokio::time::sleep(LOOK).await;

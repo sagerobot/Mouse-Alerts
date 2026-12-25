@@ -63,9 +63,9 @@ pub trait Presenter: Send + Sync + 'static {
     }
     /// A session says what it is doing.
     fn status(&self, _status: AgentStatus) {}
-    /// An agent speaks in the group chat of its project.
-    fn say(&self, _session: String, _text: String) -> Told {
-        Told::default()
+    /// An agent writes to others of its project.
+    fn say(&self, _session: String, _to: String, _text: String, _later: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
     /// An agent is about to change files: an error if it shouldn't yet.
     fn change(&self, _session: String, _pid: u32, _files: Vec<String>) -> Told {
@@ -231,8 +231,8 @@ where
                     respond(&mut server, &presenter.open_chat(folder, program, role, session, task, is_new).await).await;
                     return;
                 }
-                Ok(Incoming::Mod(ModMessage::Say { session_id, text })) => {
-                    respond(&mut server, &presenter.say(session_id, text)).await;
+                Ok(Incoming::Mod(ModMessage::Say { session_id, to, text, later })) => {
+                    respond(&mut server, &presenter.say(session_id, to, text, later).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Change { session_id, pid, files })) => {

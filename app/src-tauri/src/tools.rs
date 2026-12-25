@@ -1,4 +1,4 @@
-//! Our tools for agents that aren't OMP, which has them in our extension: the group chat, the list of what the user asked for,
+//! Our tools for agents that aren't OMP, which has them in our extension: messages to other agents, the list of what the user asked for,
 //! hiring, chats for one job, passing on the lead, and notes. The agent starts this program itself, as an MCP server: a line of
 //! JSON per message, over its input and output.
 
@@ -115,7 +115,7 @@ impl Tools {
             "tools/call" => {
                 let args = call["params"]["arguments"].clone();
                 let said = match call["params"]["name"].as_str()? {
-                    "group_chat" => self.say(&args).await,
+                    "message_agent" => self.say(&args).await,
                     "keep_notes" => self.keep(&args),
                     "suggest_agent" => self.suggest(&args).await,
                     "start_chat" => self.start_chat(&args).await,
@@ -141,14 +141,20 @@ impl Tools {
             ("job", "What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
             ("know", "What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat")]);
         agent["properties"]["leads"] = json!({ "type": "boolean", "description": "It leads the project from now on. One at most, and only when the user wants that" });
+        let mut message = texts(&[("to", "Its name, or several with commas. If there is none like that you get the names"),
+            ("text", "What it has to know or do. It hasn't read this chat")]);
+        message["properties"]["later"] = json!({ "type": "boolean", "description": "It needn't wake up for this: it reads it when it works next" });
         let mut all = vec![
-            tool("group_chat", "Post in the group chat with the user and the other agents of this project. Only after a message that begins with \
-                [Group chat], which says how, or when your instructions name the others.",
-                &[("text", "Short. @Name has that agent read it and work")]),
+            json!({
+                "name": "message_agent",
+                "description": "Write to another agent of this project that has a chat of its own. It reads it at once, and wakes up for it if it sleeps. Use it to ask it something, pass on work, \
+                    or report to the one that gave you yours; not for small talk or a thank-you. What you write in your own chat is for the user and reaches no agent.",
+                "inputSchema": message,
+            }),
             json!({
                 "name": "suggest_agent",
                 "description": "Offer the user a lasting agent of its own for a part of this project, or a whole team at once: they see one card, may change or leave out any of them, \
-                    and choose between hiring and keeping the work in this chat. Each gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. \
+                    and choose between hiring and keeping the work in this chat. Each gets its own chat and bubble, keeps its job and notes from chat to chat, and you can write to each other. \
                     Use it right away when the user asks for an agent, to hire or put someone in charge of something, or to split the project up. \
                     Offer it by yourself only when the work will clearly go on for long, or come back often, AND the user will want to talk it through apart from this chat. \
                     For anything with a clear end, do the work here, with sub-agents if they help, and don't mention this. When in doubt, don't offer it.",
@@ -158,12 +164,12 @@ impl Tools {
                 } },
             }),
             tool("start_chat", "Offer the user a chat of its own for one big or long job in this project that has an end: they see a card with the task, may change it, and click Start. \
-                It works there on its own, reports to you in the group chat, and closes some time after it is done. Use it when the user asks for that, or when you lead the project and the \
+                It works there on its own, reports to you with a message, and closes some time after it is done. Use it when the user asks for that, or when you lead the project and the \
                 job would keep you busy for long. For something small, do it here. For an area that lasts, use suggest_agent.",
                 &[("title", "What to call it: two to four words"),
                   ("task", "All it needs to do the job, as it hasn't read this chat: the goal in the user's words, the files, what is not part of it, where to work, how to check it")]),
             tool("pass_lead", "Offer the user to have another lasting agent of this project lead it from now on. They decide. Use it when they ask for that, or when you lead and most of the work is in that agent's area now.",
-                &[("to", "Its name in the group chat"), ("why", "To the user, in a few plain words")]),
+                &[("to", "Its name"), ("why", "To the user, in a few plain words")]),
             json!({
                 "name": "asked_list",
                 "description": "The list of what the user asked for in this project: who has it and how far it is. The user sees it, and all agents here share it. Add to it, change it, or read it with no items. \
@@ -171,7 +177,7 @@ impl Tools {
                 "inputSchema": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object", "properties": {
                     "id": { "type": "integer", "description": "Its number, to change it. Leave it out to add a new one" },
                     "text": { "type": "string", "description": "What the user wants, short and in their words" },
-                    "who": { "type": "string", "description": "Who has it: a name in the group chat, or me" },
+                    "who": { "type": "string", "description": "Who has it: the name of an agent, or me" },
                     "state": { "type": "string", "enum": ["open", "doing", "asks", "done", "dropped"], "description": "asks: it waits for the user. done: it was checked" },
                     "note": { "type": "string", "description": "How far it is, in a few words" },
                 } } } } },
@@ -185,7 +191,8 @@ impl Tools {
     }
 
     async fn say(&self, args: &Value) -> Result<String, String> {
-        tell(&ModMessage::Say { session_id: self.session.clone(), text: arg(args, "text") }, "it wasn't posted").await
+        let later = args["later"].as_bool().unwrap_or_default();
+        tell(&ModMessage::Say { session_id: self.session.clone(), to: arg(args, "to"), text: arg(args, "text"), later }, "it may not have been sent").await
     }
 
     async fn asked(&self, args: &Value) -> Result<String, String> {
@@ -282,7 +289,7 @@ impl Tools {
         };
         let hire = ModMessage::HireTeam { session_id: self.session.clone(), folder: self.folder.to_string_lossy().into(), agents };
         let text = tell(&hire, "nobody was hired").await.map_err(|e| format!("Not hired: {e}"))?;
-        Ok(format!("Hired. {text} They know what you passed on. That work is theirs now: leave it alone here, and tell them in the group chat when something you do touches it."))
+        Ok(format!("Hired. {text} They know what you passed on. That work is theirs now: leave it alone here, and tell them with `message_agent` when something you do touches it."))
     }
 
     fn question(&self, tool: &str, summary: &str, question: String, options: [&str; 2]) -> Request {

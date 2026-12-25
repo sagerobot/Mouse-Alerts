@@ -176,13 +176,13 @@ pub fn shown_to(app: &AppHandle, session: &str) -> Option<Value> {
     if with(app, &project, |l| l.items.is_empty()) {
         return None;
     }
-    crate::room::leader(app, &project).filter(|(lead, _)| lead == session).map(|_| shown(app, &project))
+    crate::team::leader(app, &project).filter(|(lead, _)| lead == session).map(|_| shown(app, &project))
 }
 
 /// The agent of `session` changes the list of its project, or only reads it.
 pub fn change(app: &AppHandle, session: &str, items: &[AskedItem]) -> Result<String, String> {
     let project = crate::crew::project_of(app, session).ok_or("Mouse Alerts doesn't know your project yet. Try again in your next turn.")?;
-    let me = crate::room::names(app, &project, session).0.remove(session).unwrap_or_default();
+    let me = crate::team::names(app, &project).remove(session).unwrap_or_default();
     with(app, &project, |l| l.change(items, &me, now()))?;
     Ok(open_ones(app, &project).map_or_else(|| "Nothing is open on the list.".into(), |list| format!("Open now:\n{list}")))
 }
@@ -210,7 +210,7 @@ pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, ta
         return Err("It needs a title and a task.".into());
     }
     let project = crate::crew::project_of(app, by).ok_or("Mouse Alerts doesn't know your project.")?;
-    let lead = crate::room::names(app, &project, by).0.remove(by).unwrap_or_default();
+    let lead = crate::team::names(app, &project).remove(by).unwrap_or_default();
     let folder = crate::crew::root(folder);
     let program = if program.is_empty() { crate::omp::program_of(app, by).to_string() } else { program.into() };
     let session = uuid::Uuid::new_v4().to_string();
@@ -223,7 +223,7 @@ pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, ta
     let started = async {
         let brief = include_str!("../roles/errand.md").replace("{project}", &project).replace("{lead}", &lead).replace("{id}", &id.to_string());
         let file = crate::roles::write_brief(&session, &brief)?;
-        std::fs::write(file.with_extension("role"), json!(["", title]).to_string()).map_err(|e| e.to_string())?; // for the group chat
+        std::fs::write(file.with_extension("role"), json!(["", title]).to_string()).map_err(|e| e.to_string())?; // for what other agents call it
         crate::omp::start_new(app, &folder, session.clone(), None, &program).await
     }.await;
     if let Err(e) = started {
@@ -231,10 +231,9 @@ pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, ta
         return Err(e);
     }
     let _ = crate::looks::set_chat_look(app.clone(), session.clone(), title.clone(), None);
-    let name = crate::room::names(app, &project, &session).0.remove(&session).unwrap_or_else(|| crate::room::as_name(&title));
-    crate::room::note(app, &project, &format!("**{name}** is a new chat for one job, which {lead} started."));
+    let name = crate::team::names(app, &project).remove(&session).unwrap_or_else(|| crate::team::as_name(&title));
     crate::chat::chat_write(app.clone(), session, task.into(), Vec::new()).await.map_err(|e| format!("Its chat is open, but it didn't get the task: {e}"))?;
-    Ok(format!("{title} works on it now, in a chat of its own. It is number {id} on the list, and @{name} in the group chat, where its report comes. That work is its own: do none of it here, and don't wait for it."))
+    Ok(format!("{title} works on it now, in a chat of its own. It is number {id} on the list, and you can write to it as {name} with `message_agent`; its report comes to you as a message. That work is its own: do none of it here, and don't wait for it."))
 }
 
 #[cfg(test)]

@@ -883,7 +883,7 @@ async fn send(omp: &Omp, text: &str, pictures: &[String]) -> Result<(), String> 
     }
     omp.call("prompt", json!({ "message": text, "images": images, "streamingBehavior": "steer" }), ANSWER).await?;
     // OMP only thinks of titles in a terminal.
-    if omp.live.lock().unwrap().name.is_empty() && !text.starts_with('/') && !text.starts_with(crate::room::HEAD) {
+    if omp.live.lock().unwrap().name.is_empty() && !text.starts_with('/') && server::transcript::from_agent(text).is_none() {
         let name = title(text);
         if !name.is_empty() && omp.call("set_session_name", json!({ "name": name }), ANSWER).await.is_ok() {
             omp.live.lock().unwrap().name = name;

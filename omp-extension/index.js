@@ -514,19 +514,25 @@ function addNotesTool(pi, file) {
 	});
 }
 
-/** For the group chat of the project: what the agent answers at the end is posted by the app itself. */
-function addGroupTool(pi) {
+/** To another agent of the project, also one that sleeps or runs in another program. */
+function addMessageTool(pi) {
+	const z = pi.zod;
 	pi.registerTool({
-		name: "group_chat",
-		label: "Group chat",
-		description: "Post in the group chat with the user and the other agents of this project. Only after a message that begins with [Group chat], which says how, or when your instructions name the others.",
-		parameters: pi.zod.object({ text: pi.zod.string().describe("Short. @Name has that agent read it and work") }),
-		approval: "read", // the user sees it, and those who read it still ask before they do anything
-		async execute(_id, { text }, _signal, _onUpdate, ctx) {
-			if (ctx.agent?.kind === "sub") return said("Only the main agent can post. Give it your result.", true);
-			const told = await new Promise(done => send({ mod: "say", session_id: ctx.sessionManager.getSessionId(), text }, done));
-			if (!told) return said("Mouse Alerts didn't answer, so it wasn't posted.", true);
-			return told.error ? said(told.error, true) : said(told.text);
+		name: "message_agent",
+		loadMode: "essential", // a command in bash would trip over the quotes in a longer text
+		label: "Message an agent",
+		description: "Write to another agent of this project that has a chat of its own. It reads it at once, and wakes up for it if it sleeps. "
+			+ "Use it to ask it something, pass on work, or report to the one that gave you yours; not for small talk or a thank-you, and not for your own sub-agents. "
+			+ "What you write in your own chat is for the user and reaches no agent.",
+		parameters: z.object({
+			to: z.string().describe("Its name, or several with commas. If there is none like that you get the names"),
+			text: z.string().describe("What it has to know or do. It hasn't read this chat"),
+			later: z.boolean().optional().describe("It needn't wake up for this: it reads it when it works next"),
+		}),
+		approval: "read", // the user sees it in both chats, and those who read it still ask before they do anything
+		async execute(_id, { to, text, later = false }, _signal, _onUpdate, ctx) {
+			if (ctx.agent?.kind === "sub") return said("Only the main agent can. Give it your result.", true);
+			return tellApp({ mod: "say", session_id: ctx.sessionManager.getSessionId(), to, text, later }, "it may not have been sent");
 		},
 	});
 }
@@ -543,7 +549,7 @@ function addListTool(pi) {
 			items: z.array(z.object({
 				id: z.number().int().optional().describe("Its number, to change it. Leave it out to add a new one"),
 				text: z.string().optional().describe("What the user wants, short and in their words"),
-				who: z.string().optional().describe("Who has it: a name in the group chat, or me"),
+				who: z.string().optional().describe("Who has it: the name of an agent, or me"),
 				state: z.enum(["open", "doing", "asks", "done", "dropped"]).optional().describe("asks: it waits for the user. done: it was checked"),
 				note: z.string().optional().describe("How far it is, in a few words"),
 			})).optional(),
@@ -583,7 +589,7 @@ export function hired(agents, answers) {
 export default function mouseAlerts(pi) {
 	if (PC_NOTES) addPcTools(pi, (...about) => choose(...about));
 	else {
-		addGroupTool(pi);
+		addMessageTool(pi);
 		addListTool(pi);
 	}
 	if (PC_NOTES ?? NOTES) addNotesTool(pi, PC_NOTES ?? NOTES);
@@ -709,7 +715,7 @@ export default function mouseAlerts(pi) {
 		label: "Suggest agents",
 		description: "Offer the user a lasting agent of its own for a part of this project, or a whole team at once: they see one card, may change or leave out any of them, "
 			+ "and choose between hiring and keeping the work in this chat. "
-			+ "Each gets its own chat and bubble, keeps its job and notes from chat to chat, and shares a group chat with you. "
+			+ "Each gets its own chat and bubble, keeps its job and notes from chat to chat, and you can write to each other. "
 			+ "Use it right away when the user asks for an agent, to hire or put someone in charge of something, or to split the project up. "
 			+ "Offer it by yourself only when the work will clearly go on for long, or come back often, AND the user will want to talk it through apart from this chat. "
 			+ "For anything with a clear end, do the work here, with sub-agents if they help, and don't mention this. When in doubt, don't offer it.",
@@ -745,7 +751,7 @@ export default function mouseAlerts(pi) {
 			}, done));
 			if (!told) return said("Mouse Alerts didn't answer, so nobody was hired.", true);
 			if (told.error) return said(`Not hired: ${told.error}`, true);
-			return said(`Hired. ${told.text} They know what you passed on. That work is theirs now: leave it alone here, and tell them in the group chat when something you do touches it.`);
+			return said(`Hired. ${told.text} They know what you passed on. That work is theirs now: leave it alone here, and tell them with message_agent when something you do touches it.`);
 		},
 	});
 
@@ -755,7 +761,7 @@ export default function mouseAlerts(pi) {
 			loadMode: "essential",
 			label: "Start a chat for a job",
 			description: "Offer the user a chat of its own for one big or long job in this project that has an end: they see a card with the task, may change it, and click Start. "
-				+ "It works there on its own, reports to you in the group chat, and closes some time after it is done. "
+				+ "It works there on its own, reports to you with a message, and closes some time after it is done. "
 				+ "Use it when the user asks for that, or when you lead the project and the job would keep you busy for long. "
 				+ "For something small, do it here. For an area that lasts, use suggest_agent.",
 			parameters: pi.zod.object({
@@ -784,7 +790,7 @@ export default function mouseAlerts(pi) {
 			description: "Offer the user to have another lasting agent of this project lead it from now on. They decide. "
 				+ "Use it when they ask for that, or when you lead and most of the work is in that agent's area now.",
 			parameters: pi.zod.object({
-				to: pi.zod.string().describe("Its name in the group chat"),
+				to: pi.zod.string().describe("Its name"),
 				why: pi.zod.string().describe("To the user, in a few plain words"),
 			}),
 			approval: "read", // the user is asked

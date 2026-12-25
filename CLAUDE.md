@@ -292,7 +292,7 @@ free. Finished turns still pop a box; the user wants to be told.
   keyboard. The half only changes once the mouse rests on it, since the way to the card leads over it.
 - **The plan and the helpers** (`work.ts`) are the same in that card and above the chat's message field. What a
   helper was asked is read once from the start of its file, its report from OMP's `<Name>.md`.
-- **What a project is called** (`labels.rs`, `projects.json`): bubbles, group chats and jobs go by it, so a second folder of the same name
+- **What a project is called** (`labels.rs`, `projects.json`): bubbles, agents and jobs go by it, so a second folder of the same name
   gets another one, `Website (Work)`. Window titles have the folder's own name: `labels::folder_name`.
 - **The settings** are a view of the chat window (`#settings`), opened by the gear or the tray icon.
 - **Catch me up** (`catchUp` in `chat-ui.ts`) sends a message like any other, and marks all read only once it was sent. It is
@@ -317,23 +317,25 @@ free. Finished turns still pop a box; the user wants to be told.
 - **Answered in the terminal:** a session that goes from waiting to working takes its approval or question
   off the screen.
 
-## The group chat
+## Agents write to each other
 
-`room.rs`: the OMP agents of one project and the user in one conversation. Its session for the pages is `room:<project>`; every
-command that takes a session looks for that first. Kept in `%APPDATA%\mouse-alerts\rooms\<project>.json`.
+`team.rs`, tool `message_agent` (`ModMessage::Say`): from one agent of a project to those it names. There was a group chat with the user until
+0.4.4; it posted the last words of a turn, which often weren't the answer, and nobody knew where to answer whom. Don't bring that back:
+what an agent says in its chat is always for the user, and only the tool reaches another agent.
 
-- **Who works:** those named with `@`. When the user names nobody: the one who leads, which is the lasting agent that does
-  (`crew.rs`), else the chat they chose, else the one with the lead role or a title like `LEAD: …`, else the first. An agent that names nobody speaks to the user.
-- **An agent reads** what it missed, as one message that begins with `HEAD`. If it had nothing to do, what it answers at the
-  end is posted (`owed`), and no box comes for it. If it was busy, it replies with the `group_chat` tool (`ModMessage::Say`).
-- **After `MOST_ALONE` messages** for each agent that woke another one without the user, nobody is woken until the user presses Go on or
-  writes there. Writing to one of them in its own chat starts the count over, but doesn't lift the pause.
-- **Who does what** (`who.ts`): the page asks `glimpse` for each member, so it costs the agents nothing. An agent that is
-  woken reads what the busy ones are on (`others_do`).
+- **It goes in as a prompt**, `[Message from Shop]` with a note behind it for the agent only (`message_from` in `transcript`). The transcript takes it apart
+  again (`Item.by`), and the chat shows it as from that agent, not from the user.
+- **A sleeping one wakes up** (`crew::awake`). With `later` it waits until that one works anyway (`works`), and always while that one asks the user
+  something: a message would close its form.
+- **Nothing for the user:** a turn that ends with `-` (`NOTHING_TO_SAY`) shows nowhere and raises no alert.
+- **After `MOST_ALONE` messages** for each agent without the user, the tool refuses and has the agent ask them. Writing to any of them starts the count over, as does an hour without a message.
+- **Names** are kept in `%APPDATA%\mouse-alerts\teams\<project>.json`. `role_of` reads the role from `briefs\<session>.role`.
+- **Who leads:** the lasting agent that does (`crew.rs`), else the one with the lead role or a title like `LEAD: …`, else the first. With a message the lead reads
+  what the busy ones are on (`others_do`).
 - **Two on one file** (`files.rs`): the OMP extension asks before each `write` and `edit` (`ModMessage::Change`). A change to
   a file that a busy agent of the project changed since it last began is refused once, and goes through when repeated.
   Helpers count as their main agent (by process). Files changed by a shell command or a script aren't seen.
-- Claude Code and Codex aren't in it yet. `role_of` reads the role from `briefs\<session>.role`.
+- Claude Code and Codex in a terminal aren't reached.
 
 ## The project drawer
 
@@ -358,17 +360,16 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
   for the pages is `crew:<id>`, whose page is that of My PC (`goHome`, `Home`). Each new chat gets a new brief: job, others, notes.
 - **Notes before a new chat** (`noting.rs`; not My PC, which is for quick questions): **+ New chat** and **End session** ask the old chat to bring its notes up to date, unless they are
   newer than what was said (`is_behind`). `crew_start` waits for that, 3 minutes at most. Its answer is kept `quiet`: no alert, nothing unread.
-- **Who leads** is a flag (`leads`), one per project, that the user passes on: `make_lead` keeps it one, `room::lead_passed` asks the old one for a
+- **Who leads** is a flag (`leads`), one per project, that the user passes on: `make_lead` keeps it one, `team::lead_passed` asks the old one for a
   handover and tells the new one. The lead's instructions (`roles/lead.md`) are in its brief only while it leads. An old `role: "lead"` becomes the flag at load.
 - **A team** is hired in one go (`crew::hire`). Only the lead, or the first, starts and says hello; the others have no chat until someone writes to them.
 - **What the user asked for** (`asked.rs`, `asked.ts`): a list per project in `asked\<project>.json`, which agents change with the tool `asked_list` and the user ticks off.
 - **A chat for one job** (`asked::start_chat`, brief in `roles/errand.md`) comes from the tool `start_chat`, after a card (`start` in the question). It is an entry on
-  that list (`session`), is in the group chat, and ends after an hour of rest once the entry is over.
+  that list (`session`), and ends after an hour of rest once the entry is over.
 - **Asleep:** after an hour of rest its program ends, but `dock_state` still lists its chat, and `crew::awake` starts it when the user
-  or the group chat writes to it. **Resting** is what the user does: no bubble, only on the project's page.
+  or another agent writes to it. **Resting** is what the user does: no bubble, only on the project's page.
 - **Hiring from a chat:** the tool `suggest_agent` in the OMP extension and `tools.rs`, whose description says when to offer it. It is a question with
   `hire` in it (`renderAsk` makes the card), and after a yes `ModMessage::HireTeam`; `Hire` is that of an add-on from before 0.4.4. `know` becomes the first notes of the new one.
-- The group chat lists them all with their jobs, also those that sleep or rest.
 - `project:<folder>` as a session means the project's page, for its drawer.
 
 ## Claude Code, Codex, OpenCode and Antigravity in the background
@@ -447,9 +448,9 @@ numbered files; Critterra Wilds is the only one.
 - **Fails open:** when the app isn't running or something breaks, commands just run.
 - **Safety** (`safety.rs`): short of memory or hung, it first holds new jobs, then ends the biggest job of an agent, one at a
   time. It never touches what isn't under an agent. Don't try it by filling the memory: it has tests.
-- **The lead of a project** (`room::leader`) may order its waiting jobs: `mouse-alerts-hook.exe --order <ids>`, known by the
+- **The lead of a project** (`team::leader`) may order its waiting jobs: `mouse-alerts-hook.exe --order <ids>`, known by the
   processes above it. `Board::reorder` only trades places among that project's own, and the user's "Start now" beats it. It hears
-  of the line (`line_for`) with a group message or its next command, when two or more wait. It is never woken for it.
+  of the line (`line_for`) with a message of another agent or its next command, when two or more wait. It is never woken for it.
 - **`limits.json`** is for projects that count their own runs: Critterra Wilds' `tools/godot/run.js` reads it.
 - What agents are told is `RULE`: an add-on brings it, or `SessionStart` and `SubagentStart`. Codex has no line to it, so
   notes for it wait for its next command.

@@ -1,5 +1,5 @@
-// The list of what the user asked for in a project: who has it, and how far it is. Beside the chat of the one that leads, in the
-// group chat, and on the page of the project. The words are the agents' and go in as text.
+// The list of what the user asked for in a project: who has it, and how far it is. In the chat of the one that leads, and
+// on the page of the project. The words are the agents' and go in as text.
 import { invoke } from "@tauri-apps/api/core";
 import "./asked.css";
 import type { Agent } from "./dock-ui";
@@ -11,7 +11,7 @@ export type Asked = { project: string; items: Entry[] };
 
 const STATES: Record<Entry["state"], string> = { open: "Not started", doing: "Working on it", asks: "Needs you", done: "Done", dropped: "Dropped" };
 const isOver = (e: Entry) => e.state === "done" || e.state === "dropped";
-/** As names are in the group chat: `as_name` in `room.rs`. */
+/** As agents call each other: `as_name` in `team.rs`. */
 const plain = (name: string) => name.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
 
 function element(tag: string, className: string, ...children: (Node | string)[]): HTMLElement {

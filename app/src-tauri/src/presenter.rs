@@ -3,6 +3,7 @@ use protocol::{AskedItem, Newcomer, AgentState, AgentStatus, Decision, JobAsk, R
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
+use server::transcript::NOTHING_TO_SAY;
 use server::Presenter;
 use std::future::Future;
 use std::pin::Pin;
@@ -307,8 +308,11 @@ impl Presenter for TauriPresenter {
     fn observe(&self, req: &Request) {
         if req.can_reply && req.kind == RequestKind::Notification && !req.has_background_tasks {
             crate::dock::finished(&self.app, req);
-            crate::room::finished(&self.app, &req.session_id, &req.last_message);
-            if crate::room::has_told(&self.app, &req.session_id) || crate::noting::is_quiet(&self.app, &req.session_id) {
+            if req.last_message.trim() == NOTHING_TO_SAY {
+                if self.app.state::<crate::news::News>().count(&req.session_id) == 0 {
+                    crate::dock::seen(&self.app, &req.session_id);
+                }
+            } else if crate::noting::is_quiet(&self.app, &req.session_id) {
                 crate::dock::seen(&self.app, &req.session_id);
                 crate::news::saw_last(&self.app, &req.session_id);
             }
@@ -358,8 +362,9 @@ impl Presenter for TauriPresenter {
         told(crate::asked::change(&self.app, &session, &items))
     }
 
-    fn say(&self, session: String, text: String) -> Told {
-        told(crate::room::speak(&self.app, &session, &text))
+    fn say(&self, session: String, to: String, text: String, later: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+        let app = self.app.clone();
+        Box::pin(async move { told(crate::team::send(&app, &session, &to, &text, later).await) })
     }
 
     fn change(&self, session: String, pid: u32, files: Vec<String>) -> Told {
@@ -439,11 +444,15 @@ impl Presenter for TauriPresenter {
             crate::dock::run_waits(&self.app, &session, status.state == AgentState::Waiting);
             return; // no bubble of its own
         }
-        if status.state == AgentState::Working && crate::dock::is_idle(&self.app, &session) {
-            crate::room::begins(&self.app, &session);
+        let works = status.state == AgentState::Working;
+        if works && crate::dock::is_idle(&self.app, &session) {
             crate::files::begins(&self.app, &session);
         }
-        if !crate::dock::status(&self.app, status) {
+        let is_answered = crate::dock::status(&self.app, status);
+        if works {
+            crate::team::works(&self.app, &session);
+        }
+        if !is_answered {
             return;
         }
         // Answered in its terminal, so take the approval or question off the screen.
@@ -481,11 +490,11 @@ impl Presenter for TauriPresenter {
     ) -> Pin<Box<dyn Future<Output = Response> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
-            if req.kind == RequestKind::Notification && req.can_reply && crate::room::has_told(&app, &req.session_id) {
-                return Decision::Ask.into(); // the group chat shows it
-            }
             if req.kind == RequestKind::Notification && req.can_reply && crate::noting::is_quiet(&app, &req.session_id) {
                 crate::noting::spoken_to(&app, &req.session_id);
+                return Decision::Ask.into();
+            }
+            if req.kind == RequestKind::Notification && req.last_message.trim() == NOTHING_TO_SAY {
                 return Decision::Ask.into();
             }
             alert(app, req, class).await
@@ -1093,6 +1102,7 @@ pub async fn submit_reply(app: AppHandle, id: u64, text: String, pictures: Vec<S
         (pending.waiting(id), pending.replies.clone())
     };
     let waiting = waiting.ok_or("That alert has already closed.")?;
+    crate::team::is_spoken_to(&app, &waiting.session);
     let (written, from) = (text.clone(), crate::news::extent(&app, &waiting.session).await);
     // A session started before its add-on took pictures would drop them without a word.
     let reply = if waiting.can_attach {

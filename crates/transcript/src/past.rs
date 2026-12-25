@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::{modified, typed, words, Agent, Homes, OWN};
+use crate::{from_agent, modified, typed, words, Agent, Homes, OWN};
 
 /// What it was about is near the start of a file. Claude Code puts its title at the end, again and again.
 const HEAD: u64 = 128 * 1024;
@@ -110,6 +110,7 @@ fn read(SessionFile { agent, path, session, at }: SessionFile) -> Option<Past> {
             "ai-title" => past.title = text(&line["aiTitle"]),
             "user" | "message" if past.first.is_empty() && line["message"]["role"] == "user" && line["isMeta"] != true => {
                 let said = typed(&words(&line["message"]["content"]));
+                let said = from_agent(&said).map_or(said.as_str(), |(_, words)| words);
                 past.first = said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(FIRST_CHARS).collect();
             }
             _ => {}

@@ -149,9 +149,6 @@ pub fn hide(app: &AppHandle, session: &str, hidden: bool) {
 
 #[tauri::command]
 pub fn dock_hide(app: AppHandle, session: String) {
-    if let Some(project) = crate::room::project_of(&session) {
-        return crate::room::hide(&app, project);
-    }
     if crate::pc::put_away(&app, &session) {
         return;
     }
@@ -478,13 +475,6 @@ pub fn pop(app: &AppHandle, session: &str, message: Value) {
     }
 }
 
-/// The same for a room, where an agent said something to the user.
-pub fn pop_room(app: &AppHandle, room: &str, message: Value) {
-    if !app.state::<Dock>().popped.load(Ordering::Relaxed) {
-        let _ = app.emit_to(LABEL, "ma://pop", json!({ "session": room, "message": message }));
-    }
-}
-
 /// Since when `session` has nothing to do and nothing to tell, in ms since 1970; `None` when it does.
 pub fn rests(app: &AppHandle, session: &str) -> Option<u64> {
     let dock = app.state::<Dock>();
@@ -540,8 +530,6 @@ pub fn dock_state(app: AppHandle) -> Value {
     }).collect();
     drop(asks);
     crate::crew::add_to(&app, &mut agents);
-    let rooms = crate::room::bubbles(&app, &agents);
-    agents.extend(rooms);
     crate::pc::put_first(&app, &mut agents);
     crate::looks::add_to(&app, &mut agents);
     let st = app.state::<AppState>();

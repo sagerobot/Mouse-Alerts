@@ -117,7 +117,6 @@ pub async fn folder_of(app: &AppHandle, session: &str) -> Option<String> {
     if let Some(folder) = crate::crew::folder_in(session) {
         return Some(folder.into());
     }
-    let session = &crate::room::stand_in(app, session)?;
     if let Some(m) = crate::crew::of(app, session) {
         return Some(m.folder);
     }

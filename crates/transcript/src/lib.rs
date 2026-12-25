@@ -99,6 +99,8 @@ pub struct Item {
     pub failed: bool,
     /// For [`Transcript::step`].
     pub number: usize,
+    /// The agent that sent it, when it came to this one as from the user.
+    pub by: Option<String>,
     /// Where in the file a step's call is, and its result: the start of the line.
     #[serde(skip)]
     call: Option<(u64, String)>,
@@ -517,7 +519,7 @@ impl Transcript {
                 }
                 for part in parts {
                     match (part.kind.as_str(), part.text, part.name) {
-                        ("text", Some(text), _) if !text.trim().is_empty() => self.push(Who::Agent, at.clone(), text, Vec::new()),
+                        ("text", Some(text), _) if !matches!(text.trim(), "" | NOTHING_TO_SAY) => self.push(Who::Agent, at.clone(), text, Vec::new()),
                         ("toolCall" | "tool_use", _, Some(tool)) => {
                             let args = part.arguments.unwrap_or_default();
                             let call = part.id.unwrap_or_default();
@@ -553,12 +555,18 @@ impl Transcript {
         }
         self.open.clear();
         self.todos_are_old = true;
-        self.push(Who::User, at, text, pictures);
+        match from_agent(&text) {
+            Some((name, words)) => {
+                self.push(Who::User, at, words.into(), pictures);
+                self.items.last_mut().unwrap().by = Some(name.into());
+            }
+            None => self.push(Who::User, at, text, pictures),
+        }
     }
 
     fn push(&mut self, who: Who, at: String, text: String, pictures: Vec<String>) {
         let number = self.items.len();
-        self.items.push(Item { who, at, text, pictures, failed: false, number, call: None, result: None, version: self.version });
+        self.items.push(Item { who, at, text, pictures, failed: false, number, by: None, call: None, result: None, version: self.version });
     }
 
     /// The step that made `call` is over; the line that says so starts at `at`.
@@ -714,7 +722,7 @@ impl Transcript {
 
     /// The last thing it said since the user spoke.
     fn said(&self) -> Option<&str> {
-        self.items.iter().rev().take_while(|i| i.who != Who::User).find(|i| i.who == Who::Agent).map(|i| i.text.as_str())
+        self.items.iter().rev().take_while(|i| i.who != Who::User || i.by.is_some()).find(|i| i.who == Who::Agent).map(|i| i.text.as_str())
     }
 
     /// The files and names of the sub-agents at work, and of those that are done, with when that was.
@@ -905,6 +913,23 @@ fn command(text: &str) -> Option<String> {
     Some(format!("{name} {given}").trim_end().to_string())
 }
 
+/// What an agent ends its turn with when the user doesn't have to know anything.
+pub const NOTHING_TO_SAY: &str = "-";
+
+const FROM: (&str, &str) = ("[Message from ", "]\n\n");
+const ABOUT: &str = "\n\n---\n";
+
+/// `text` as another agent gets it from the one called `name`. `about` it: only for the agent, not shown to the user.
+pub fn message_from(name: &str, text: &str, about: &str) -> String {
+    format!("{}{name}{}{text}{ABOUT}{about}", FROM.0, FROM.1)
+}
+
+/// Who wrote it and what, if it is such a message.
+pub fn from_agent(text: &str) -> Option<(&str, &str)> {
+    let (name, rest) = text.strip_prefix(FROM.0)?.split_once(FROM.1)?;
+    Some((name, rest.rsplit_once(ABOUT)?.0))
+}
+
 /// What the user typed, without what the agent's program put around it.
 fn typed(text: &str) -> String {
     let mut text = text.trim();
@@ -969,6 +994,7 @@ fn describe(tool: &str, args: &Value, intent: Option<String>) -> String {
         ("todo" | "todowrite" | "taskcreate" | "taskupdate", _) => "Updating its to-do list".into(),
         ("wait", _) => "Waiting for something to finish".into(),
         ("task" | "agent", _) => "Starting helpers".into(),
+        ("message_agent", _) => clip(&format!("Writing to {}", arg(&["to"]).unwrap_or("another agent"))),
         _ => clip(&format!("Using {}", name.replace('_', " "))),
     }
 }

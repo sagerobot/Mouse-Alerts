@@ -36,10 +36,10 @@ mod places;
 mod presenter;
 mod quiet;
 mod roles;
-mod room;
 mod search;
 mod settings_window;
 mod store;
+mod team;
 pub mod tools;
 mod updater;
 mod jobs;
@@ -363,7 +363,7 @@ pub fn run() {
         .manage(voice::Voice::default())
         .manage(drawer::Drawers::default())
         .manage(pc::Pc::default())
-        .manage(room::Rooms::default())
+        .manage(team::Teams::default())
         .manage(search::Search::default())
         .manage(files::Changes::default())
         .manage(settings_window::AppState {
@@ -434,8 +434,6 @@ pub fn run() {
             jobs::job_do,
             jobs::set_push,
             voice::dictate,
-            room::room_go_on,
-            room::room_set,
             noting::save_notes,
             pc::pc_start,
             pc::pc_notes,

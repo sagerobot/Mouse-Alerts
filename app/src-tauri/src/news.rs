@@ -16,7 +16,7 @@ use tauri::{AppHandle, Manager};
 use crate::settings_window::AppState;
 
 /// How much of a conversation the card beside a bubble shows.
-pub const MOST_RECENT: usize = 12;
+const MOST_RECENT: usize = 12;
 
 /// How often to look for new messages, and while the user waits for an answer.
 const TICK: Duration = Duration::from_secs(1);
@@ -115,7 +115,10 @@ impl News {
         let unread = all.get(session).map_or(&[][..], |u| &u.messages);
         let mut last: Vec<Value> = t.live().iter().rev().filter(|i| i.who != Who::Step && !i.text.is_empty()).take(MOST_RECENT).map(|i| {
             let mut shown = message(i);
-            shown["mine"] = json!(i.who == Who::User);
+            shown["mine"] = json!(i.who == Who::User && i.by.is_none());
+            if let Some(by) = &i.by {
+                shown["text"] = json!(format!("**From {by}:** {}", shown["text"].as_str().unwrap_or_default()));
+            }
             shown["seen"] = json!(!unread.contains(&mark(i)));
             shown
         }).collect();
@@ -158,10 +161,6 @@ impl News {
 /// The user saw the messages at `places` of the conversation as it was at `version`.
 #[tauri::command]
 pub async fn chat_seen(app: AppHandle, session: String, version: u64, places: Vec<usize>) -> Result<(), String> {
-    if let Some(project) = crate::room::project_of(&session) {
-        crate::room::seen(&app, project, version, &places);
-        return Ok(());
-    }
     let seen: Vec<u64> = crate::chat::read(&app, session.clone(), move |t, _| {
         if t.is_rewritten(version) {
             return Vec::new();
@@ -191,9 +190,6 @@ pub fn saw_last(app: &AppHandle, session: &str) {
 /// The user read these in the dock.
 #[tauri::command]
 pub fn dock_read(app: AppHandle, session: String, ids: Vec<String>) {
-    if let Some(project) = crate::room::project_of(&session) {
-        return crate::room::read_in_dock(&app, project, &ids);
-    }
     let messages: Vec<u64> = ids.iter().filter_map(|id| id.parse().ok()).collect();
     app.state::<News>().read(&app, &session, &messages);
 }

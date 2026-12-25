@@ -1,4 +1,4 @@
-//! What each project is called. Everything about a project goes by that: its bubbles, group chat and jobs. So two
+//! What each project is called. Everything about a project goes by that: its bubbles, agents and jobs. So two
 //! folders with the same name get different ones: `Website`, and `Website (Work)` for the one that came later.
 
 use std::collections::BTreeMap;
@@ -84,7 +84,7 @@ mod tests {
             let folder = Path::new(folder);
             find(&all, folder).unwrap_or_else(|| add(&mut all, folder, |other| other != gone))
         };
-        assert_eq!(of(r"C:\Git\Website", ""), "Website"); // the first keeps its name, and its group chat
+        assert_eq!(of(r"C:\Git\Website", ""), "Website"); // the first keeps its name, and its agents theirs
         assert_eq!(of(r"C:\Work\website", ""), "website (Work)");
         assert_eq!(of(r"D:\Old\Work\Website", ""), "Website (Work 2)");
         assert_eq!(of(r"D:\Website", ""), "Website (D)");

@@ -134,8 +134,9 @@ pub enum ModMessage {
     PassLead { session_id: String, to: String },
     /// Add to the list of what the user asked for in its project, or change it; with none, only read it. Gets a [`Told`] with all of it.
     Asked { session_id: String, items: Vec<AskedItem> },
-    /// The agent says something in the group chat of its project. Gets a [`Told`].
-    Say { session_id: String, text: String },
+    /// The agent writes to those named in `to`, with commas, or with `@` in the text from an add-on of before 0.4.5. `later`: it can
+    /// wait until they work anyway. Gets a [`Told`].
+    Say { session_id: String, #[serde(default)] to: String, text: String, #[serde(default)] later: bool },
     /// The agent, in process `pid`, is about to change these files, given from the project's folder. Gets a [`Told`], with
     /// an `error` if it shouldn't yet.
     Change { session_id: String, pid: u32, files: Vec<String> },

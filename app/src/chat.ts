@@ -4,14 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
 import { askedLine, renderAsked } from "./asked";
-import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type Member, type News, type Replies, type Shown } from "./chat-ui";
+import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
-import { applyLook, applyPlace, cacheLeft, doingNow, hue, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Glimpse, type Home, type Look, type View } from "./dock-ui";
+import { applyLook, applyPlace, cacheLeft, doingNow, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Home, type Look, type View } from "./dock-ui";
 import * as drafts from "./drafts";
 import { folderName, renderPast, titleOf, type Hit, type Past } from "./home";
 import { aboutForm, PEN, Projects } from "./projects";
 import { panel, refreshSettings } from "./settings";
-import { renderClashes, renderWho } from "./who";
 import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
 import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
 import { quickAnswers } from "./question";
@@ -33,8 +32,6 @@ type State = Look & { agents: Agent[]; place: DockPlace | null };
 const LOOK_MS = 1000;
 /** How often to read the project's drawer. */
 const DRAWER_MS = 1500;
-/** How often to see what everyone in the group chat does. */
-const WHO_MS = 2000;
 /** How often to see what is on the screen. */
 const SEE_MS = 250;
 /** The user goes on typing within this, so searching can wait. */
@@ -204,7 +201,7 @@ function setView(which: View | ""): void {
   $("write").hidden = !!which && !isHome(which);
   if (!which) return;
   $("restyle").hidden = !agentHere();
-  for (const id of ["asking", "started", "ended", "terminal", "more", "cache", "room", "asked", "fresh", "stale"]) $(id).hidden = true;
+  for (const id of ["asking", "started", "ended", "terminal", "more", "cache", "asked", "fresh", "stale"]) $(id).hidden = true;
   work.hidden = true;
 }
 
@@ -464,7 +461,7 @@ function closeSheet(): void {
 document.addEventListener("pointerdown", (e) => {
   // A second right-click on its bubble closes it by itself.
   const isItsBubble = e.button === 2 && !!sheet.dataset.of && (e.target as Element).closest<HTMLElement>(".agent")?.dataset.session === sheet.dataset.of;
-  if (!isItsBubble && !sheet.contains(e.target as Node) && !$("restyle").contains(e.target as Node) && !$("more").contains(e.target as Node) && !$("cache").contains(e.target as Node) && !$("room").contains(e.target as Node)) closeSheet();
+  if (!isItsBubble && !sheet.contains(e.target as Node) && !$("restyle").contains(e.target as Node) && !$("more").contains(e.target as Node) && !$("cache").contains(e.target as Node)) closeSheet();
 });
 
 function choice(label: string, about: string, act: () => void, sure = ""): HTMLElement {
@@ -495,11 +492,11 @@ function bubbleMenu(bubble: HTMLElement): void {
   const isHere = agent === agentHere();
   const parts: HTMLElement[] = isHere ? [] : jot(which);
   parts.push(choice("Name, color and icon…", "", () => chooseLook(agent)),
-    choice(agent.crew ? "Send it to rest" : "Remove bubble", agent.pc ? "the settings bring it back" : agent.crew ? "you find it on the page of its project" : agent.room ? "it is back with the next message" : "it goes on; you find it under earlier chats", async () => {
+    choice(agent.crew ? "Send it to rest" : "Remove bubble", agent.pc ? "the settings bring it back" : agent.crew ? "you find it on the page of its project" : "it goes on; you find it under earlier chats", async () => {
       await invoke("dock_hide", { session: which });
       if (isHere) tuck(true);
     }));
-  if (!agent.resting && !agent.room) parts.push(choice("End session", "you find it under earlier chats", async () => {
+  if (!agent.resting) parts.push(choice("End session", "you find it under earlier chats", async () => {
     if (which === session) return void (await end() && homeOf(agent) && goHome(homeOf(agent)!));
     invoke("session_end", { session: which, forGood: true }).then(refresh, (error) => tell(String(error), true));
   }, agent.doing === "working" || agent.doing === "asking" ? "It is still busy. Sure?" : "Sure? End it"));
@@ -658,7 +655,7 @@ function chooseLook(agent: Agent): void {
   const picker = lookPicker(agent, (error) => tell(error, true));
   const { crew } = agent;
   const icon = crew ? [heading("Icon"), ...emojis((icon) => invoke("crew_icon", { id: crew.id, icon }))]
-    : agent.room || agent.resting ? [] : [heading(agent.pc ? "Icon" : "Icon, for all chats of this project"), ...projectIcon(agent.session)];
+    : agent.resting ? [] : [heading(agent.pc ? "Icon" : "Icon, for all chats of this project"), ...projectIcon(agent.session)];
   if (crew && !agent.resting) icon.push(choice("Picture of the project…", "for all its bubbles", () => openSheet("Picture of the project", ...projectIcon(agent.session))));
   openSheet(agent === agentHere() ? "Name, color and icon" : name(agent), picker, ...icon);
   picker.querySelector("input")!.focus();
@@ -749,7 +746,7 @@ function draw(): void {
   sent = unread(sent, items);
   waiting.replaceChildren(...sent.map(({ text }) => {
     const bubble = Object.assign(document.createElement("div"), { className: "bubble", textContent: text });
-    const time = Object.assign(document.createElement("time"), { textContent: session.startsWith("room:") ? "Sent" : "Sent. It reads this at its next step." });
+    const time = Object.assign(document.createElement("time"), { textContent: "Sent. It reads this at its next step." });
     const you = Object.assign(document.createElement("div"), { className: "you" });
     you.append(bubble, time);
     return you;
@@ -763,7 +760,7 @@ function draw(): void {
 function drawEmpty(): void {
   const agent = agents.find((a) => a.session === session);
   empty.hidden = !agent || !version || items.length > 0 || sent.length > 0 || !!live?.text;
-  empty.textContent = agent?.room ? "Here you talk to all agents of this project. One answers, or those you name with @." : agent?.pc ? "Ask me anything: a question, a file you can't find, or what your other chats are doing. I ask before I change or run something." : live?.working ? "It is having a look around, and will say hello." : "It is ready. Write below what you want to do.";
+  empty.textContent = agent?.pc ? "Ask me anything: a question, a file you can't find, or what your other chats are doing. I ask before I change or run something." : live?.working ? "It is having a look around, and will say hello." : "It is ready. Write below what you want to do.";
 }
 
 // ---- what the user hasn't seen ----
@@ -932,14 +929,13 @@ function about(news: News): void {
   $("doing").textContent = agent ? `${agent.crew?.leads ? "Leads · " : ""}${doingNow(agent, news.work, Date.now())}` : "Not running";
   $("doing").dataset.doing = agent?.doing ?? "";
   $("terminal").hidden = !agent || !!news.background;
-  $("more").hidden = !agent || !!news.room;
+  $("more").hidden = !agent;
   $("restyle").hidden = !agent;
   $("fresh").hidden = !news.home || !items.length;
-  $("ended").hidden = !!agent || !!news.room;
+  $("ended").hidden = !!agent;
   $("in-terminal").hidden = news.agent !== "omp" && news.agent !== "claude";
   $("write").hidden = !agent;
   aboutCache(news, agent);
-  drawRoom(news.room);
   drawAsked(news.asked ?? undefined);
   const questions = news.asks ?? [];
   const now = questions.map((a) => `${a.alert}${a.inTerminal ?? ""}`).join();
@@ -956,7 +952,7 @@ function about(news: News): void {
   if (writable !== news.writable) {
     writable = news.writable;
     field.disabled = !writable;
-    field.placeholder = news.room ? "Write to the group, or name someone with @" : writable ? "Write to this agent, or paste a picture…"
+    field.placeholder = writable ? "Write to this agent, or paste a picture…"
       : agent ? "To write to this agent from here, restart its session once" : "";
   }
   offer(sent.length ? NOTHING : replies(agent, items, news));
@@ -997,82 +993,6 @@ function drawAsked(asked: News["asked"]): void {
     if (error) tell(String(error), true);
     look();
   }));
-}
-
-// ---- the group chat of a project ----
-
-let drawnRoom = "";
-/** Who is in it, and whether they wait for the user to let them go on. */
-function drawRoom(room: News["room"]): void {
-  $("room").hidden = !room;
-  const stamp = room ? session + JSON.stringify(room) : "";
-  if (stamp === drawnRoom) return;
-  drawnRoom = stamp;
-  if (!room) return $("room").replaceChildren();
-  const all = room.members.map((m) => {
-    const chip = Object.assign(document.createElement("button"), { type: "button", className: "member", textContent: m.name });
-    chip.dataset.doing = m.doing ?? "";
-    chip.style.setProperty("--hue", String(hue(m.name)));
-    if (m.lead) chip.append(Object.assign(document.createElement("small"), { textContent: "leads" }));
-    chip.title = { working: "Working", asking: "Needs you, in its own chat", done: "Ready", stopped: "Stopped" }[m.doing ?? "done"];
-    chip.addEventListener("click", () => openMember(m));
-    return chip;
-  });
-  const parts: HTMLElement[] = [Object.assign(document.createElement("div"), { className: "members" }), ...renderClashes(room.clashes ?? []), who];
-  parts[0].append(...all, whoToggle);
-  if (room.paused) {
-    const go = Object.assign(document.createElement("button"), { type: "button", className: "go-on", textContent: "Go on" });
-    go.addEventListener("click", () => {
-      go.disabled = true;
-      invoke("room_go_on", { session }).then(look);
-    });
-    const paused = Object.assign(document.createElement("div"), { className: "paused", textContent: "Paused, so they don't go on forever." });
-    paused.append(go);
-    parts.push(paused);
-  }
-  $("room").replaceChildren(...parts);
-}
-
-/** Who does what, below the names while it is open. */
-const who = Object.assign(document.createElement("div"), { className: "who", hidden: true });
-const whoToggle = Object.assign(document.createElement("button"), { type: "button", className: "who-toggle", textContent: "Who does what" });
-whoToggle.setAttribute("aria-expanded", "false");
-whoToggle.addEventListener("click", () => {
-  who.hidden = !who.hidden;
-  whoToggle.setAttribute("aria-expanded", String(!who.hidden));
-  drawWho();
-});
-let isLookingAround = false;
-async function drawWho(): Promise<void> {
-  const [from, room] = [session, last?.room];
-  if (!room || who.hidden || isLookingAround || !isOut) return;
-  isLookingAround = true;
-  const found = await Promise.all(room.members.map((m) => invoke<Glimpse>("glimpse", { session: m.session }).catch(() => undefined)));
-  isLookingAround = false;
-  if (from !== session) return;
-  const glimpses = new Map(room.members.flatMap((m, i) => (found[i] ? [[m.session, found[i]] as const] : [])));
-  const rows = renderWho(room.members, agents, glimpses, Date.now(), pick);
-  if (rows.map((r) => r.outerHTML).join() !== [...who.children].map((r) => r.outerHTML).join()) who.replaceChildren(...rows); // or a click could miss
-}
-window.setInterval(drawWho, WHO_MS);
-
-function openMember(m: Member): void {
-  const set = (change: { name?: string; lead: boolean }) => invoke("room_set", { session, member: m.session, name: change.name ?? null, lead: change.lead })
-    .then(() => { closeSheet(); look(); }, (error) => tell(String(error), true));
-  const called = Object.assign(document.createElement("input"), { value: m.name, maxLength: 16, title: "Its name here. Enter keeps it" });
-  called.setAttribute("aria-label", "Its name here");
-  called.addEventListener("keydown", (e) => { if (e.key === "Enter" && called.value.trim()) set({ name: called.value.trim(), lead: false }); });
-  openSheet(m.name, called,
-    choice("Write to it here", `puts @${m.name} in your message`, () => {
-      field.value = draft.text = `${field.value.trim()} @${m.name} `.trimStart();
-      showDraft();
-      field.focus();
-    }),
-    ...(m.lead || (!m.crew && last?.room?.members.some((o) => o.lead && o.crew)) ? [] : [choice("Let it lead", "it answers when you name nobody, and hands out the work", () => {
-      if (!m.crew) return void set({ lead: true });
-      invoke("crew_lead", { id: m.crew }).then(look, (error) => tell(String(error), true));
-    })]),
-    choice("Open its own chat", "to see what it does", () => { pick(m.session); }));
 }
 
 let drawnWork = "";
@@ -1337,7 +1257,7 @@ const drawer = projectDrawer($("drawer"), $("drawer-tab"), {
   make: makeDrawer,
   about() {
     const agent = agents.find((a) => a.session === session);
-    return isPcHere() ? "pc" : isHome(view) || (agent && !agent.room) ? "project" : null;
+    return isPcHere() ? "pc" : isHome(view) || agent ? "project" : null;
   },
   write(text) {
     field.value = draft.text = text;

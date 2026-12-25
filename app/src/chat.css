@@ -281,17 +281,8 @@ pre.ask-detail, .detail pre, .output { padding: 8px 10px; border-radius: var(--r
 .detail { margin: 4px 0 8px; }
 .detail pre { max-height: 320px; overflow: auto; margin: 0 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ma-fg); }
 
-/* The group chat of a project. */
-#room { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--hair); }
-.members { display: flex; flex-wrap: wrap; gap: 6px; }
-.member { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px 3px 9px; border: 1px solid var(--line); border-radius: 99px; background: none; color: inherit; font-size: .9em; cursor: pointer; }
-.member:hover { background: color-mix(in srgb, var(--ma-fg) 8%, transparent); }
-.member::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: hsl(var(--hue) 60% 58%); }
-.member[data-doing="working"]::before { background: none; box-shadow: inset 0 0 0 2px var(--work); border-top: 0; }
-.member[data-doing="asking"]::before { background: var(--ask); }
-.member small { opacity: .6; }
-.paused { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: .92em; }
-.go-on { padding: 4px 14px; border: 0; border-radius: var(--r-s); background: var(--accent); color: var(--on-accent); font: inherit; cursor: pointer; }
+/* From another agent. */
+.from-agent { margin: 14px 15% 14px 0; padding: 7px 13px 9px; border: 1px solid var(--line); border-radius: var(--r-l) var(--r-l) var(--r-l) 4px; }
 .by { margin-bottom: 2px; color: hsl(var(--hue) 60% 68%); font-size: .88em; font-weight: 600; }
 /* No room for these beside the bubbles: a small screen, or many agents. */
 :is(.tight, .tighter) :is(#load, #media .logo), .tighter :is(#meters, #media) { display: none; }

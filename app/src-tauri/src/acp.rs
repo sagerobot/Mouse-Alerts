@@ -831,7 +831,7 @@ mod tests {
         let (agent, _) = t.sent();
         assert_eq!((agent.len(), &agent[0]["id"], text(&agent[0]["result"]["outcome"]["optionId"])), (1, &json!("7"), "n"));
 
-        let mcp = |server: &str, name: &str| json!({ "toolCallId": "m", "name": name, "kind": "execute", "rawInput": { "ServerName": server, "ToolName": "group_chat" } });
+        let mcp = |server: &str, name: &str| json!({ "toolCallId": "m", "name": name, "kind": "execute", "rawInput": { "ServerName": server, "ToolName": "message_agent" } });
         t.agent(ask("8", mcp("mouse_alerts", "call_mcp_tool")));
         assert_eq!(text(&t.sent().0[0]["result"]["outcome"]["optionId"]), "y");
         for call in [mcp("other", "call_mcp_tool"), mcp("mouse_alerts", "run_command")] {
