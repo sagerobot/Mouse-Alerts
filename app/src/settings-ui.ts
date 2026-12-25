@@ -59,7 +59,7 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
       group("", row("Text size", slider("text_scale", 0.9, 1.4), "In alerts and the chat.") +
         row("Bubble size", slider("bubble_scale", 0.8, 1.6), "Your agents at the screen edge.") +
         row("Small button size", slider("button_scale", 0.8, 1.6), "New, history, settings, usage and what's playing.") +
-        row("Reduce motion", toggle("reduce_motion"), "No pulsing, sliding or spinning.") +
+        row("Reduce motion", toggle("reduce_motion"), "No pulsing, sliding or spinning. Always so while Windows' own animation effects are off.") +
         row("One color for every alert", toggle("theme_faithful"), "Off: each kind of alert has its own.")) +
       button("test", "Show a test alert"),
   },
@@ -78,8 +78,12 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
   { id: "alerts", title: "Alerts and sound", hint: "When an alert shows", icon: "bell", color: "sp-c-ask", body:
       group("Alerts at your mouse", row("Answer questions in them", toggle("answer_from_box"), "Off: they show the question, and you answer in the terminal.") +
         row("Go to one with the keyboard", select("alert_shortcut", [["Ctrl+Alt+Enter", "Ctrl+Alt+Enter"], ["Ctrl+Shift+Enter", "Ctrl+Shift+Enter"], ["Ctrl+Shift+Space", "Ctrl+Shift+Space"], ["", "Off"]]), "Then Enter presses the marked button, Tab goes to the next, and Esc closes it.") +
+        row("Close them when I move on", toggle("close_when_left"), "After 5 seconds with the mouse elsewhere. The agent's bubble still shows it.") +
         row("Quiet during background work", toggle("suppress_on_background_tasks"), "No alert while an agent only waits for something it started.") +
         row("Alerts from helpers", toggle("subagent_alerts"), "Off: a helper that needs your OK only shows on its agent's bubble.")) +
+      group("Quiet times", row("Every day", `<span class="sp-times"><input type="time" class="sp-select" data-setting="quiet_from" data-type="time" aria-label="Quiet from"> to <input type="time" class="sp-select" data-setting="quiet_to" data-type="time" aria-label="Quiet until"></span>${toggle("quiet_hours")}`) +
+        row("During a slide show", toggle("quiet_presenting"), "While PowerPoint presents, or Windows is in presentation mode.") +
+        `<p class="sp-note">Bubbles still show who needs you. What waits for your answer comes up when it's over, and alerts wait while the PC is locked.</p>`) +
       group("Sound", row("Volume", slider("sound_volume", 0, 1)) +
         row("Chime", `${select("sound_chime", [["chime", "Chime"], ["soft", "Soft"], ["ping", "Ping"], ["marimba", "Marimba"]])}<button class="sp-action" data-action="preview_chime" aria-label="Play it">▶</button>`) +
         row("Only when I'm away", toggle("sound_only_when_away"), "Quiet while you're in that agent's window.")) +
@@ -154,11 +158,12 @@ export function buildPanel(): HTMLElement {
   const home =
     `<div class="sp-view" data-page="home"><div class="sp-page-body">` +
       `<button class="sp-hero" role="switch" data-action="pause"><span class="sp-ico sp-c-ok">${ICONS.bell}</span><span class="sp-tile-text">Alerts<small class="sp-hero-sub"></small></span><span class="sp-switch"></span></button>` +
+      `<div class="sp-quiet"><span>Quiet for</span><button data-quiet="30">30 min</button><button data-quiet="60">1 hour</button><button data-quiet="morning">Until 8 am</button></div>` +
       `<div class="sp-tiles">` +
         tile("speaker", "sp-c-new", "Sound", "sound_enabled", "With each alert") +
-        tile("gamepad", "sp-c-ask", "Game mode", "game_mode", "Never leave a game") +
+        tile("gamepad", "sp-c-ask", "Game mode", "game_mode", "Quiet in full screen") +
         tile("bubbles", "sp-c-accent", "Bubbles", "dock", "At the screen edge") +
-        tile("vscode", "sp-c-accent", "Stay hidden", "suppress_in_vscode", "If I'm at its window") +
+        tile("vscode", "sp-c-accent", "Stay hidden", "suppress_in_vscode", "While I'm at its window") +
       `</div>` +
       `<nav class="sp-nav">${PAGES.map((p) => `<button class="sp-nav-row" data-nav="${p.id}"><span class="sp-ico ${p.color}">${ICONS[p.icon]}</span><span class="sp-nav-label">${p.title}<small>${p.hint}</small></span><span class="sp-chevron" aria-hidden="true">›</span></button>`).join("")}</nav>` +
       `<button class="sp-quit" data-action="quit" title="No alerts until you start it again."><span class="sp-ico">${ICONS.power}</span>Quit Mouse Alerts</button>` +

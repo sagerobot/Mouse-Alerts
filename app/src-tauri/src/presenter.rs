@@ -488,12 +488,6 @@ impl Presenter for TauriPresenter {
                 crate::noting::spoken_to(&app, &req.session_id);
                 return Decision::Ask.into();
             }
-            {
-                let st = app.state::<crate::settings_window::AppState>();
-                if crate::settings_window::should_defer(st.paused.load(Ordering::Relaxed)) && !req.patient {
-                    return Decision::Ask.into(); // global mute: defer without showing
-                }
-            }
             alert(app, req, class).await
         })
     }
@@ -543,12 +537,12 @@ async fn alert(app: AppHandle, req: Request, class: Classification) -> Response 
 /// Take an alert through the queue and the box to its answer. `quiet`: no box, unless the user asks for it.
 async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64, quiet: bool) -> Response {
     let mut asked_for = false; // the user picked it in the dock
-    // The user wants no boxes now.
-    let mut is_parked = req.kind != RequestKind::Notification
-        && (quiet || app.state::<crate::settings_window::AppState>().paused.load(Ordering::Relaxed));
+    let mut is_parked = quiet && req.kind != RequestKind::Notification;
+    let is_listed = || crate::dock::is_on(&app) && crate::dock::is_listed(&app, &req.session_id);
     // While the bubbles are out, one of them shows it instead. The box comes later, if it is still needed.
-    let mut is_held = crate::dock::is_open(&app) && crate::dock::is_listed(&app, &req.session_id)
+    let hold = || crate::dock::is_open(&app) && crate::dock::is_listed(&app, &req.session_id)
         && (req.kind != RequestKind::Notification || req.can_reply);
+    let mut is_held = hold();
     let (queue, replies) = {
         let pending = app.state::<Pending>();
         (pending.queue.clone(), pending.replies.clone())
@@ -563,6 +557,33 @@ async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64,
         if req.patient || quiet { back.await } else { tokio::time::timeout_at(started + BACKSTOP, back).await.ok().flatten() }
     };
     loop {
+        if let Some(why) = crate::quiet::why(&app).filter(|_| !quiet && !asked_for && !is_parked) {
+            if req.kind == RequestKind::Notification {
+                // Its bubble tells. Someone who comes back to the PC wants to see it, though, unless there is newer news by then.
+                if why != crate::quiet::Why::Away {
+                    return Decision::Ask.into();
+                }
+                let finished = crate::dock::finished_at(&app, &req.session_id);
+                crate::quiet::over(&app).await;
+                if finished != crate::dock::finished_at(&app, &req.session_id) {
+                    return Decision::Ask.into();
+                }
+            } else if is_listed() {
+                tokio::select! {
+                    back = park() => match back {
+                        Some(crate::dock::Unpark::Reopen) => asked_for = true,
+                        _ => return Decision::Ask.into(),
+                    },
+                    () = crate::quiet::over(&app) => {}
+                }
+            } else if why == crate::quiet::Why::Away || req.patient {
+                crate::quiet::over(&app).await; // nobody is at its terminal either
+            } else {
+                return Decision::Ask.into(); // in its terminal
+            }
+            is_held = hold();
+            continue;
+        }
         if std::mem::take(&mut is_held) && !is_parked {
             if req.kind == RequestKind::Notification {
                 if !crate::dock::is_unseen_later(&app, &req.session_id).await {
@@ -596,6 +617,9 @@ async fn in_box(app: AppHandle, req: Request, class: Classification, alert: u64,
             }
             return Decision::Ask.into();
         };
+        if !asked_for && crate::quiet::why(&app).is_some() {
+            continue; // it has got quiet while this waited in line
+        }
         let outcome = show(&app, &req, &class, &permit, alert, asked_for).await;
         drop(permit);
         if matches!(outcome, Outcome::Deferred) {
@@ -815,7 +839,7 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
             Ok(Verdict::Withdrawn) | Err(_) => Outcome::Withdrawn,
         },
         _ = async { permit.preempted().await; until_not_typing(app, id).await } => Outcome::Preempted,
-        reason = watch_for_dismiss(app, id, req, cfg.suppress_in_vscode) => {
+        reason = watch_for_dismiss(app, id, req, cfg.suppress_in_vscode, cfg.close_when_left) => {
             if matches!(reason, DismissReason::VsCodeFocus) {
                 // Going to the terminal to deal with it there: keep media paused.
                 app.state::<crate::settings_window::AppState>()
@@ -827,20 +851,6 @@ async fn show(app: &AppHandle, req: &Request, class: &Classification, permit: &P
     }
 }
 
-/// Resolves (returns) once the shown box should auto-close, so `present` can degrade it to
-/// Ask and hide it. Triggers (only when `suppress_in_vscode` is ON):
-///  - the user switches focus into the matching project's VS Code window (going to answer in
-///    the terminal) — because in that mode the box only shows when *not* in that window, any
-///    such foreground is a fresh switch; or
-///  - the cursor stays outside the box (plus a buffer) continuously for 5 seconds.
-///
-/// Neither applies once a reply has been started: that box stays until it is sent or closed.
-///
-/// With `suppress_in_vscode` OFF the box is meant to stay up until the user acts (e.g.
-/// single-monitor / step-away use, watching a video on the same screen): ALL proactive
-/// auto-dismiss is disabled and this never resolves. The box then only closes on a click or
-/// the absolute backstop timer in `present`. (Disabling just the VS Code path isn't enough —
-/// the 5-second mouse-away timer would otherwise hide the box the moment you step away.)
 /// Why `watch_for_dismiss` resolved — used by `present()` to decide whether the auto-paused
 /// media should stay paused (the user is heading to the terminal) or resume (they moved on/
 /// stepped away).
@@ -853,13 +863,16 @@ enum DismissReason {
     MouseAway,
 }
 
-async fn watch_for_dismiss(app: &AppHandle, id: u64, req: &Request, suppress_in_vscode: bool) -> DismissReason {
+/// Resolves once the shown box should close by itself, which then counts as Ask: the user went to the agent's own window
+/// (`suppress_in_vscode`), or left the box alone for a moment (`close_when_left`). Neither applies while they write in it.
+/// With both off it stays until a click, or the absolute backstop timer in `present`.
+async fn watch_for_dismiss(app: &AppHandle, id: u64, req: &Request, at_its_window: bool, when_left: bool) -> DismissReason {
     use std::time::{Duration, Instant};
     const POLL: Duration = Duration::from_millis(150);
     const DISMISS_AFTER: Duration = Duration::from_secs(5);
     const BUFFER_PX: i32 = 40;
 
-    if !suppress_in_vscode {
+    if !at_its_window && !when_left {
         // Never proactively dismiss: keep the box up until clicked / absolute backstop fires.
         std::future::pending::<DismissReason>().await;
     }
@@ -872,12 +885,13 @@ async fn watch_for_dismiss(app: &AppHandle, id: u64, req: &Request, suppress_in_
             continue;
         }
 
-        // Fast path: the user went to answer in that project's VS Code terminal. (Only reached
-        // when suppression is on; with it off we returned into `pending` above.)
-        if foreground::is_watching(foreground::current_foreground().as_ref(), &req.project, &req.window_title) {
+        if at_its_window && foreground::is_watching(foreground::current_foreground().as_ref(), &req.project, &req.window_title) {
             return DismissReason::VsCodeFocus;
         }
 
+        if !when_left {
+            continue;
+        }
         // Mouse-away timer — only once the box is actually shown at the cursor.
         let Some(win) = app.get_webview_window("box") else { continue };
         if !win.is_visible().unwrap_or(false) {

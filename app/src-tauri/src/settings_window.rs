@@ -8,7 +8,7 @@ use crate::addon::{Addon, CHOICES_RULE};
 use crate::hook_setup::{self, HookStatus};
 
 /// Live, app-wide settings. `config` mirrors the persisted Config (the panel-editable subset
-/// is what matters here); `paused` is runtime-only (a global mute, reset on restart).
+/// is what matters here); `paused` is runtime-only (no alerts until the user wants them again, or a restart).
 pub struct AppState {
     pub config: Mutex<classify::Config>,
     pub paused: AtomicBool,
@@ -35,9 +35,6 @@ pub struct AppState {
     /// Human-readable state of the optional Codex Cloud polling adapter.
     pub codex_cloud_status: Mutex<String>,
 }
-
-/// Whether a request should defer (Ask) without showing a box.
-pub fn should_defer(paused: bool) -> bool { paused }
 
 /// When set, the NEXT box is placed at screen center instead of under the cursor. Used by the
 /// "Test box" preview (the cursor is usually on the tray/settings panel, which would cover it).
@@ -73,6 +70,11 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "pause_on_alert"          => { if let Some(b) = value.as_bool() { cfg.pause_on_alert = b; } }
         "exit_fullscreen_on_alert"=> { if let Some(b) = value.as_bool() { cfg.exit_fullscreen_on_alert = b; } }
         "game_mode"               => { if let Some(b) = value.as_bool() { cfg.game_mode = b; } }
+        "quiet_hours"             => { if let Some(b) = value.as_bool() { cfg.quiet_hours = b; } }
+        "quiet_from"              => { if let Some(s) = value.as_str().filter(|s| !s.is_empty()) { cfg.quiet_from = s.to_string(); } }
+        "quiet_to"                => { if let Some(s) = value.as_str().filter(|s| !s.is_empty()) { cfg.quiet_to = s.to_string(); } }
+        "quiet_presenting"        => { if let Some(b) = value.as_bool() { cfg.quiet_presenting = b; } }
+        "close_when_left"         => { if let Some(b) = value.as_bool() { cfg.close_when_left = b; } }
         "keep_spotify_playing"    => { if let Some(b) = value.as_bool() { cfg.keep_spotify_playing = b; } }
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "alert_shortcut"          => { if let Some(s) = value.as_str()  { cfg.alert_shortcut = s.to_string(); } }
@@ -119,7 +121,8 @@ pub(crate) fn persist(cfg: &classify::Config) {
 }
 
 #[tauri::command]
-pub fn get_settings(state: tauri::State<AppState>) -> Value {
+pub fn get_settings(app: tauri::AppHandle, state: tauri::State<AppState>) -> Value {
+    let why = crate::quiet::why(&app);
     let cfg = state.config.lock().unwrap();
     json!({
         "theme": cfg.theme,
@@ -137,6 +140,14 @@ pub fn get_settings(state: tauri::State<AppState>) -> Value {
         "pauseOnAlert": cfg.pause_on_alert,
         "exitFullscreenOnAlert": cfg.exit_fullscreen_on_alert,
         "gameMode": cfg.game_mode,
+        "mutedUntil": cfg.muted_until,
+        "quietHours": cfg.quiet_hours,
+        "quietFrom": cfg.quiet_from,
+        "quietTo": cfg.quiet_to,
+        "quietPresenting": cfg.quiet_presenting,
+        "isMuted": why == Some(crate::quiet::Why::Muted),
+        "isQuietHour": why == Some(crate::quiet::Why::Hours),
+        "closeWhenLeft": cfg.close_when_left,
         "keepSpotifyPlaying": cfg.keep_spotify_playing,
         "answerFromBox": cfg.answer_from_box,
         "alertShortcut": cfg.alert_shortcut,
@@ -226,11 +237,6 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
         let update = state.update.lock().unwrap().clone();
         crate::refresh_tray(&app, update.as_ref());
     }
-}
-
-#[tauri::command]
-pub fn set_paused(state: tauri::State<AppState>, paused: bool) {
-    state.paused.store(paused, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -522,12 +528,6 @@ mod tests {
         assert!(apply_setting(&mut c, "sound_chime", &serde_json::json!("marimba")));
         assert_eq!(c.sound_chime, "marimba");
         assert!(!apply_setting(&mut c, "bogus_key", &serde_json::json!(1)));
-    }
-
-    #[test]
-    fn paused_defers() {
-        assert!(should_defer(true));
-        assert!(!should_defer(false));
     }
 
     #[test]

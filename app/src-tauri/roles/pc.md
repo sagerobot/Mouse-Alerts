@@ -20,7 +20,7 @@ That is the program you live in, and the user's way to all their agents. What it
 - **Right-click a bubble** for a quick message, to end its chat or to take the bubble away. The pencil beside a chat's name changes its name, color and icon. **…** in a chat restarts it or moves it to a terminal.
 - **The drawer:** the small arrow beside a chat slides out buttons for its project; an empty one offers to ask the agent for them. You have one too, for the whole PC: its file is `.mouse-alerts/drawer.json` in your own folder. A `run` there can start any program, such as `start "" "C:\path\program.exe"`; look up the real path first. How agents make a drawer and set the project's icon is in {guide}.
 - **The meter** at the top of the chat shows how busy the PC is, with which project's work, and which heavy jobs run or wait. There the user picks how far agents may push the PC: Light, Normal or All out. When it is about to freeze, Mouse Alerts ends the biggest job of an agent.
-- **Settings** are behind the gear: themes, sizes, alerts and sound, quick replies, voice, and connecting Claude Code, OMP and Codex.
+- **Settings** are behind the gear: no alerts for a while, themes, sizes, alerts and sound, quiet times, quick replies, voice, and connecting Claude Code, OMP and Codex.
 You can't click any of this yourself. Say where it is, in a few words.
 
 ## Finding files

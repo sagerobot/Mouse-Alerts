@@ -48,6 +48,13 @@
 .sp-hero[aria-checked="true"] { border-color: color-mix(in srgb, var(--sp-ok) 50%, transparent); background: color-mix(in srgb, var(--sp-ok) 9%, var(--sp-card)); }
 .sp-hero[aria-checked="false"] small { color: var(--sp-danger); }
 .sp-hero[aria-checked="false"] .sp-ico, .sp-tile:not([aria-checked="true"]) .sp-ico { color: var(--sp-fg-dim); }
+.sp-quiet { display: flex; align-items: center; gap: 6px; padding: 0 4px; color: var(--sp-fg-dim); }
+.sp-quiet[hidden] { display: none; }
+.sp-quiet button { flex: 1; padding: 6px 4px; border: 1px solid var(--sp-card-border); border-radius: var(--r-s); background: var(--sp-card); white-space: nowrap; cursor: pointer; }
+.sp-quiet button:hover { border-color: var(--sp-accent); }
+.sp-times { display: flex; align-items: center; gap: 6px; }
+.sp-times input { color: inherit; font: inherit; color-scheme: dark; }
+.sp-note { margin: 0; padding: 9px 0; font-size: .9em; color: var(--sp-fg-dim); }
 .sp-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sp-quit { display: flex; align-items: center; gap: 12px; margin-top: auto; padding: 8px 10px; border: 0; border-radius: var(--r-s); background: none; color: var(--sp-fg-dim) !important; cursor: pointer; }
 .sp-quit:hover { color: var(--sp-danger) !important; background: color-mix(in srgb, var(--sp-danger) 12%, transparent); }

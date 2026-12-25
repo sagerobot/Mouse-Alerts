@@ -31,6 +31,12 @@ pub fn is_video_app(process_name: &str) -> bool {
     VIDEO_APPS.iter().any(|app| process_name.eq_ignore_ascii_case(app))
 }
 
+/// Whether someone who works with this program in full screen wants no alerts over it: not over a video, where they are
+/// welcome, nor where agents run.
+pub fn is_game_like(process_name: &str) -> bool {
+    !is_video_app(process_name) && !is_vscode(process_name) && !TERMINALS.iter().any(|t| process_name.eq_ignore_ascii_case(t))
+}
+
 /// Whether the user is already looking at the agent: the foreground window is its project's VS Code
 /// window, or the terminal tab titled `window_title` (empty when the agent didn't say).
 pub fn is_watching(fg: Option<&ForegroundInfo>, project: &str, window_title: &str) -> bool {
@@ -297,24 +303,54 @@ pub fn find_terminal(project: &str, title: &str) -> Option<isize> {
     search.found
 }
 
+/// The user can't see the screen: it is locked, someone else is logged in, or a screen saver runs.
+#[cfg(windows)]
+pub fn is_away() -> bool {
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_NOT_PRESENT};
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| state == QUNS_NOT_PRESENT)
+}
+
+/// A slide show of PowerPoint runs, or Windows is in its presentation mode.
+#[cfg(windows)]
+pub fn is_presenting() -> bool {
+    use windows::core::w;
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_PRESENTATION_MODE};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible};
+    unsafe {
+        SHQueryUserNotificationState().is_ok_and(|state| state == QUNS_PRESENTATION_MODE)
+            || FindWindowW(w!("screenClass"), None).is_ok_and(|slides| IsWindowVisible(slides).as_bool())
+    }
+}
+
+/// Minutes since midnight, on the user's clock.
+#[cfg(windows)]
+pub fn time_of_day() -> u16 {
+    let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    now.wHour * 60 + now.wMinute
+}
+
 /// Whether the user is in a full-screen window (a game or video, not the desktop) that covers the
 /// point (`x`, `y`).
 #[cfg(windows)]
 pub fn fullscreen_at(x: i32, y: i32) -> bool {
+    fullscreen_window().is_some_and(|r| (r.left..r.right).contains(&x) && (r.top..r.bottom).contains(&y))
+}
+
+/// Where the full-screen window is that the user is in.
+#[cfg(windows)]
+pub fn fullscreen_window() -> Option<Rect> {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowRect};
-    let Some(window) = foreground_window_handle().filter(|h| is_fullscreen(*h)) else { return false };
+    let window = foreground_window_handle().filter(|h| is_fullscreen(*h))?;
     let hwnd = HWND(window as *mut core::ffi::c_void);
     let mut rect = RECT::default();
     let mut class = [0u16; 64];
     let length = unsafe {
-        if GetWindowRect(hwnd, &mut rect).is_err() {
-            return false;
-        }
+        GetWindowRect(hwnd, &mut rect).ok()?;
         GetClassNameW(hwnd, &mut class) as usize
     };
     let desktop = ["Progman", "WorkerW"].contains(&String::from_utf16_lossy(&class[..length]).as_str());
-    !desktop && (rect.left..rect.right).contains(&x) && (rect.top..rect.bottom).contains(&y)
+    (!desktop).then_some(Rect { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
 }
 
 /// Raw HWND of the current foreground window as an `isize` (so it can be stashed across

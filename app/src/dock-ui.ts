@@ -199,13 +199,20 @@ export type Look = { theme: string; textScale: number; bubbleScale?: number; but
   /** The version that can be installed. */
   update?: string | null };
 
+/** Windows' own switch for animations counts too, also when it is changed meanwhile. */
+const windowsIsStill = matchMedia("(prefers-reduced-motion: reduce)");
+let isStill = false;
+const beStill = () => document.documentElement.toggleAttribute("data-still", isStill || windowsIsStill.matches);
+windowsIsStill.addEventListener("change", beStill);
+
 export function applyLook(look: Look): void {
   const root = document.documentElement;
   root.dataset.theme = look.theme || "default";
   root.style.setProperty("--ma-text-scale", String(look.textScale));
   root.style.setProperty("--bubble-scale", String(look.bubbleScale ?? 1));
   root.style.setProperty("--button-scale", String(look.buttonScale ?? 1));
-  root.toggleAttribute("data-still", look.reduceMotion);
+  isStill = look.reduceMotion;
+  beStill();
   root.toggleAttribute("data-voice", !!look.voice);
   root.toggleAttribute("data-update", !!look.update);
 }

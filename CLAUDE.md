@@ -46,6 +46,13 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
 Flow: agent hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` → box at cursor →
 user clicks → decision back through the pipe → hook → agent.
 
+## When it is quiet
+
+`quiet.rs`: `why` says why no alert may come up now: muted (`paused` until a restart, `muted_until`), quiet hours, the PC is locked, a slide show,
+or a full-screen program in game mode (`is_game_like`). `in_box` asks it before each showing. An approval or question is parked on its bubble and
+comes up when it is over; one without a bubble goes to its terminal. A notification is dropped, for its bubble tells, except when the user was
+away: then it waits. Neither do messages pop up beside the bubbles. What the user asks for themselves (`asked_for`) always comes.
+
 ## Build / deploy — IMPORTANT
 
 The daily daemon runs from the **optimized release** binary
@@ -495,8 +502,8 @@ Settings live in `classify::Config` → persisted to
 Pause / exit-fullscreen (settings → **Alerts and sound**):
 
 - `pause_on_alert` (default `true`), `exit_fullscreen_on_alert` (default `false`),
-  `game_mode` (default `false`; a master switch that suppresses the other two and
-  greys them out).
+  `game_mode` (default `false`; suppresses the other two and greys them out, and see
+  "When it is quiet").
 - Fires **only on the user's OK click** of a **Notification or Question** alert
   (the qualifying kinds) — never on Approval, the × close, or auto-dismiss. So
   intentionally ignoring an alert stays silent (and the OK click also grants the

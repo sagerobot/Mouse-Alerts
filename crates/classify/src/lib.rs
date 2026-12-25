@@ -82,8 +82,25 @@ pub struct Config {
     pub pause_on_alert: bool,
     #[serde(default = "default_exit_fullscreen_on_alert")]
     pub exit_fullscreen_on_alert: bool,
+    /// Quiet while a full-screen program is in front, and an alert never pauses or leaves anything.
     #[serde(default = "default_game_mode")]
     pub game_mode: bool,
+    /// No alerts until then, in seconds since 1970; 0 when they aren't muted.
+    #[serde(default)]
+    pub muted_until: i64,
+    /// No alerts from `quiet_from` to `quiet_to` each day, as `HH:MM`.
+    #[serde(default)]
+    pub quiet_hours: bool,
+    #[serde(default = "default_quiet_from")]
+    pub quiet_from: String,
+    #[serde(default = "default_quiet_to")]
+    pub quiet_to: String,
+    /// No alerts during a slide show.
+    #[serde(default = "default_quiet_presenting")]
+    pub quiet_presenting: bool,
+    /// An alert closes by itself once the mouse has been elsewhere for a moment.
+    #[serde(default)]
+    pub close_when_left: bool,
     /// Leave Spotify playing when an alert pauses media (only video/other sessions get paused).
     #[serde(default = "default_keep_spotify_playing")]
     pub keep_spotify_playing: bool,
@@ -358,6 +375,9 @@ fn default_launch_at_login() -> bool { true }
 fn default_pause_on_alert() -> bool { true }
 fn default_exit_fullscreen_on_alert() -> bool { false }
 fn default_game_mode() -> bool { false }
+fn default_quiet_from() -> String { "22:00".into() }
+fn default_quiet_to() -> String { "07:00".into() }
+fn default_quiet_presenting() -> bool { true }
 fn default_keep_spotify_playing() -> bool { true }
 fn default_answer_from_box() -> bool { true }
 fn default_alert_shortcut() -> String { "Ctrl+Alt+Enter".into() }
@@ -447,6 +467,12 @@ impl Default for Config {
             pause_on_alert: default_pause_on_alert(),
             exit_fullscreen_on_alert: default_exit_fullscreen_on_alert(),
             game_mode: default_game_mode(),
+            muted_until: 0,
+            quiet_hours: false,
+            quiet_from: default_quiet_from(),
+            quiet_to: default_quiet_to(),
+            quiet_presenting: default_quiet_presenting(),
+            close_when_left: false,
             keep_spotify_playing: default_keep_spotify_playing(),
             answer_from_box: default_answer_from_box(),
             alert_shortcut: default_alert_shortcut(),

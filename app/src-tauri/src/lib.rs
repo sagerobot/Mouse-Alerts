@@ -34,6 +34,7 @@ mod peacock;
 mod pictures;
 mod places;
 mod presenter;
+mod quiet;
 mod roles;
 mod room;
 mod search;
@@ -274,12 +275,17 @@ fn build_tray_menu(
     app: &tauri::AppHandle,
     update: Option<&updater::UpdateInfo>,
 ) -> tauri::Result<Menu<tauri::Wry>> {
-    // Checked state read at build time; every game_mode change rebuilds the menu.
+    // Checked state read at build time; every change of it rebuilds the menu.
     let game_mode = app.state::<AppState>().config.lock().unwrap().game_mode;
     let mut items: Vec<Box<dyn tauri::menu::IsMenuItem<tauri::Wry>>> = Vec::new();
     for (id, label) in updater::tray_labels(update) {
-        if id == "game_mode" {
-            items.push(Box::new(CheckMenuItem::with_id(app, id, label, true, game_mode, None::<&str>)?));
+        let is_on = match id {
+            "game_mode" => Some(game_mode),
+            "quiet" => Some(quiet::is_muted(app)),
+            _ => None,
+        };
+        if let Some(is_on) = is_on {
+            items.push(Box::new(CheckMenuItem::with_id(app, id, label, true, is_on, None::<&str>)?));
         } else {
             items.push(Box::new(MenuItem::with_id(app, id, label, true, None::<&str>)?));
         }
@@ -476,7 +482,7 @@ pub fn run() {
             settings_window::get_theme,
             settings_window::get_settings,
             settings_window::set_setting,
-            settings_window::set_paused,
+            quiet::set_quiet,
             settings_window::get_codex_cloud_status,
             settings_window::set_launch_at_login,
             settings_window::open_config,
@@ -530,6 +536,7 @@ pub fn run() {
                         chat::show_settings(app);
                         let _ = app.emit("ma://focus-updates", ());
                     }
+                    "quiet" => quiet::set_quiet(app.clone(), if quiet::is_muted(app) { 0 } else { 60 }),
                     "game_mode" => {
                         let on = {
                             let state = app.state::<AppState>();
@@ -564,6 +571,7 @@ pub fn run() {
 
             tauri::async_runtime::spawn(dock::run(app.handle().clone()));
             tauri::async_runtime::spawn(news::run(app.handle().clone()));
+            tauri::async_runtime::spawn(quiet::run(app.handle().clone()));
             tauri::async_runtime::spawn(warm::run(app.handle().clone()));
             tauri::async_runtime::spawn(crew::run(app.handle().clone()));
             tauri::async_runtime::spawn(omp::run(app.handle().clone()));

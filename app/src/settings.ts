@@ -14,6 +14,11 @@ import type { Agent } from "./dock-ui";
 type Settings = {
   theme: string; suppressInVscode: boolean; reduceMotion: boolean; textScale: number; bubbleScale: number; buttonScale: number;
   soundEnabled: boolean; soundOnlyWhenAway: boolean; launchAtLogin: boolean; paused: boolean;
+  quietHours: boolean; quietFrom: string; quietTo: string; quietPresenting: boolean; closeWhenLeft: boolean;
+  /** In seconds since 1970. */
+  mutedUntil: number;
+  /** Why it is quiet now, if it is one of these. */
+  isMuted: boolean; isQuietHour: boolean;
   pauseOnAlert: boolean; exitFullscreenOnAlert: boolean; gameMode: boolean; keepSpotifyPlaying: boolean;
   answerFromBox: boolean;
   alertShortcut: string;
@@ -38,6 +43,7 @@ const CAMEL: Record<string, keyof Settings> = {
   launch_at_login: "launchAtLogin",
   pause_on_alert: "pauseOnAlert", exit_fullscreen_on_alert: "exitFullscreenOnAlert", game_mode: "gameMode", keep_spotify_playing: "keepSpotifyPlaying",
   answer_from_box: "answerFromBox",
+  quiet_hours: "quietHours", quiet_from: "quietFrom", quiet_to: "quietTo", quiet_presenting: "quietPresenting", close_when_left: "closeWhenLeft",
   alert_shortcut: "alertShortcut",
   agent_choices: "agentChoices",
   turns: "turns", light_on_battery: "lightOnBattery", most_jobs: "mostJobs", most_games: "mostGames", tell_odd: "tellOdd", safety: "safety",
@@ -79,8 +85,7 @@ function reflect(s: Settings) {
   panel.querySelectorAll<HTMLButtonElement>(".sp-swatch").forEach((sw) => {
     sw.setAttribute("aria-pressed", String(sw.dataset.value === s.theme));
   });
-  panel.dataset.paused = String(s.paused);
-  syncPaused();
+  showQuiet(s);
   drawSample();
   nameHalves();
 }
@@ -122,10 +127,22 @@ function showValue(slider: HTMLInputElement) {
   panel.querySelector(`.sp-val[data-for="${slider.dataset.setting}"]`)!.textContent = `${Math.round(Number(slider.value) * 100)}%`;
 }
 
-function syncPaused() {
-  const isPaused = panel.dataset.paused === "true";
-  panel.querySelector(".sp-hero")!.setAttribute("aria-checked", String(!isPaused));
-  panel.querySelector(".sp-hero-sub")!.textContent = isPaused ? "Paused. No alerts will show." : "On";
+function showQuiet(s: Settings) {
+  const time = (at: Date) => at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const [hours, minutes] = s.quietTo.split(":").map(Number);
+  panel.querySelector(".sp-hero")!.setAttribute("aria-checked", String(!s.isMuted));
+  panel.querySelector<HTMLElement>(".sp-quiet")!.hidden = s.isMuted;
+  panel.querySelector(".sp-hero-sub")!.textContent = s.paused ? "Off until you turn them on"
+    : s.isMuted ? `Quiet until ${time(new Date(s.mutedUntil * 1000))}`
+    : s.isQuietHour ? `Quiet until ${time(new Date(2000, 0, 1, hours, minutes))}, as every day` : "On";
+}
+
+/** How many minutes until it is next 8 in the morning. */
+function toMorning(now = new Date()): number {
+  const morning = new Date(now);
+  morning.setHours(8, 0, 0, 0);
+  if (morning <= now) morning.setDate(morning.getDate() + 1);
+  return Math.ceil((morning.getTime() - now.getTime()) / 60_000);
 }
 
 invoke<Settings>("get_settings").then(reflect).catch(console.error);
@@ -191,7 +208,7 @@ function showUpdates() {
 }
 listen("ma://focus-updates", showUpdates);
 
-// Tray-originated setting change (currently just Game mode) — re-read and reflect.
+// Changed in the tray, or it got quiet or loud by itself: re-read and reflect.
 listen("ma://settings-changed", () => {
   invoke<Settings>("get_settings").then(reflect).catch(() => {});
 });
@@ -312,11 +329,11 @@ panel.addEventListener("click", async (e) => {
   }
 
   const action = el.closest<HTMLElement>("[data-action]")?.dataset.action;
-  if (action === "pause") {
-    const paused = panel.dataset.paused !== "true";
-    panel.dataset.paused = String(paused);
-    syncPaused();
-    await invoke("set_paused", { paused });
+  const quiet = el.closest<HTMLElement>("[data-quiet]")?.dataset.quiet;
+  if (quiet) { await invoke("set_quiet", { minutes: quiet === "morning" ? toMorning() : Number(quiet) }); }
+  else if (action === "pause") {
+    const isOn = panel.querySelector(".sp-hero")!.getAttribute("aria-checked") === "true";
+    await invoke("set_quiet", { minutes: isOn ? -1 : 0 }); // it answers with `ma://settings-changed`
   } else if (action === "test") { await invoke("trigger_test"); }
   else if (action === "quit") { await invoke("quit_app"); }
   else if (action === "open_config") { await invoke("open_config"); }

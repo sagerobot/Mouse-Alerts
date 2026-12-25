@@ -45,6 +45,7 @@ I let an agent work on one monitor and watch something on the other. Then I'd lo
 - **Questions with options** show their options, and the pictures that go with them. Pick one, tick several, or type your own answer. When a message lists three or more choices, **Pick several** sends them together.
 - **Cards to swipe**: an OMP agent with many yes-or-no questions can bring a stack of cards. Drag one to the right for yes or to the left for no, skip it, or add a note. You can look over all of them before you send.
 - **Going back to the terminal?** Click **OK** and it can pause your video on the way, and drop it out of fullscreen if you turn that on. **Game mode** switches both off.
+- **Quiet when you need it:** for half an hour, an hour or until the morning (settings, or right-click the tray icon), every day at the times you choose, during a PowerPoint slide show, and with **Game mode** in anything full screen except a video. Bubbles still show who needs you. What waits for your answer comes up when it's over. While the PC is locked, alerts wait for you.
 
 ### All your agents at the edge
 
@@ -231,7 +232,7 @@ Click the tray icon, or the gear under the bubbles. Changes apply right away and
 
 - **Appearance**: eight themes for every window, each with its own bubble shape; text size, less motion. *Classic* is the look from before 0.3.
 - **Bubbles and chat**: what pops up beside a bubble, and what its preview shows.
-- **Alerts and sound**: when the alert shows, the chime, and *Pause what's playing* (on) and *Leave fullscreen* (off). Those two only happen when you click **OK** on a *waiting* or *question* alert, and never in game mode.
+- **Alerts and sound**: when the alert shows, *Quiet times*, *Close them when I move on* (after 5 seconds with the mouse elsewhere; off), the chime, and *Pause what's playing* (on) and *Leave fullscreen* (off). Those two only happen when you click **OK** on a *waiting* or *question* alert, and never in game mode.
 - **Quick replies**: your own replies, for under what an agent said.
 - **Voice**: the microphone and reading aloud, with a choice of voices. Needs OMP.
 - **Agents**: connect Claude Code, OMP and Codex.

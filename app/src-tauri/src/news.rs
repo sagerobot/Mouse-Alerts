@@ -230,6 +230,8 @@ pub async fn run(app: AppHandle) {
         news.awaited.lock().unwrap().retain(|session, _| sessions.contains(session));
         news.told.lock().unwrap().retain(|session, _| sessions.contains(session));
         crate::icons::watch(&app, &sessions).await;
+        // Read all the same, or it would all pop up afterwards.
+        let is_quiet = crate::quiet::why(&app).is_some();
         let shows_all = app.state::<AppState>().config.lock().unwrap().dock_messages;
         let mut is_new = false;
         for session in sessions {
@@ -243,7 +245,9 @@ pub async fn run(app: AppHandle) {
             let Ok((more, answer, progress)) = crate::chat::read(&app, session.clone(), look).await else { continue };
             is_new |= more;
             for item in answer.into_iter().chain(progress.into_iter().filter(|_| shows_all)) {
-                crate::dock::pop(&app, &session, message(&item));
+                if !is_quiet {
+                    crate::dock::pop(&app, &session, message(&item));
+                }
             }
         }
         if is_new {

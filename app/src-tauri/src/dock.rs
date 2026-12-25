@@ -100,7 +100,7 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
-fn is_on(app: &AppHandle) -> bool {
+pub fn is_on(app: &AppHandle) -> bool {
     app.state::<AppState>().config.lock().unwrap().dock
 }
 
@@ -492,6 +492,11 @@ pub fn rests(app: &AppHandle, session: &str) -> Option<u64> {
     let since = dock.roster.lock().unwrap().get(session)
         .filter(|a| a.doing == Doing::Stopped || a.doing == Doing::Done && a.seen).map(|a| a.since);
     since.filter(|_| !is_asking && app.state::<crate::news::News>().count(session) == 0)
+}
+
+/// When `session` finished what the user hasn't seen yet.
+pub fn finished_at(app: &AppHandle, session: &str) -> Option<u64> {
+    app.state::<Dock>().roster.lock().unwrap().get(session).filter(|a| a.doing == Doing::Done && !a.seen).map(|a| a.since)
 }
 
 pub fn is_listed(app: &AppHandle, session: &str) -> bool {
