@@ -3,6 +3,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import "./projects.css";
 import { renderAsked, type Asked } from "./asked";
+import { badgePicker, drawBadge, JOBS, kept } from "./badges";
 import { describe, hue, type Agent, type Icon } from "./dock-ui";
 import { folderName, renderPast, type Past } from "./home";
 
@@ -26,7 +27,8 @@ const PROGRAMS: Record<Program, { name: string; about: string; hue: number; mark
   codex: { name: "Codex", about: "Runs in the background. You chat with it right here.", hue: 170, mark: `<path d="M12 3.500l7.4 4.300v8.400L12 20.500l-7.4-4.300V7.800z"/><path d="M9 10l2.2 2L9 14M12.8 14.200h2.7"/>` },
   opencode: { name: "OpenCode", about: "Runs in the background. You chat with it right here.", hue: 95, mark: `<path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/>` },
 };
-const ICONS = ["🤖", "🧭", "🛒", "🎨", "🎮", "🧪", "🔧", "📝", "🚀", "🧹", "🔬", "📊", "🌐", "🎬", "🎵", "🧱", "🛡️", "💡", "🐛", "🦊"];
+/** Of one that nobody chose an icon for. */
+export const USUAL_ICON = kept(JOBS.find((j) => j.name === "Helper")!);
 const FOLDER = `<path d="M3.5 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>`;
 const PLUS = `<path d="M12 5v14M5 12h14"/>`;
 export const PEN = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12.5 4.500l3 3L7 16l-3.5.5L4 13z"/></svg>`;
@@ -58,7 +60,7 @@ function drawn(shape: string, color?: number): HTMLElement {
 }
 
 function emoji(text: string): HTMLElement {
-  const e = element("span", "start-icon colored emoji", text);
+  const e = element("span", "start-icon colored emoji", drawBadge(text));
   e.style.setProperty("--hue", String(hue(text)));
   return e;
 }
@@ -105,12 +107,13 @@ export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name:
   const runs = programs(about.program);
   let icon = about.icon;
   const icons = element("div", "start-icons");
-  const drawIcons = () => icons.replaceChildren(...[...new Set([icon, ...ICONS])].map((e) => {
-    const pick = button("", () => { icon = e; for (const other of icons.children) other.setAttribute("aria-pressed", String(other === pick)); }, emoji(e));
-    pick.setAttribute("aria-label", e);
-    pick.setAttribute("aria-pressed", String(e === icon));
-    return pick;
-  }));
+  const drawIcons = () => {
+    const now = element("span", "start-icon-now", emoji(icon));
+    icons.replaceChildren(now, badgePicker(icon, (e) => {
+      icon = e;
+      now.replaceChildren(emoji(e));
+    }));
+  };
   drawIcons();
   return {
     parts: [element("label", "", element("span", "", "Name"), name), element("div", "start-field", element("span", "", "Icon"), icons), element("label", "", element("span", "", "What is it in charge of?"), job), runs.part],
@@ -260,7 +263,7 @@ export class Projects {
     const about = !p.exists ? "Its folder is gone" : asks ? "Someone needs you" : busy ? `${busy} working` : count ? `${count} ${count === 1 ? "agent" : "agents"}` : "No agents yet";
     const one = card(folderFace(p.folder, this.host.icon(p.folder), p.name), p.name, about, () => { this.show(p.folder); });
     if (count) one.querySelector(".start-text")!.append(element("span", "faces", ...p.members.slice(0, 8).map((m) => {
-      const face = element("span", m.resting ? "rests" : "", m.icon);
+      const face = element("span", m.resting ? "rests" : "", drawBadge(m.icon));
       face.title = m.name;
       return face;
     })));
@@ -299,7 +302,7 @@ export class Projects {
       })));
     }
     if (others.length) {
-      parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...others.map((a) => card(emoji("💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
+      parts.push(element("h3", "", "Open chats"), element("div", "start-cards", ...others.map((a) => card(emoji(a.badge || "💭"), a.name || (a.title !== a.project && a.title) || "Chat", describe(a, Date.now()), () => this.host.open(a.session)))));
     }
     if (p.exists) parts.push(element("h3", "", "Just a chat, without a lasting job"), element("div", "start-cards", ...(Object.keys(PROGRAMS) as Program[]).map((id) => {
       const { name, about, hue: color, mark } = PROGRAMS[id];
@@ -364,7 +367,7 @@ export class Projects {
 
   /** Someone new, to fill in. `leading` when it was made to lead. */
   private newcomer(leading: () => void, drop: () => void): Newcomer {
-    const fields = aboutForm({ name: "", icon: ICONS[0], job: "", program: "" });
+    const fields = aboutForm({ name: "", icon: USUAL_ICON, job: "", program: "" });
     let role = "";
     const lead = leadChip(false, leading);
     const starts = element("div", "starts");
@@ -380,7 +383,7 @@ export class Projects {
         const now = fields.get();
         // What the user wrote themselves stays.
         const isOurs = (text: string, of: (r: Role) => string) => !text || roles.some((o) => of(o) === text);
-        fields.set({ ...now, icon: r?.icon ?? ICONS[0], name: isOurs(now.name, (o) => o.name) ? r?.name ?? "" : now.name, job: isOurs(now.job, (o) => o.about) ? r?.about ?? "" : now.job });
+        fields.set({ ...now, icon: r?.icon ?? USUAL_ICON, name: isOurs(now.name, (o) => o.name) ? r?.name ?? "" : now.name, job: isOurs(now.job, (o) => o.about) ? r?.about ?? "" : now.job });
       };
       starts.append(...[undefined, ...roles].map((r) => {
         const chip: HTMLButtonElement = button("start-chip", () => pick(r, chip), r ? `${r.icon} ${r.name}` : "From scratch");

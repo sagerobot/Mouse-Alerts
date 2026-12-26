@@ -262,6 +262,8 @@ free. Finished turns still pop a box; the user wants to be told.
   what is left after that is killed by pid, if that process still is the same one.
 - **Icons** (`icons.rs`): the user's choice (`icons` in the config, by git root), else `.mouse-alerts/icon.*`, which
   `drawer-guide.md` tells agents to put there and `watch` notices, else the icon file nearest the project's root, else the emoji of the title or initials.
+  That is one picture for the whole project. The badge in the corner is of one chat (`badge` in `looks.rs`) or the icon of a lasting agent. Our own
+  badges (`badges.ts`) are kept as an emoji with an invisible character behind it, so only ever add to the end of `JOBS`.
 - **Cache timer:** `Transcript::cache` reads the time and lifetime from the usage of the last answer. OMP can
   keep a cache alive for longer, so it is the least that is left.
 - **Keep warm** (`warm.rs`): asks the add-on over its listening line (`ReplyAnswer.warm`) for a question on the side:
@@ -273,7 +275,9 @@ free. Finished turns still pop a box; the user wants to be told.
 - **Sizes:** `--s` is the text, `--b` the bubbles, `--t` the small buttons and `--w` how wide the strip of bubbles is
   (`dock.css`). The chat uses the same ones, or its strip wouldn't fit over the dock.
 - **Stacks** (`stack.ts`, used by the dock and the chat): agents of one project share a spot, who needs the user on top.
-  Under the mouse they are laid out along the edge, over their neighbors, so nothing else moves. Laid out they keep their
+  Under the mouse they are laid out along the edge, and push those after them away (`makeRoom`). They stay so until the mouse leaves the row, and the ones
+  before them never move, except at the end of the screen. The first bubble has the same place spread out or stacked (`shift`). The window is longer by that (`over` in `dock_fit`), also past the screen. In a corner they lie over their neighbors.
+  With `dock_unfolded` (the arrows next to the gear) each has a spot of its own (`spots`), as far as they fit. Laid out they keep their
   order of appearance. Sub-agents have no bubble; they are in the line above the message field.
 - **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with
   `crates/transcript`, so they work for sessions that started before us, and cost the agent nothing. The

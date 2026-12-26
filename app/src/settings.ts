@@ -26,6 +26,7 @@ type Settings = {
   turns: boolean; lightOnBattery: boolean; mostJobs: string; mostGames: string; tellOdd: boolean; safety: boolean;
   dock: boolean;
   dockMessages: boolean;
+  dockUnfolded: boolean;
   pcAgent: boolean;
   dockHalves: string; halfFirst: string; halfSecond: string;
   curveStyle: Curves["style"]; curveShape: Curves["shape"]; curveSize: number; curvePull: number;
@@ -49,6 +50,7 @@ const CAMEL: Record<string, keyof Settings> = {
   turns: "turns", light_on_battery: "lightOnBattery", most_jobs: "mostJobs", most_games: "mostGames", tell_odd: "tellOdd", safety: "safety",
   dock: "dock",
   dock_messages: "dockMessages",
+  dock_unfolded: "dockUnfolded",
   pc_agent: "pcAgent",
   dock_halves: "dockHalves", half_first: "halfFirst", half_second: "halfSecond",
   curve_style: "curveStyle", curve_shape: "curveShape", curve_size: "curveSize", curve_pull: "curvePull",

@@ -117,6 +117,9 @@ pub struct Config {
     /// Show what agents say beside their bubble as they work, not only their answer to the user.
     #[serde(default = "default_dock")]
     pub dock_messages: bool,
+    /// Keep the agents of a project side by side, instead of stacked until the mouse is on them.
+    #[serde(default)]
+    pub dock_unfolded: bool,
     /// Show the agent that is there for the whole PC.
     #[serde(default = "default_dock")]
     pub pc_agent: bool,
@@ -478,6 +481,7 @@ impl Default for Config {
             alert_shortcut: default_alert_shortcut(),
             dock: default_dock(),
             dock_messages: default_dock(),
+            dock_unfolded: false,
             pc_agent: default_dock(),
             dock_halves: DockHalves::Edge,
             half_first: default_half_first(),

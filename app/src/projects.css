@@ -27,10 +27,10 @@
 .start-form :is(label, .start-field) > span { display: block; margin: 0 2px 4px; font-size: .9em; opacity: .7; }
 .start-form textarea { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; resize: vertical; }
 .start-form textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.start-icons { display: flex; flex-wrap: wrap; gap: 6px; }
-.start-icons button { padding: 2px; border: 2px solid transparent; border-radius: var(--shape); background: none; cursor: pointer; }
-.start-icons button[aria-pressed="true"] { border-color: var(--accent); }
-.start-icons .start-icon { width: 34px; height: 34px; font-size: 18px; }
+.start-icons { display: flex; align-items: flex-start; gap: 10px; }
+.start-icons .badge-picker { flex: 1; min-width: 0; }
+.start-icons .badge-list { max-height: 170px; }
+.start-icons .badge-picker input { margin-top: 6px; }
 .start-buttons { display: flex; gap: 8px; }
 .start-buttons button { padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; font: inherit; cursor: pointer; }
 .start-buttons .start-save { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }

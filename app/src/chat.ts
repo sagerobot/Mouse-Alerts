@@ -4,12 +4,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
 import { askedLine, renderAsked } from "./asked";
-import { catchUp, groups, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
+import { catchUp, groups as groupsOf, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
-import { applyLook, applyPlace, cacheLeft, doingNow, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Home, type Look, type View } from "./dock-ui";
+import { badgePicker } from "./badges";
+import { applyLook, applyPlace, badge, cacheLeft, doingNow, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Home, type Icon, type Look, type View } from "./dock-ui";
 import * as drafts from "./drafts";
 import { folderName, renderPast, titleOf, type Hit, type Past } from "./home";
-import { aboutForm, PEN, Projects } from "./projects";
+import { aboutForm, PEN, Projects, USUAL_ICON } from "./projects";
 import { panel, refreshSettings } from "./settings";
 import { openedIn, renderWorkBar, renderWorkPanel, workStamp } from "./work";
 import { folderIcon, icons, loadIcons, onIconChange } from "./icons";
@@ -20,7 +21,7 @@ import { pictureButton, readPicture } from "./picture";
 import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
-import { fanOut, groups as spots, renderStacks, stayInside } from "./stack";
+import { fannedIn, fanOut, groups, makeRoom as layOut, renderStacks, spots, type Reach } from "./stack";
 import { projectDrawer } from "./drawer";
 import { rightClickPastes } from "./paste";
 import { linkMenu } from "./link-menu";
@@ -53,7 +54,6 @@ const GUARD_MS = 600;
 const LEAVE_MS = 350;
 /** A chat smaller than this costs little to read again. */
 const LARGE_TOKENS = 30_000;
-const EMOJIS = ["🚀", "🎮", "🎨", "🎵", "🎬", "📷", "📚", "📝", "📅", "📦", "🔧", "🧪", "🐛", "🤖", "🧠", "💡", "⚡", "🔥", "🌙", "⭐", "🌍", "🏠", "🛏️", "🚗", "✈️", "💬", "📱", "🖥️", "🖱️", "🔔", "🔒", "💰", "🛒", "🍕", "🐱", "🐶", "🦊", "👻", "🎯", "❤️"];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const [talk, work, note, thumbs] = [$("talk"), $<HTMLDetailsElement>("work"), $("note"), $("thumbs")];
@@ -106,31 +106,82 @@ async function refresh(): Promise<void> {
     b.classList.toggle("picked", b.dataset.session === (isHome(view) ? agents.find((a) => homeOf(a) === view)?.session : session));
     b.addEventListener("contextmenu", () => bubbleMenu(b));
   }
-  const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)), state.update);
+  isUnfolded = !!state.unfolded;
+  const places = spots(agents, isUnfolded, most());
+  drawn = places.length;
+  stacked = groups(agents).length;
+  const isGrouped = stacked < agents.length;
+  const tools = renderTools((which) => (which === view ? tuck(true) : goHome(which)), state.update,
+    isGrouped ? { isOpen: isUnfolded, set: (value) => { invoke("set_setting", { key: "dock_unfolded", value }); } } : undefined);
   tools.querySelector(`[data-view="${view}"]`)?.classList.add("picked");
   const nav = $("agents");
-  const fanned = nav.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;
-  nav.replaceChildren(...renderStacks(agents, bubbles, fanned, session), tools);
-  nav.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
-  document.body.style.setProperty("--count", String(spots(agents).length));
-  uncover();
+  const fanned = fannedIn(nav);
+  nav.replaceChildren(...renderStacks(places, bubbles, fanned, session), tools);
+  document.body.style.setProperty("--count", String(places.length));
+  settle();
+  uncover(true);
   if (view === "new") projects.load();
 }
 
+let isUnfolded = false;
+/** How many places the bubbles have now. */
+let drawn = 0;
+/** And with all projects stacked. */
+let stacked = 0;
+/** How far the middle of the dock would be from that of the window then. */
+let dockAt = 0;
+/** How far the middle of the bubbles is from it. */
+let below = 0;
+const isFlat = () => document.body.classList.contains("flat");
+/** How far the strip of bubbles goes, from their middle. */
+function stripRoom(): Reach {
+  const half = (isFlat() ? innerWidth : innerHeight) / 2;
+  return [-half - below, half - below];
+}
+const scaleOf = (name: string) => parseFloat(document.documentElement.style.getPropertyValue(name)) || 1;
+/** How long a bubble is along the edge, and what else is in the strip. */
+const bubblePx = () => 54 * scaleOf("--bubble-scale");
+const othersPx = () => (isFlat() ? 129 : 67) * scaleOf("--button-scale") + 12;
+/** How many bubbles there is room for in it. */
+const most = () => Math.floor(((isFlat() ? innerWidth : innerHeight) - othersPx()) / bubblePx());
+
+/** Put the first bubble where the dock has it, as far as the window goes. */
+function settle(): void {
+  const HANDLE_PX = 18; // only the dock has one, at its end
+  const spare = Math.max(0, ((isFlat() ? innerWidth : innerHeight) - othersPx() - drawn * bubblePx()) / 2);
+  const wanted = dockAt + (drawn - stacked) * bubblePx() / 2 - HANDLE_PX * scaleOf("--button-scale") / 2;
+  below = Math.max(-spare, Math.min(spare, wanted));
+  document.body.style.setProperty("--below", `${below}px`);
+}
+
 /** The bubbles go before what is at the ends of their strip. */
-function uncover(): void {
+function uncover(isNew = false): void {
+  const [from, to] = layOut($("agents"), stripRoom(), isNew);
+  const middle = (isFlat() ? innerWidth : innerHeight) / 2 + below;
   const { classList } = document.body;
   classList.remove("tight", "tighter");
   const isCovered = () => {
-    const all = [...$("agents").children].map((e) => e.getBoundingClientRect());
     return [$("meters"), $("media")].map((e) => e.getBoundingClientRect())
-      .some((r) => r.width && all.some((b) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top));
+      .some((r) => r.width && middle + from < (isFlat() ? r.right : r.bottom) && middle + to > (isFlat() ? r.left : r.top));
   };
   for (const how of ["tight", "tighter"]) if (isCovered()) classList.add(how);
 }
-window.addEventListener("resize", uncover);
-$("agents").addEventListener("mouseover", (e) => fanOut($("agents"), (e.target as Element).closest(".agent")));
-$("agents").addEventListener("mouseleave", () => fanOut($("agents"), null));
+/** The strip got longer or shorter. */
+function refill(): void {
+  if (spots(agents, isUnfolded, most()).length !== drawn) return void refresh();
+  settle();
+  uncover();
+}
+window.addEventListener("resize", refill);
+function point(at: Element | null): void {
+  fanOut($("agents"), at, stripRoom());
+  uncover();
+}
+$("agents").addEventListener("mouseover", (e) => {
+  const at = (e.target as Element).closest(".agent");
+  if (at) point(at);
+});
+$("agents").addEventListener("mouseleave", () => point(null));
 
 /** Where the agent that stays is without a chat: `Home`. */
 const homeOf = (a: Agent | undefined): Home | undefined => (a?.pc ? "pc" : a?.crew ? `crew:${a.crew.id}` : undefined);
@@ -584,7 +635,7 @@ $("more").addEventListener("click", () => {
 function makeLasting(): void {
   const [which, folder] = [session, last?.folder];
   const agent = agents.find((a) => a.session === which);
-  const fields = aboutForm({ name: agent?.name ?? "", icon: "🤖", job: "", program: last?.agent ?? "omp" }, 3);
+  const fields = aboutForm({ name: agent?.name ?? "", icon: USUAL_ICON, job: "", program: last?.agent ?? "omp" }, 3);
   const form = Object.assign(document.createElement("form"), { className: "start-form" });
   const save = Object.assign(document.createElement("button"), { type: "submit", className: "start-save", textContent: "Make it lasting" });
   const buttons = Object.assign(document.createElement("div"), { className: "start-buttons" });
@@ -654,48 +705,78 @@ $("restyle").addEventListener("click", () => {
 function chooseLook(agent: Agent): void {
   const picker = lookPicker(agent, (error) => tell(error, true));
   const { crew } = agent;
-  const icon = crew ? [heading("Icon"), ...emojis((icon) => invoke("crew_icon", { id: crew.id, icon }))]
-    : agent.resting ? [] : [heading(agent.pc ? "Icon" : "Icon, for all chats of this project"), ...projectIcon(agent.session)];
-  if (crew && !agent.resting) icon.push(choice("Picture of the project…", "for all its bubbles", () => openSheet("Picture of the project", ...projectIcon(agent.session))));
-  openSheet(agent === agentHere() ? "Name, color and icon" : name(agent), picker, ...icon);
+  const parts: HTMLElement[] = [];
+  const failed = (error: unknown) => tell(String(error), true);
+  if (crew || !agent.pc) {
+    const save = (icon: string) => crew ? invoke("crew_icon", { id: crew.id, icon }) : invoke("set_chat_badge", { session: agent.session, badge: icon });
+    parts.push(heading("Badge: the small icon in the corner of this bubble only"), badgePicker(badge(agent), (icon) => { save(icon).catch(failed); }));
+    if (agent.badge) parts.push(choice("Without a badge of its own", "back to the letters", () => { save("").catch(failed); }));
+  }
+  if (!agent.resting) parts.push(choice(agent.pc ? "Its picture…" : "Picture of the project…", agent.pc ? "" : "the large one, the same on all its bubbles", () => projectPicture(agent)));
+  openSheet(agent === agentHere() ? "Name, color and icon" : name(agent), picker, ...parts);
   picker.querySelector("input")!.focus();
 }
 
 const heading = (textContent: string) => Object.assign(document.createElement("h3"), { textContent });
 
-/** Emoji to choose from, or to type. */
-function emojis(save: (emoji: string) => Promise<unknown>): HTMLElement[] {
-  const set = (emoji: string) => save(emoji).then(closeSheet, (error) => tell(String(error), true));
-  const grid = Object.assign(document.createElement("div"), { className: "emojis" });
-  grid.append(...EMOJIS.map((emoji) => {
-    const button = Object.assign(document.createElement("button"), { textContent: emoji });
-    button.addEventListener("click", () => { set(emoji); });
-    return button;
-  }));
-  const own = Object.assign(document.createElement("input"), { placeholder: "Another emoji, then Enter", maxLength: 12 });
-  own.addEventListener("keydown", (e) => { if (e.key === "Enter" && own.value.trim()) set(own.value.trim()); });
-  return [grid, own];
-}
-
-/** Everything the project of `which` can have on its bubbles. */
-function projectIcon(which: string): HTMLElement[] {
-  const save = (icon: string) => invoke("set_agent_icon", { session: which, icon });
-  const set = (icon: string) => save(icon).then(closeSheet, (error) => tell(String(error), true));
+/** What all bubbles of the project of `agent` have on them. Nothing changes before the user has seen it on them. */
+function projectPicture(agent: Agent): void {
+  const [which, mine] = [agent.session, agents.filter((a) => (agent.pc ? a.pc : !a.pc && a.project === agent.project))];
+  const all = agent.pc ? "" : mine.length === 1 ? "its bubble" : `all ${mine.length} bubbles`;
+  const preview = Object.assign(document.createElement("div"), { className: "preview" });
+  /** What is chosen, as it is saved, and how it looks. */
+  let next: { icon: string; look: Icon } | undefined;
+  const draw = () => {
+    preview.replaceChildren(...renderAgents(mine, Date.now(), () => {}, new Map(mine.map((a) => [a.session, next?.look ?? icons.get(a.session) ?? {}]))));
+    for (const b of preview.querySelectorAll("button")) b.tabIndex = -1;
+    use.disabled = !next;
+  };
+  const choose = (icon: string, look: Icon) => {
+    next = { icon, look };
+    draw();
+  };
+  const save = (icon: string) => invoke<string>("set_agent_icon", { session: which, icon });
+  const button = (textContent: string, act: () => void) => {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent });
+    b.addEventListener("click", act);
+    return b;
+  };
+  const use = button(agent.pc ? "Use it" : `Use it for ${all}`, async () => {
+    try {
+      const before = await save(next!.icon);
+      closeSheet();
+      tell(agent.pc ? "Its picture changed." : `The picture of ${agent.project} changed on ${all}.`);
+      const undo = button("Undo", () => { save(before).then(() => tell(""), (error) => tell(String(error), true)); });
+      undo.className = "undo";
+      note.append(undo);
+    } catch (error) {
+      tell(String(error), true);
+    }
+  });
   const file = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", hidden: true });
   file.addEventListener("cancel", () => { isBusy = false; });
   file.addEventListener("change", async () => {
     isBusy = false;
     try {
       const { bytes } = await readPicture(file.files![0]);
-      await set(await invoke<string>("save_icon", bytes));
+      const icon = await invoke<string>("save_icon", bytes);
+      choose(icon, { url: URL.createObjectURL(new Blob([bytes])) });
     } catch {
       tell("That isn't a picture this can use.", true);
     }
   });
-  return [...emojis(save), file, choice("Choose a picture…", "", () => {
+  const buttons = Object.assign(document.createElement("div"), { className: "sheet-buttons" });
+  buttons.append(use, button("Cancel", closeSheet));
+  const more = Object.assign(document.createElement("div"), { className: "sheet-buttons plain" });
+  more.append(button("Choose a picture…", () => {
     isBusy = true;
     file.click();
-  }), choice("Automatic", "the project's own icon, or its initials", () => { set(""); })];
+  }), button(agent.pc ? "Its usual one" : "The project's own icon", async () => {
+    choose("", await invoke<Icon | null>("own_icon", { session: which }).catch(() => null) ?? {});
+  }));
+  const about = Object.assign(document.createElement("p"), { textContent: agent.pc ? "" : `This changes ${all} of ${agent.project}. For a badge on one bubble, use the pencil beside its name.` });
+  openSheet(agent.pc ? "Its picture" : `Picture of ${agent.project}`, ...(agent.pc ? [] : [about]), preview, more, badgePicker(icons.get(which)?.emoji, (icon) => choose(icon, { emoji: icon })), file, buttons);
+  draw();
 }
 
 $("continue").addEventListener("click", () => { if (last?.folder) startOmp(last.folder, session); });
@@ -738,7 +819,7 @@ const isAtEnd = () => talk.scrollHeight - talk.scrollTop - talk.clientHeight < N
 
 function draw(): void {
   const follow = isAtEnd();
-  const all = groups(items);
+  const all = groupsOf(items);
   const start = all.findIndex((group) => group[0] === line);
   if (start >= 0) shown = Math.max(shown, all.length - start);
   show(list, all.slice(-shown), handlers);
@@ -905,7 +986,7 @@ function goToGoal(start: string): void {
   goal = undefined;
   const item = items.filter((i) => i.who !== "step" && i.text.startsWith(start)).at(-1);
   if (!item) return;
-  const all = groups(items);
+  const all = groupsOf(items);
   shown = Math.max(shown, all.length - all.findIndex((group) => group.includes(item)));
   draw();
   const message = said().find((m) => m.group!.includes(item));
@@ -1320,9 +1401,10 @@ async function pop(): Promise<void> {
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.toggle("popped", isOut)));
 }
 
-/** Keep the bubbles where the dock is: `below` the middle of the window. */
-function level(below: number): void {
-  document.body.style.setProperty("--below", `${below}px`);
+/** Keep the bubbles where the dock is: its middle, with all projects stacked, is `by` below that of the window. */
+function level(by: number): void {
+  dockAt = by;
+  refill();
 }
 
 for (const edge of document.querySelectorAll<HTMLElement>(".edge")) {
@@ -1376,6 +1458,7 @@ listen<boolean>("ma://chat-away", async ({ payload: byUser }) => {
     if (!isBack) isLeaving = true; // it stays, until the mouse leaves it
   } else if (!isPinned) tuck(false);
 });
+listen<number>("ma://level", ({ payload }) => level(payload));
 listen("ma://chat-tuck", () => tuck(true));
 listen("ma://chat", pop);
 onIconChange(refresh);

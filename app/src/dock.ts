@@ -3,13 +3,13 @@ import "./dock.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showMarkdown } from "./markdown";
-import { fan } from "./fan";
+import { fan, MOST } from "./fan";
 import { applyLook, applyPlace, dragOrClick, name, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
 import { icons, loadIcons, onIconChange } from "./icons";
 import { halfAt, inOrder, onCard, shown as shownHalves, SHOWS_NAMES, type Half, type Halves, type Shows } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
-import { fanOut, renderStacks, stayInside } from "./stack";
+import { fannedIn, fanOut, groups, makeRoom, movedBy, renderStacks, spots, type Reach } from "./stack";
 import { ENDS_PX, feel, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves, showSwells, swells, talks, tipOf, wake, type Area } from "./swell";
 import * as drafts from "./drafts";
 import { lookPicker } from "./look-picker";
@@ -134,8 +134,38 @@ document.addEventListener("click", (e) => {
   if (session) open(session);
 });
 
+/** Where along the edge both the window and the screen are, from the middle of the dock. */
+let room: Reach = [-Infinity, Infinity];
+
+/** How much longer the row is than with all projects stacked. Its first bubble stays where it is then, so its middle moves by half. */
+function longer(): number {
+  const stacks = [...dock.querySelectorAll<HTMLElement>(".stack")];
+  return isIn("corner") || !stacks.length ? 0 : (stacks.length - groups(agents).length) * (isIn("flat") ? stacks[0].offsetWidth : stacks[0].offsetHeight);
+}
+/** By how much the window has its middle moved for that. */
+let shifted = 0;
+
+/** How many bubbles there is room for along the edge. */
+function most(): number {
+  if (isIn("corner")) return MOST;
+  const size = (name: string) => parseFloat(document.documentElement.style.getPropertyValue(name)) || 1;
+  const [whole, others] = isIn("flat") ? [screen.availWidth, 147] : [screen.availHeight, 85]; // the buttons and the handle
+  return Math.floor((whole - others * size("--button-scale") - 12) / (54 * size("--bubble-scale")));
+}
+
 /** Make the window fit what the page shows, or is about to show. */
-function fit(): Promise<unknown> {
+async function fit(): Promise<void> {
+  const shift = longer() / 2;
+  // Until the window has moved, the page makes up for it.
+  if (roomy && shift !== shifted) dock.style[isIn("flat") ? "marginLeft" : "marginTop"] = `${shift - shifted}px`;
+  shifted = shift;
+  const ends = await fitWindow();
+  dock.style.margin = "";
+  if (ends) room = [-ends[0], ends[1]];
+  makeRoom(dock, room);
+}
+
+function fitWindow(): Promise<[number, number] | null> {
   const swelling = roomFor(agents);
   const [width, height] = [dock.offsetWidth, dock.offsetHeight];
   const [beside, tall] = [CARD_PX * scale, CARD_MAX_PX * scale];
@@ -146,14 +176,15 @@ function fit(): Promise<unknown> {
   tuckedClicks();
   if (isIn("corner")) {
     const small = swelling ? REACH_PX : EDGE_CORNER_PX;
-    return invoke("dock_fit", roomy ? { width: width + beside, height: Math.max(height, tall), room: 0 } : { width: small, height: small, room: 0 });
+    return invoke("dock_fit", roomy ? { width: width + beside, height: Math.max(height, tall), long: 0, room: 0, shift: 0, over: 0 } : { width: small, height: small, long: 0, room: 0, shift: 0, over: 0 });
   }
+  // Laying out all stacks pushes the others away by this much.
+  const over = roomy ? [...dock.querySelectorAll<HTMLElement>(".many")].reduce((sum, s) => sum + (s.children.length - 1) * (isIn("flat") ? s.offsetWidth : s.offsetHeight), 0) : 0;
+  const along = { long, shift: shifted, over };
   if (isIn("flat")) {
-    const room = Math.max(long, beside);
-    return invoke("dock_fit", { width: roomy ? room : long, height: roomy ? height + tall : tucked, room });
+    return invoke("dock_fit", { width: roomy ? Math.max(long, beside) : long, height: roomy ? height + tall : tucked, room: Math.max(long - 2 * shifted, beside), ...along });
   }
-  const room = Math.max(long, tall);
-  return invoke("dock_fit", { width: roomy ? width + beside : tucked, height: roomy ? room : long, room });
+  return invoke("dock_fit", { width: roomy ? width + beside : tucked, height: roomy ? Math.max(long, tall) : long, room: Math.max(long - 2 * shifted, tall), ...along });
 }
 
 /** In a corner the bubbles fan out around it. */
@@ -179,13 +210,16 @@ async function refresh(): Promise<void> {
   applyLook(state);
   setCurves(state.curves);
   applyPlace(state.place);
-  const fanned = dock.querySelector<HTMLElement>(".fanned .agent")?.dataset.session;
+  const fanned = fannedIn(dock);
   for (const old of dock.querySelectorAll(".stack, .tools")) old.remove();
   // The card stays put, or its field would lose the keyboard.
-  card.before(...renderStacks(agents, renderAgents(agents, Date.now(), open, icons), fanned), renderTools((view) => { invoke("chat_home", { view }); }, state.update));
+  const isGrouped = groups(agents).some((g) => g.length > 1);
+  card.before(...renderStacks(spots(agents, state.unfolded, most()), renderAgents(agents, Date.now(), open, icons), fanned),
+    renderTools((view) => { invoke("chat_home", { view }); }, state.update,
+      isGrouped ? { isOpen: !!state.unfolded, set: (value) => { invoke("set_setting", { key: "dock_unfolded", value }); } } : undefined));
   loadIcons(agents.map((a) => a.session), refresh);
   arrange();
-  dock.querySelectorAll<HTMLElement>(".fanned").forEach(stayInside);
+  makeRoom(dock, room, true);
   showCard();
   await fit();
   showSwells(agents, dock, {
@@ -287,13 +321,16 @@ function showCard(): void {
   const stack = bubble.parentElement!;
   const [index, back] = stack.classList.contains("fanned") ? [Number(bubble.style.getPropertyValue("--at")), parseFloat(stack.style.getPropertyValue("--back")) || 0] : [0, 0];
   const steps = (isIn("corner") && isIn("bottom") ? -index : index) + .5;
-  const middle = start + back + (flat ? stack.offsetLeft + stack.offsetWidth * steps : stack.offsetTop + stack.offsetHeight * steps);
+  const middle = start + back + movedBy(dock, bubble) + (flat ? stack.offsetLeft + stack.offsetWidth * steps : stack.offsetTop + stack.offsetHeight * steps);
   const long = flat ? card.offsetWidth : card.offsetHeight;
-  const most = (flat ? window.innerWidth : window.innerHeight) - long;
+  // The window can reach past the screen.
+  const whole = flat ? window.innerWidth : window.innerHeight;
+  const center = start + (flat ? home.width : home.height) / 2;
+  const [first, last] = isIn("corner") ? [0, whole - long] : [Math.max(0, center + room[0]), Math.min(whole, center + room[1]) - long];
   // In a corner, on the side of its bubble where the arc has no others.
   const before = isIn("corner") ? (isIn("bottom") ? long - TAIL_PX : TAIL_PX) : long / 2;
   const edge = flat ? "left" : "top";
-  const at = Math.max(0, Math.min(isOver ? parseFloat(card.style[edge]) + start : middle - before, most)); // not from under the mouse, unless it no longer fits
+  const at = Math.max(first, Math.min(isOver ? parseFloat(card.style[edge]) + start : middle - before, last)); // not from under the mouse, unless it no longer fits
   Object.assign(card.style, { left: "", right: "", top: "", [edge]: `${at - start}px` });
   if (isIn("corner")) {
     const far = isIn("right") ? dock.offsetWidth - stack.offsetLeft : stack.offsetLeft + stack.offsetWidth;
@@ -331,13 +368,13 @@ const halfUnder = (e: MouseEvent, bubble: HTMLElement) =>
   halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY);
 dock.addEventListener("mouseover", (e) => {
   if ((e.target as Element).closest(".tools") && !jotting && !isPeeking()) {
-    fanOut(dock, null);
+    if (isIn("corner")) fanOut(dock, null, room);
     return lookAt(undefined);
   }
   const bubble = bubbleAt(e);
   if (!bubble || jotting) return;
   if (isPeeking()) comeOut();
-  fanOut(dock, bubble);
+  fanOut(dock, bubble, room);
   if (bubble.dataset.session !== looking) turnTo(halfUnder(e, bubble) ?? half);
   lookAt(bubble.dataset.session);
 });
@@ -477,7 +514,7 @@ async function peekAlone(which: Peek): Promise<void> {
   if (peek !== which) return;
   toSwells(isIn("out"));
   document.body.classList.remove("out");
-  fanOut(dock, null);
+  fanOut(dock, null, room);
   lookAt(which.session);
   document.body.classList.add("peeking");
   talks(which.session);
@@ -652,7 +689,7 @@ function away(): void {
   toSwells(true);
   document.body.classList.remove("out");
   wake();
-  fanOut(dock, null);
+  fanOut(dock, null, room);
   lookAt(undefined);
 }
 
@@ -710,7 +747,9 @@ async function drag(x: number, y: number): Promise<void> {
   isMoving = true;
   if (off === undefined) {
     const all = dock.getBoundingClientRect();
-    off = isIn("corner") ? 0 : isIn("flat") ? x - all.x - all.width / 2 : y - all.y - all.height / 2;
+    const moved = movedBy(dock, document.elementFromPoint(x, y)); // it goes back to its place
+    off = isIn("corner") ? 0 : (isIn("flat") ? x - all.x - all.width / 2 : y - all.y - all.height / 2) - moved + shifted;
+    fanOut(dock, null, room);
     document.body.classList.add("dragging");
     lookAt(undefined);
   }
@@ -719,7 +758,7 @@ async function drag(x: number, y: number): Promise<void> {
     const was = [isIn("flat"), isIn("corner"), isIn("right"), isIn("bottom")].join();
     applyPlace(place);
     if (was !== [isIn("flat"), isIn("corner"), isIn("right"), isIn("bottom")].join()) {
-      off = 0; // the spot they hold is somewhere else now
+      off = isIn("corner") ? 0 : shifted; // the spot they hold is somewhere else now
       arrange();
       await fit();
     }

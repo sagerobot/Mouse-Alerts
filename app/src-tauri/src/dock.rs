@@ -69,8 +69,14 @@ pub enum Unpark {
 #[derive(Default)]
 struct Window {
     size: (f64, f64),
-    /// How long it is along its edge at the most: it stays far enough from the corners to grow in place.
+    /// How long the row of bubbles is.
+    long: f64,
+    /// How long it is along its edge with all projects stacked, at the most: it stays far enough from the corners to grow in place.
     room: f64,
+    /// How much further along its middle is now, so that its first bubble stays where it is with all of them stacked.
+    shift: f64,
+    /// How far it goes on at both ends, also past those of the screen: for bubbles that make room for others.
+    over: f64,
 }
 
 #[derive(Default)]
@@ -543,6 +549,7 @@ pub fn dock_state(app: AppHandle) -> Value {
         "buttonScale": cfg.button_scale,
         "voice": crate::voice::is_on(&cfg),
         "reduceMotion": cfg.reduce_motion,
+        "unfolded": cfg.dock_unfolded,
         "halves": cfg.dock_halves,
         "halfShows": [cfg.half_first, cfg.half_second],
         "curves": cfg.curves,
@@ -555,16 +562,21 @@ pub fn shift_held() -> bool {
     foreground::shift_held()
 }
 
-/// The page is `width` by `height` CSS px now, and never longer along its edge than `room`.
+/// The page is `width` by `height` CSS px now, with `over` more at both ends. The rest is as in [`Window`].
+/// Returns how far it reaches from its middle to either side on the screen.
 #[tauri::command]
-pub fn dock_fit(app: AppHandle, width: f64, height: f64, room: f64) {
+pub fn dock_fit(app: AppHandle, width: f64, height: f64, long: f64, room: f64, shift: f64, over: f64) -> Option<(f64, f64)> {
     {
         let dock = app.state::<Dock>();
         let mut window = dock.window.lock().unwrap();
-        (window.size, window.room) = ((width, height), room);
+        *window = Window { size: (width, height), long, room, shift, over };
     }
-    place(&app);
+    let ends = place(&app);
     refresh_visibility(&app);
+    if app.state::<Dock>().popped.load(Ordering::Relaxed) {
+        crate::chat::level_with_dock(&app);
+    }
+    ends
 }
 
 /// How near a corner the mouse has to be for the dock to go in it, in CSS px.
@@ -622,15 +634,28 @@ pub fn home(app: &AppHandle) -> Option<(tauri::Monitor, DockPlace)> {
     })
 }
 
+/// The middle of what is at `y` along an edge of length `whole`, where one of `longest` also fits.
+fn middle(whole: u32, y: f64, longest: u32) -> i32 {
+    let half = longest.min(whole) as i32 / 2;
+    ((whole as f64 * y) as i32).clamp(half, whole as i32 - half)
+}
+
+/// Where the row of bubbles has its middle: `shift` from where it would be, as far as one of `long` is on the screen.
+fn shifted(middle: i32, shift: i32, long: u32, whole: u32) -> i32 {
+    let half = long.min(whole) as i32 / 2;
+    (middle + shift).clamp(half, whole as i32 - half)
+}
+
+/// By how much that is, in CSS px.
+pub fn shift(app: &AppHandle) -> f64 {
+    app.state::<Dock>().window.lock().unwrap().shift
+}
+
 /// The top left corner of a `size` window at `place` in `area`. One of `longest` along that edge also fits
 /// around the same middle.
 pub fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), place: &DockPlace, size: PhysicalSize<u32>, longest: u32) -> PhysicalPosition<i32> {
     let (at, whole) = area;
-    let along = |size: u32, whole: u32| {
-        let half = longest.max(size).min(whole) as i32 / 2;
-        let middle = ((whole as f64 * place.y) as i32).clamp(half, whole as i32 - half);
-        (middle - size as i32 / 2).max(0)
-    };
+    let along = |size: u32, whole: u32| (middle(whole, place.y, longest.max(size)) - size as i32 / 2).max(0);
     let side = if place.right { whole.width as i32 - size.width as i32 } else { 0 };
     let lowest = whole.height as i32 - size.height as i32;
     let (x, y) = match place.shape {
@@ -642,14 +667,48 @@ pub fn beside(area: (PhysicalPosition<i32>, PhysicalSize<u32>), place: &DockPlac
     PhysicalPosition::new(at.x + x, at.y + y)
 }
 
-fn place(app: &AppHandle) {
-    let ((width, height), room) = {
+fn place(app: &AppHandle) -> Option<(f64, f64)> {
+    let ((width, height), long, room, shift, over) = {
         let dock = app.state::<Dock>();
         let window = dock.window.lock().unwrap();
-        (window.size, window.room)
+        (window.size, window.long, window.room, window.shift, window.over)
     };
-    let Some(win) = app.get_webview_window(LABEL) else { return };
-    put(app, &win, |_| (width, height), room);
+    let win = app.get_webview_window(LABEL)?;
+    let (monitor, place) = home(app)?;
+    let (area, scale) = (monitor.work_area(), monitor.scale_factor());
+    let px = |css: f64| (css * scale).ceil() as u32;
+    let mut size = PhysicalSize::new(px(width), px(height));
+    let mut at = beside((area.position, area.size), &place, size, 0);
+    let along = |size: u32, whole: u32| {
+        let size = size + 2 * px(over);
+        (shifted(middle(whole, place.y, px(room)), (shift * scale).round() as i32, px(long), whole) - size as i32 / 2, size)
+    };
+    let (from, whole) = match place.shape {
+        DockShape::Corner => (at.y - area.position.y, area.size.height),
+        DockShape::Top | DockShape::Bottom => {
+            let from;
+            (from, size.width) = along(size.width, area.size.width);
+            at.x = area.position.x + from;
+            (from, area.size.width)
+        }
+        DockShape::Side => {
+            let from;
+            (from, size.height) = along(size.height, area.size.height);
+            at.y = area.position.y + from;
+            (from, area.size.height)
+        }
+    };
+    let long = if matches!(place.shape, DockShape::Top | DockShape::Bottom) { size.width } else { size.height };
+    let _ = win.set_position(at); // first: a new monitor can resize it
+    let _ = win.set_size(size);
+    let (before, after) = on_screen(from as f64, long as f64, whole as f64);
+    Some((before / scale, after / scale))
+}
+
+/// How much of a window `long` that begins at `from` is on a screen of size `whole`, before and after its middle.
+fn on_screen(from: f64, long: f64, whole: f64) -> (f64, f64) {
+    let middle = from + long / 2.0;
+    (middle.min(long / 2.0), (whole - middle).min(long / 2.0))
 }
 
 /// Where a window belongs that sits where the dock does. `size` gets that of the monitor; all in CSS px.
@@ -1032,6 +1091,15 @@ mod tests {
         assert_eq!(beside(area, &at(DockShape::Top, false, 0.5), row, 0), PhysicalPosition::new(4320, -200));
         assert_eq!(beside(area, &at(DockShape::Bottom, false, 1.0), row, 0), PhysicalPosition::new(5200, 3580));
         assert_eq!(beside(area, &at(DockShape::Corner, true, 1.0), row, 900), PhysicalPosition::new(5200, 3580));
+    }
+
+    #[test]
+    fn the_first_bubble_stays_when_a_project_is_spread_out() {
+        let top = |y, long: u32, shift| shifted(middle(1440, y, 560), shift, long, 1440) - long as i32 / 2;
+        assert_eq!(top(0.5, 400, 0), 520);
+        assert_eq!(top(0.5, 616, 108), 520);
+        assert_eq!(top(1.0, 616, 108), 1440 - 616); // at the end of the screen it is as near as it gets
+        assert_eq!(top(0.5, 2000, 800), -280); // the row knows what fits, so this is only not to crash
     }
 
     #[test]

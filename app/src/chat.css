@@ -6,6 +6,8 @@ button { font: inherit; color: inherit; }
 /* The bubbles, just where the dock has them. */
 nav { z-index: 1; max-height: 100%; margin-top: var(--below, 0px); }
 .instant :is(.stack, .agent) { transition: none; }
+.popped :is(.stack, .tools) { transition: var(--give); }
+.popped .agent { transition: transform 220ms cubic-bezier(.2, 1.2, .4, 1); }
 nav .picked .face { outline: 2px solid var(--ma-fg); outline-offset: 2px; }
 
 /* The strip behind them grows into the chat, and shrinks back into it. The end is wider than the panel, for its shadow. */
@@ -226,9 +228,19 @@ textarea:disabled ~ .attach { visibility: hidden; }
 #sheet .jotted:not(:empty) { margin-bottom: 6px; }
 #sheet .jotted.failed { color: var(--ma-danger); opacity: 1; }
 #name.tinted { color: color-mix(in srgb, hsl(var(--tint-hue) 85% 66%) 80%, var(--ma-fg)); }
-.emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); padding: 0 6px; }
-.emojis button { padding: 5px 0; border: 0; border-radius: var(--r-s); background: none; font-size: 1.5em; cursor: pointer; }
-.emojis button:hover { background: color-mix(in srgb, var(--ma-fg) 12%, transparent); }
+#sheet .badge-picker { padding: 2px 10px 0; }
+#sheet .badge-picker input { width: 100%; margin: 6px 0 8px; }
+/* The bubbles as they will be. */
+.preview { display: flex; flex-wrap: wrap; margin: 2px 6px; }
+.preview .agent { cursor: default; }
+.preview .agent:hover .face { scale: 1; }
+.sheet-buttons { display: flex; gap: 8px; margin: 4px 10px 6px; }
+.sheet-buttons button { padding: 7px 14px; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; cursor: pointer; }
+.sheet-buttons:not(.plain) button:first-child { border-color: transparent; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.sheet-buttons button:disabled { opacity: .45; cursor: default; }
+.sheet-buttons button:hover:not(:disabled) { filter: brightness(1.15); }
+#sheet p { margin: 2px 12px 8px; font-size: .9em; opacity: .75; }
+#note .undo { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; text-decoration: underline; }
 
 /* What it asks. */
 #started { display: flex; align-items: center; gap: 12px; margin: 8px 16px 4px; padding: 8px 8px 8px 14px; border: 1px solid var(--line); border-radius: var(--r-m); }

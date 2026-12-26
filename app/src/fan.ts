@@ -9,6 +9,8 @@ const EDGE = 31;
 const SMALLEST = 110;
 const LARGEST = 296;
 const RING = 62;
+/** How many fit, all arcs together. */
+export const MOST = 18;
 
 /** The angle that an arc of radius `r` starts at, for its first bubble to stay on the screen. */
 const start = (r: number) => Math.asin(EDGE / r);

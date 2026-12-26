@@ -6,7 +6,8 @@ import { HUES } from "./swell";
 
 /** A field for the name and a row of colors for `agent`. What is picked is there at once. */
 export function lookPicker(agent: Agent, failed: (error: string) => void): HTMLElement {
-  let look = { name: agent.name ?? "", tint: agent.tint ?? null };
+  // Without the icon of a lasting agent, which is picked apart from it.
+  let look = { name: agent.crew?.name ?? agent.name ?? "", tint: agent.tint ?? null };
   const save = (change: Partial<typeof look>) => {
     look = { ...look, ...change };
     draw();

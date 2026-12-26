@@ -1,3 +1,4 @@
+import { drawBadge } from "./badges";
 import { opening, outcome } from "./gist";
 import type { Curves } from "./swell";
 
@@ -9,6 +10,8 @@ export type Agent = {
   /** What the user calls it, and the color they gave it: a hue. */
   name?: string | null;
   tint?: number | null;
+  /** What the user put at the bottom left of its bubble. A lasting agent has its icon there. */
+  badge?: string | null;
   doing: "working" | "asking" | "done" | "stopped";
   /** When it started doing that, in ms since 1970. */
   since: number;
@@ -74,12 +77,15 @@ export function name(a: Agent): string {
   return title && title !== a.project ? `${a.project} · ${title}` : a.project;
 }
 
-const EMOJI = /^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*/u;
+const EMOJI = /^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*[\u{E0100}-\u{E01EF}]?/u; // the last one: `kept` in `badges.ts`
 
-/** What goes on its bubble: the emoji its name starts with, else the project's initials. */
+/** What tells it from others of its project: what the user chose, else the emoji its name starts with. */
+export const badge = (a: Agent) => a.badge || called(a).trim().match(EMOJI)?.[0];
+
+/** What goes on its bubble: its badge, else the project's initials. */
 export function face(a: Agent): string {
-  const emoji = called(a).trim().match(EMOJI);
-  if (emoji) return emoji[0];
+  const own = badge(a);
+  if (own) return own;
   const words = a.project.match(/[\p{L}\p{N}]+/gu) ?? ["?"];
   return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join("")).toUpperCase();
 }
@@ -115,17 +121,18 @@ function calling(a: Agent, now: number): number | undefined {
 }
 
 function faceOf(a: Agent, icon: Icon | undefined): HTMLElement {
-  const text = icon?.emoji ?? face(a);
+  const own = badge(a);
+  // Chats of one project share its picture; the badge tells them apart.
+  const tag = own ? [element("span", "tag", drawBadge(own))] : [];
   if (!icon?.url) {
-    const bubble = element("span", "face", text);
+    const text = icon?.emoji ?? face(a);
+    const bubble = element("span", "face", drawBadge(text), ...(icon?.emoji ? tag : []));
     bubble.classList.toggle("emoji", /\p{Extended_Pictographic}/u.test(text));
     return bubble;
   }
   const img = Object.assign(document.createElement("img"), { src: icon.url, alt: "", draggable: false });
   if (icon.crop) img.style.setProperty("object-view-box", icon.crop);
-  // Two chats of one project share its picture; the emoji of the title tells them apart.
-  const emoji = called(a).trim().match(EMOJI);
-  return element("span", "face picture-face", img, ...(emoji ? [element("span", "tag", emoji[0])] : []));
+  return element("span", "face picture-face", img, ...tag);
 }
 
 /** A bubble for each agent. Everything an agent wrote goes in as text, never as HTML. */
@@ -172,7 +179,20 @@ const TOOLS: [View, string, string][] = [
   ["settings", "Settings", `<g transform="translate(.7 .7) scale(.775)"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></g>`],
 ];
 
-export function renderTools(open: (view: View) => void, update?: string | null): HTMLElement {
+/** Lays the bubbles of each project side by side for good, or stacks them. */
+function foldButton(isOpen: boolean, set: (isOpen: boolean) => void): HTMLElement {
+  const button = element("button", "tool fold");
+  button.title = isOpen ? "Stack the bubbles of a project" : "Keep the bubbles of a project spread out";
+  button.setAttribute("aria-label", "Keep the bubbles of a project spread out");
+  button.setAttribute("aria-pressed", String(isOpen));
+  const shape = isOpen ? "M6.5 3.5 10 7l3.5-3.5M6.5 16.5 10 13l3.5 3.5" : "M6.5 7 10 3.5 13.5 7M6.5 13l3.5 3.5 3.5-3.5";
+  button.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${shape}"/></svg>`;
+  button.addEventListener("click", () => set(!isOpen));
+  return button;
+}
+
+/** `fold`: whether they are laid out for good, when there are any to lay out. */
+export function renderTools(open: (view: View) => void, update?: string | null, fold?: { isOpen: boolean; set(isOpen: boolean): void }): HTMLElement {
   return element("div", "tools", ...TOOLS.map(([view, name, shape]) => {
     const label = view === "settings" && update ? `Settings: version ${update} is ready to install` : name;
     const button = element("button", "tool");
@@ -182,7 +202,7 @@ export function renderTools(open: (view: View) => void, update?: string | null):
     button.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">${shape}</svg>`;
     button.addEventListener("click", () => open(view));
     return button;
-  }));
+  }), ...(fold ? [foldButton(fold.isOpen, fold.set)] : []));
 }
 
 /** Where the dock is: `shown` in `dock.rs`. Null: nowhere special, so on the left. */
@@ -193,6 +213,8 @@ const SPIN_MS = 1200;
 
 /** How everything looks, from `dock_state`. */
 export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean; curves?: Curves;
+  /** The bubbles of a project lie side by side for good. */
+  unfolded?: boolean;
   /** The version that can be installed. */
   update?: string | null };
 

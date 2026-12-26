@@ -79,6 +79,7 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "answer_from_box"         => { if let Some(b) = value.as_bool() { cfg.answer_from_box = b; } }
         "alert_shortcut"          => { if let Some(s) = value.as_str()  { cfg.alert_shortcut = s.to_string(); } }
         "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
+        "dock_unfolded"           => { if let Some(b) = value.as_bool() { cfg.dock_unfolded = b; } }
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
         "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
@@ -153,6 +154,7 @@ pub fn get_settings(app: tauri::AppHandle, state: tauri::State<AppState>) -> Val
         "alertShortcut": cfg.alert_shortcut,
         "dock": cfg.dock,
         "dockMessages": cfg.dock_messages,
+        "dockUnfolded": cfg.dock_unfolded,
         "pcAgent": cfg.pc_agent,
         "dockHalves": cfg.dock_halves,
         "halfFirst": cfg.half_first,
@@ -226,7 +228,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "pc_agent" | "dock_halves" | "half_first" | "half_second" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
+    if matches!(key.as_str(), "dock" | "dock_unfolded" | "pc_agent" | "dock_halves" | "half_first" | "half_second" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" || key == "turns" {

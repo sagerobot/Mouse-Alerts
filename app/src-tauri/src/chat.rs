@@ -341,6 +341,25 @@ pub fn chat_resized(app: AppHandle) {
     crate::settings_window::persist(&app.state::<AppState>().config.lock().unwrap());
 }
 
+/// Where the dock has its middle, with all projects stacked: the page knows how much longer its own row is.
+fn find_level(app: &AppHandle, win: &WebviewWindow) {
+    // Without a dock (switched off), the bubbles are in the middle.
+    let level = match app.get_webview_window(crate::dock::LABEL) {
+        Some(dock) => middle(&dock, is_flat(app)).map(|at| at - crate::dock::shift(app) * dock.scale_factor().unwrap_or(1.0)),
+        None => middle(win, is_flat(app)),
+    };
+    if let Some(level) = level {
+        *app.state::<Chats>().level.lock().unwrap() = level;
+    }
+}
+
+/// The dock changed while the chat is out in its place.
+pub fn level_with_dock(app: &AppHandle) {
+    let Some(win) = app.get_webview_window(LABEL) else { return };
+    find_level(app, &win);
+    let _ = app.emit_to(LABEL, "ma://level", below(app, &win));
+}
+
 /// The page is ready to come out of the edge, over the dock. Returns [`below`].
 #[tauri::command]
 pub fn chat_pop(app: AppHandle) -> f64 {
@@ -349,11 +368,7 @@ pub fn chat_pop(app: AppHandle) -> f64 {
         *app.state::<Chats>().before.lock().unwrap() = foreground::foreground_window_handle();
         place(&app);
     }
-    // Without a dock (switched off), the bubbles are in the middle.
-    let dock = app.get_webview_window(crate::dock::LABEL).unwrap_or_else(|| win.clone());
-    if let Some(level) = middle(&dock, is_flat(&app)) {
-        *app.state::<Chats>().level.lock().unwrap() = level;
-    }
+    find_level(&app, &win);
     let below = below(&app, &win);
     let _ = win.show();
     let _ = win.set_always_on_top(true);

@@ -8,12 +8,12 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .right .dock { --out: 1; left: auto; right: 0; }
 
 /* Where an agent sits. Those of one project share it: one on top, and the mouse lays them out along the edge. */
-.stack { position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); transform: var(--away); transition: transform 180ms ease-in; }
-:is(.out .stack, .peeking .stack:has(.looking)) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms); }
+.stack { position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); transform: var(--away); --give: translate 220ms cubic-bezier(.2, 1.2, .4, 1); transition: transform 180ms ease-in, var(--give); }
+:is(.out .stack, .peeking .stack:has(.looking)) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms), var(--give); }
 .stack .agent { position: absolute; left: 0; top: 0; }
 /* One with a swell begins as a drop of its color in the tip of that (`--away`, from `toSwells`), and shows its face as it grows. */
-.swelled { opacity: 0; transition: transform 200ms ease-in, opacity 0s 200ms; }
-:is(.out .swelled, .peeking .swelled:has(.looking)) { opacity: 1; transition: transform 380ms cubic-bezier(.3, 1.25, .5, 1), opacity 0s; }
+.swelled { opacity: 0; transition: transform 200ms ease-in, opacity 0s 200ms, var(--give); }
+:is(.out .swelled, .peeking .swelled:has(.looking)) { opacity: 1; transition: transform 380ms cubic-bezier(.3, 1.25, .5, 1), opacity 0s, var(--give); }
 .swelled .waits .face::before { content: ""; position: absolute; z-index: 1; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) 85% 66%); pointer-events: none; transition: opacity 90ms; }
 :is(.out, .peeking) .swelled .waits .face::before { opacity: 0; transition: opacity 220ms 130ms; }
 .swelled .agent > :not(.face), .swelled .agent:where(:not(.waits)) > .face { opacity: 0; transition: opacity 90ms, scale 120ms; }
@@ -27,6 +27,12 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .fanned::before { inset: var(--back, 0px) calc(2px * var(--b)) auto; height: calc(var(--n) * 54px * var(--b)); opacity: 1; }
 .fanned .agent { transform: translateY(calc(var(--at) * 54px * var(--b) * var(--dir) + var(--back, 0px))); }
 .many.fanned .under .face { filter: none; }
+/* Laid out for good, each has a place of its own, and what holds a project together goes on from one to the next. */
+.kin::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(2px * var(--b)); box-sizing: border-box; border: 0 solid var(--ma-line, rgba(128, 128, 128, .3)); border-width: 0 1px; background: var(--ma-bg-solid); opacity: 0; pointer-events: none; transition: opacity 150ms; }
+.out .kin::before { opacity: 1; }
+.kin.first::before { border-top-width: 1px; border-radius: 20px 20px 0 0; }
+.kin.last::before { border-bottom-width: 1px; border-radius: 0 0 20px 20px; }
+.settling :is(.stack, .tools, .agent) { transition: none !important; }
 .peeking .many .agent:not(.looking) { opacity: 0; }
 .peeking .many .looking { transform: none; }
 .right .many { --lean: -1; }
@@ -148,13 +154,14 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .jot div.looks, .jot .looks div { margin-top: 0; opacity: 1; }
 .jot div.looks:not(:empty) { margin-top: 12px; }
 
-[data-still] :is(.stack, .stack::before, .agent, .agent > *, .face::before, .card) { transition: none !important; animation: none !important; }
+[data-still] :is(.stack, .tools, .handle, .stack::before, .agent, .agent > *, .face::before, .card) { transition: none !important; animation: none !important; }
 
 /* The project's own icon fills the shape; a light plate behind it, so that dark ones show. */
 .face { background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); letter-spacing: -.02em; }
 .picture-face { background: #eef0f6; }
 .picture-face img { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: inherit; object-fit: cover; pointer-events: none; }
 .tag { position: absolute; left: calc(-5px * var(--b)); bottom: calc(-3px * var(--b)); font-size: calc(17px * var(--b)); line-height: 1; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
+.tag .job-icon { display: grid; }
 .right .tag { left: auto; right: calc(-5px * var(--b)); }
 .tag.letters { left: calc(4px * var(--b)); bottom: calc(2px * var(--b)); padding: calc(2px * var(--b)) calc(4px * var(--b)); border-radius: calc(6px * var(--b)); background: var(--ma-bg-solid); color: var(--ma-fg); font-size: calc(10px * var(--b)); font-weight: 700; filter: none; }
 .right .tag.letters { left: auto; right: calc(4px * var(--b)); }
@@ -174,8 +181,8 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 @keyframes point { from { translate: 0; opacity: 1; } to { translate: var(--way, 11px); opacity: .75; } }
 [data-still] :is(.calling .face, .calling::after) { animation-play-state: paused; }
 
-.tools { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(5px * var(--t)); padding: calc(7px * var(--t)) 0 calc(5px * var(--t)); transform: var(--away); transition: transform 180ms ease-in; }
-.out .tools { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1); }
+.tools { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(5px * var(--t)); padding: calc(7px * var(--t)) 0 calc(5px * var(--t)); transform: var(--away); --give: translate 220ms cubic-bezier(.2, 1.2, .4, 1); transition: transform 180ms ease-in, var(--give); }
+.out .tools { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1), var(--give); }
 .instant .tools, [data-still] .tools { transition: none; }
 .tool { width: calc(25px * var(--t)); height: calc(25px * var(--t)); padding: calc(3px * var(--t)); border: 1px solid var(--line); border-radius: var(--shape); background: var(--ma-bg-solid); color: inherit; cursor: pointer; }
 .tool svg { display: block; width: 100%; height: 100%; }
@@ -193,7 +200,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .jot-tools button:hover { opacity: 1; text-decoration: underline; }
 
 /* What to drag it by: hardly there until the mouse is on it. */
-.handle { position: relative; flex: none; width: 100%; height: calc(18px * var(--t)); cursor: grab; opacity: 0; transition: opacity 200ms; }
+.handle { position: relative; flex: none; width: 100%; height: calc(18px * var(--t)); cursor: grab; opacity: 0; transition: opacity 200ms, translate 220ms cubic-bezier(.2, 1.2, .4, 1); }
 .out .handle { opacity: 1; }
 .handle::before {
   content: ""; position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: calc(18px * var(--t)); height: calc(4px * var(--t)); border-radius: 99px;
@@ -208,6 +215,10 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .flat :is(.stack, .agent) { width: calc(54px * var(--b)); height: calc(62px * var(--b)); }
 .flat .fanned::before { inset: calc(2px * var(--b)) auto calc(2px * var(--b)) var(--back, 0px); width: calc(var(--n) * 54px * var(--b)); height: auto; }
 .flat .fanned .agent { transform: translateX(calc(var(--at) * 54px * var(--b) + var(--back, 0px))); }
+.flat .kin::before { inset: calc(2px * var(--b)) 0; border-width: 1px 0; }
+.flat .kin.first::before { border-left-width: 1px; border-radius: 20px 0 0 20px; }
+.flat .kin.last::before { border-right-width: 1px; border-radius: 0 20px 20px 0; }
+.flat .fold svg { rotate: 90deg; }
 .flat .face { left: calc(5px * var(--b)); top: calc(9px * var(--b)); }
 .flat .mark { left: calc(33px * var(--b)); top: calc(37px * var(--b)); }
 .flat .count { left: calc(32px * var(--b)); top: calc(4px * var(--b)); }
@@ -248,6 +259,12 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .corner .tool:nth-child(1) { --x: 70px; --y: 19px; }
 .corner .tool:nth-child(2) { --x: 52px; --y: 52px; }
 .corner .tool:nth-child(3) { --x: 19px; --y: 70px; }
+/* With a fourth they are closer together. */
+.corner .tool:nth-child(1):nth-last-child(4) { --x: 71px; --y: 15px; }
+.corner .tool:nth-child(2):nth-last-child(3) { --x: 60px; --y: 41px; }
+.corner .tool:nth-child(3):nth-last-child(2) { --x: 41px; --y: 60px; }
+.corner .tool:nth-child(4) { --x: 15px; --y: 71px; }
+.corner .kin::before { display: none; }
 .corner .handle { --half: 17px; --size: var(--t); --x: 19px; --y: 19px; z-index: 1; width: calc(34px * var(--t)); height: calc(34px * var(--t)); rotate: -45deg; }
 :is(.corner.right:not(.bottom), .corner.bottom:not(.right)) .handle { rotate: 45deg; }
 .corner .card { left: auto; right: auto; }

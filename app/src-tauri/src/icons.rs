@@ -132,7 +132,16 @@ async fn project_of(app: &AppHandle, session: &str) -> Option<PathBuf> {
 #[tauri::command]
 pub async fn agent_icon(app: AppHandle, session: String) -> Value {
     match project_of(&app, &session).await {
-        Some(project) => icon_of(app, project).await,
+        Some(project) => icon_of(app, project, true).await,
+        None => Value::Null,
+    }
+}
+
+/// What it would be if the user hadn't chosen one.
+#[tauri::command]
+pub async fn own_icon(app: AppHandle, session: String) -> Value {
+    match project_of(&app, &session).await {
+        Some(project) => icon_of(app, project, false).await,
         None => Value::Null,
     }
 }
@@ -140,11 +149,11 @@ pub async fn agent_icon(app: AppHandle, session: String) -> Value {
 /// The same for the project that `folder` is in.
 #[tauri::command]
 pub async fn folder_icon(app: AppHandle, folder: String) -> Value {
-    icon_of(app, root(Path::new(&folder))).await
+    icon_of(app, root(Path::new(&folder)), true).await
 }
 
-async fn icon_of(app: AppHandle, project: PathBuf) -> Value {
-    let chosen = app.state::<AppState>().config.lock().unwrap().icons.get(&*project.to_string_lossy()).cloned();
+async fn icon_of(app: AppHandle, project: PathBuf, or_chosen: bool) -> Value {
+    let chosen = app.state::<AppState>().config.lock().unwrap().icons.get(&*project.to_string_lossy()).cloned().filter(|_| or_chosen);
     let look = move || {
         if let Some(icon) = chosen {
             if !Path::new(&icon).is_absolute() {
@@ -170,23 +179,24 @@ async fn icon_of(app: AppHandle, project: PathBuf) -> Value {
 }
 
 /// Use `icon` for the project of `session`: an emoji, a picture `save_icon` kept, or empty for its own.
+/// Returns what the user had chosen before.
 #[tauri::command]
-pub async fn set_agent_icon(app: AppHandle, session: String, icon: String) -> Result<(), String> {
-    const EMOJI_CHARS: usize = 12;
+pub async fn set_agent_icon(app: AppHandle, session: String, icon: String) -> Result<String, String> {
     let project = project_of(&app, &session).await.ok_or("This chat has no folder yet.")?;
-    if !Path::new(&icon).is_absolute() && icon.chars().count() > EMOJI_CHARS {
+    if !Path::new(&icon).is_absolute() && icon.chars().count() > crate::looks::BADGE_CHARS {
         return Err("One emoji, or a letter or two.".into());
     }
-    {
+    let before = {
         let state = app.state::<AppState>();
         let mut cfg = state.config.lock().unwrap();
         let project = project.to_string_lossy().into_owned();
-        if icon.is_empty() { cfg.icons.remove(&project) } else { cfg.icons.insert(project, icon) };
+        let before = if icon.is_empty() { cfg.icons.remove(&project) } else { cfg.icons.insert(project, icon) };
         crate::settings_window::persist(&cfg);
-    }
+        before
+    };
     let _ = app.emit("ma://icon", ());
     crate::dock::changed(&app);
-    Ok(())
+    Ok(before.unwrap_or_default())
 }
 
 /// Keep the picture in the request's body to use as an icon; returns where.

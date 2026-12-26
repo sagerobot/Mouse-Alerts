@@ -1,5 +1,6 @@
 import { describe as suite, it, expect, vi } from "vitest";
 import { inset } from "./icons";
+import { JOBS, kept } from "./badges";
 import { describe, dragOrClick, face, nearby, news, renderAgents, renderCard, type Agent, type Glimpse, type Todo } from "./dock-ui";
 
 const agent = (more: Partial<Agent> = {}): Agent =>
@@ -149,5 +150,22 @@ suite("the crop of an icon", () => {
   it("stays square around something off the middle, and leaves an empty picture alone", () => {
     expect(inset(picture(0, 0, 10, 10), 20)).toBe("inset(3.0% 53.0% 53.0% 3.0%)");
     expect(inset(picture(0, 0, 0, 0), 20)).toBeUndefined();
+  });
+});
+
+suite("badges", () => {
+  const drawn = (b: Element) => b.querySelector(".tag")?.innerHTML ?? "";
+  it("of our own are drawn, and say something as text", () => {
+    const builder = kept(JOBS.find((j) => j.name === "Builder")!);
+    expect(face(agent({ name: `${builder} Shop` }))).toBe(builder);
+    const [bubble] = renderAgents([agent({ name: `${builder} Shop` })], 0, () => {}, new Map([[agent().session, { url: "x" }]]));
+    expect(drawn(bubble)).toContain("<svg");
+    expect(builder.startsWith("🔨")).toBe(true);
+    expect([...builder].length).toBeLessThanOrEqual(12); // `BADGE_CHARS` in `looks.rs`
+  });
+  it("stay on the bubble when its project gets an emoji", () => {
+    const [bubble] = renderAgents([agent({ badge: "🦊", title: "🗂️ Files" })], 0, () => {}, new Map([[agent().session, { emoji: "🌍" }]]));
+    expect(bubble.querySelector(".face")!.firstChild!.textContent).toBe("🌍");
+    expect(drawn(bubble)).toBe("🦊");
   });
 });
