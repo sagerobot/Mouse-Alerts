@@ -80,6 +80,8 @@ pub fn apply_setting(cfg: &mut classify::Config, key: &str, value: &Value) -> bo
         "alert_shortcut"          => { if let Some(s) = value.as_str()  { cfg.alert_shortcut = s.to_string(); } }
         "dock"                    => { if let Some(b) = value.as_bool() { cfg.dock = b; } }
         "dock_unfolded"           => { if let Some(b) = value.as_bool() { cfg.dock_unfolded = b; } }
+        "bubble_names"            => { if let Some(b) = value.as_bool() { cfg.bubble_names = b; } }
+        "own_faces"               => { if let Ok(f) = serde_json::from_value(value.clone()) { cfg.own_faces = f; } }
         "dock_messages"           => { if let Some(b) = value.as_bool() { cfg.dock_messages = b; } }
         "pc_agent"                => { if let Some(b) = value.as_bool() { cfg.pc_agent = b; } }
         "dock_halves"             => { if let Ok(h) = serde_json::from_value(value.clone()) { cfg.dock_halves = h; } }
@@ -155,6 +157,8 @@ pub fn get_settings(app: tauri::AppHandle, state: tauri::State<AppState>) -> Val
         "dock": cfg.dock,
         "dockMessages": cfg.dock_messages,
         "dockUnfolded": cfg.dock_unfolded,
+        "ownFaces": cfg.own_faces,
+        "bubbleNames": cfg.bubble_names,
         "pcAgent": cfg.pc_agent,
         "dockHalves": cfg.dock_halves,
         "halfFirst": cfg.half_first,
@@ -228,7 +232,7 @@ pub fn set_setting(app: tauri::AppHandle, state: tauri::State<AppState>, key: St
             "themeFaithful": theme_faithful,
         }));
     }
-    if matches!(key.as_str(), "dock" | "dock_unfolded" | "pc_agent" | "dock_halves" | "half_first" | "half_second" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
+    if matches!(key.as_str(), "dock" | "dock_unfolded" | "own_faces" | "bubble_names" | "pc_agent" | "dock_halves" | "half_first" | "half_second" | "theme" | "text_scale" | "bubble_scale" | "button_scale" | "voice" | "reduce_motion") || key.starts_with("curve_") {
         crate::dock::settings_changed(&app);
     }
     if key == "agent_choices" || key == "turns" {

@@ -277,6 +277,8 @@ free. Finished turns still pop a box; the user wants to be told.
 - **Stacks** (`stack.ts`, used by the dock and the chat): agents of one project share a spot, who needs the user on top.
   Under the mouse they are laid out along the edge, and push those after them away (`makeRoom`). They stay so until the mouse leaves the row, and the ones
   before them never move, except at the end of the screen. The first bubble has the same place spread out or stacked (`shift`). The window is longer by that (`over` in `dock_fit`), also past the screen. In a corner they lie over their neighbors.
+  Spread out, each has its own icon large and the project's in the corner, but not the one that leads (`own_faces`, `addOwnFace`).
+  Names under them (`bubble_names`) make each longer: `pitch` and `nameRoom` in `dock-ui.ts`, `--pitch` and `--name` in `dock.css`; `faceAt` is the middle of the picture.
   With `dock_unfolded` (the arrows next to the gear) each has a spot of its own (`spots`), as far as they fit. Laid out they keep their
   order of appearance. Sub-agents have no bubble; they are in the line above the message field.
 - **The card and the chat window** (`chat.rs`, `chat.ts`) read the agent's own session file with

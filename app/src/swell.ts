@@ -4,6 +4,7 @@
 // something moves.
 import "./swell.css";
 import type { Agent } from "./dock-ui";
+import { faceAt } from "./stack";
 
 /** 0 nothing; 1 it said something; 2 it finished; 3 it needs the user, or they left the box that said it finished; 4 they left
  *  the box in which it asks something. */
@@ -415,7 +416,7 @@ function spotsOf(agents: Agent[], dock: HTMLElement): Map<string, number> {
   return new Map([...dock.querySelectorAll<HTMLElement>(".stack")].flatMap((stack) => {
     const [x, y] = ["--x", "--y"].map((from) => parseFloat(stack.style.getPropertyValue(from)));
     const along = edge.isCorner ? (Math.atan2(y, x) - Math.PI / 4) * ARC_PX
-      : edge.isFlat ? stack.offsetLeft + (stack.offsetWidth - dock.offsetWidth) / 2 : stack.offsetTop + (stack.offsetHeight - dock.offsetHeight) / 2;
+      : edge.isFlat ? faceAt(stack)[0] - dock.offsetWidth / 2 : faceAt(stack)[1] - dock.offsetHeight / 2;
     return [...stack.querySelectorAll<HTMLElement>(".agent")].map((bubble): [string, number] => [bubble.dataset.session!, along]);
   }));
 }

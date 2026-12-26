@@ -3,13 +3,13 @@ import "./dock.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { showMarkdown } from "./markdown";
-import { fan, MOST } from "./fan";
-import { applyLook, applyPlace, dragOrClick, name, type Message, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
+import { fan, mostIn } from "./fan";
+import { applyLook, applyPlace, dragOrClick, name, type Message, nameRoom, pitch, type Place, renderAgents, renderCard, renderTools, type Agent, type Glimpse, type Look } from "./dock-ui";
 import { icons, loadIcons, onIconChange } from "./icons";
 import { halfAt, inOrder, onCard, shown as shownHalves, SHOWS_NAMES, type Half, type Halves, type Shows } from "./halves";
 import { openedIn, renderWorkPanel, workStamp } from "./work";
 import { micButton, stopListening } from "./voice";
-import { fannedIn, fanOut, groups, makeRoom, movedBy, renderStacks, spots, type Reach } from "./stack";
+import { faceAt, fannedIn, fanOut, groups, makeRoom, movedBy, renderStacks, spots, type Reach } from "./stack";
 import { ENDS_PX, feel, onGrip, pause, pulledOut, REACH_PX, roomFor, setCurves, showSwells, swells, talks, tipOf, wake, type Area } from "./swell";
 import * as drafts from "./drafts";
 import { lookPicker } from "./look-picker";
@@ -147,10 +147,10 @@ let shifted = 0;
 
 /** How many bubbles there is room for along the edge. */
 function most(): number {
-  if (isIn("corner")) return MOST;
+  if (isIn("corner")) return mostIn(nameRoom());
   const size = (name: string) => parseFloat(document.documentElement.style.getPropertyValue(name)) || 1;
   const [whole, others] = isIn("flat") ? [screen.availWidth, 147] : [screen.availHeight, 85]; // the buttons and the handle
-  return Math.floor((whole - others * size("--button-scale") - 12) / (54 * size("--bubble-scale")));
+  return Math.floor((whole - others * size("--button-scale") - 12) / (pitch() * size("--bubble-scale")));
 }
 
 /** Make the window fit what the page shows, or is about to show. */
@@ -190,12 +190,12 @@ function fitWindow(): Promise<[number, number] | null> {
 /** In a corner the bubbles fan out around it. */
 function arrange(): void {
   const bubbles = [...dock.querySelectorAll<HTMLElement>(".stack")];
-  const spots = isIn("corner") ? fan(bubbles.length) : [];
+  const spots = isIn("corner") ? fan(bubbles.length, nameRoom()) : [];
   bubbles.forEach((b, i) => {
     b.style.setProperty("--x", `${spots[i]?.x ?? 0}px`);
     b.style.setProperty("--y", `${spots[i]?.y ?? 0}px`);
   });
-  const reach = Math.max(100, ...spots.map((s) => Math.max(s.x, s.y))) + HALF_PX;
+  const reach = Math.max(100, ...spots.map((s) => Math.max(s.x, s.y))) + HALF_PX + nameRoom();
   dock.style.setProperty("--reach", `${reach}px`);
 }
 
@@ -320,8 +320,8 @@ function showCard(): void {
   // Where it will be once its stack is laid out.
   const stack = bubble.parentElement!;
   const [index, back] = stack.classList.contains("fanned") ? [Number(bubble.style.getPropertyValue("--at")), parseFloat(stack.style.getPropertyValue("--back")) || 0] : [0, 0];
-  const steps = (isIn("corner") && isIn("bottom") ? -index : index) + .5;
-  const middle = start + back + movedBy(dock, bubble) + (flat ? stack.offsetLeft + stack.offsetWidth * steps : stack.offsetTop + stack.offsetHeight * steps);
+  const steps = isIn("corner") && isIn("bottom") ? -index : index;
+  const middle = start + back + movedBy(dock, bubble) + (flat ? faceAt(stack)[0] + stack.offsetWidth * steps : faceAt(stack)[1] + stack.offsetHeight * steps);
   const long = flat ? card.offsetWidth : card.offsetHeight;
   // The window can reach past the screen.
   const whole = flat ? window.innerWidth : window.innerHeight;
@@ -365,7 +365,7 @@ window.setInterval(look, LOOK_MS);
 window.addEventListener("resize", showCard);
 const bubbleAt = (e: Event) => (e.target as Element).closest<HTMLElement>(".agent");
 const halfUnder = (e: MouseEvent, bubble: HTMLElement) =>
-  halfAt(halves, edges(), bubble.getBoundingClientRect(), e.clientX, e.clientY);
+  halfAt(halves, edges(), bubble.querySelector(".face")!.getBoundingClientRect(), e.clientX, e.clientY);
 dock.addEventListener("mouseover", (e) => {
   if ((e.target as Element).closest(".tools") && !jotting && !isPeeking()) {
     if (isIn("corner")) fanOut(dock, null, room);
@@ -530,11 +530,12 @@ function toSwells(goBack: boolean): void {
   const all = dock.getBoundingClientRect();
   const stacks = [...dock.querySelectorAll<HTMLElement>(".swelled")].filter((s) => goBack || !(isPeeking() && s.querySelector(".looking")));
   for (const stack of stacks) {
-    const size = Math.min(stack.offsetWidth, stack.offsetHeight) / 54;
+    const size = (isIn("flat") ? stack.offsetWidth : stack.offsetHeight) / pitch();
     const sessions = [...stack.querySelectorAll<HTMLElement>(".waits")].map((b) => b.dataset.session!);
     const tip = tipOf(sessions, RING_PX * size * DROP, goBack);
     if (!tip) continue;
-    const [x, y] = [tip[0] - all.x - stack.offsetLeft - stack.offsetWidth / 2, tip[1] - all.y - stack.offsetTop - stack.offsetHeight / 2];
+    const face = faceAt(stack);
+    const [x, y] = [tip[0] - all.x - face[0], tip[1] - all.y - face[1]];
     if (!goBack) stack.style.transition = "none";
     stack.style.setProperty("--away", `translate(${x}px, ${y}px) scale(${DROP})`);
   }

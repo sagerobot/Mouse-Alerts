@@ -1,5 +1,8 @@
 /* Tucked away until the mouse is at the edge. Only the swells show, of who has something for the user: `swell.ts`. */
-html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1); --w: calc(62px * max(var(--b), var(--t))); } /* theme.css leaves room for the box's glow, and can load after this */
+html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1); --w: calc(62px * max(var(--b), var(--t))); --name: 0px; --pitch: calc(54px + var(--name)); } /* theme.css leaves room for the box's glow, and can load after this */
+/* Room for the name under each bubble: `nameRoom` in `dock-ui.ts`. */
+[data-names] body { --name: 14px; --rise: -2px; }
+html .flat { --w: calc((62px + var(--name)) * max(var(--b), var(--t))); --pitch: 54px; }
 .dock {
   --s: var(--ma-text-scale); --out: -1; --away: translateX(calc(var(--out) * 110%));
   position: fixed; top: 50%; translate: 0 -50%; left: 0; box-sizing: border-box; width: var(--w); min-height: 200px; padding: 6px 0;
@@ -8,24 +11,24 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .right .dock { --out: 1; left: auto; right: 0; }
 
 /* Where an agent sits. Those of one project share it: one on top, and the mouse lays them out along the edge. */
-.stack { position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); transform: var(--away); --give: translate 220ms cubic-bezier(.2, 1.2, .4, 1); transition: transform 180ms ease-in, var(--give); }
+.stack { position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(var(--pitch) * var(--b)); transform: var(--away); transform-origin: 50% calc(27px * var(--b)); --give: translate 220ms cubic-bezier(.2, 1.2, .4, 1); transition: transform 180ms ease-in, var(--give); }
 :is(.out .stack, .peeking .stack:has(.looking)) { transform: none; transition: transform 300ms cubic-bezier(.2, 1.35, .4, 1) calc(var(--i) * 30ms), var(--give); }
 .stack .agent { position: absolute; left: 0; top: 0; }
 /* One with a swell begins as a drop of its color in the tip of that (`--away`, from `toSwells`), and shows its face as it grows. */
 .swelled { opacity: 0; transition: transform 200ms ease-in, opacity 0s 200ms, var(--give); }
 :is(.out .swelled, .peeking .swelled:has(.looking)) { opacity: 1; transition: transform 380ms cubic-bezier(.3, 1.25, .5, 1), opacity 0s, var(--give); }
-.swelled .waits .face::before { content: ""; position: absolute; z-index: 1; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) 85% 66%); pointer-events: none; transition: opacity 90ms; }
+.swelled .waits .face::before { content: ""; position: absolute; z-index: 2; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) 85% 66%); pointer-events: none; transition: opacity 90ms; }
 :is(.out, .peeking) .swelled .waits .face::before { opacity: 0; transition: opacity 220ms 130ms; }
 .swelled .agent > :not(.face), .swelled .agent:where(:not(.waits)) > .face { opacity: 0; transition: opacity 90ms, scale 120ms; }
 :is(.out, .peeking) .swelled .agent > * { opacity: 1; transition: opacity 180ms 170ms, scale 120ms; }
 .many { --dir: 1; }
-.many .agent { transform: translate(calc(var(--layer) * 4px * var(--b) * var(--lean, 1)), calc(var(--layer) * -5px * var(--b))); transition: transform 220ms cubic-bezier(.2, 1.2, .4, 1); }
+.many .agent { transform: translate(calc(var(--layer) * 4px * var(--b) * var(--lean, 1)), calc(var(--layer) * var(--rise, -5px) * var(--b))); transition: transform 220ms cubic-bezier(.2, 1.2, .4, 1); }
 .many .under .face { filter: brightness(.72); }
 .many:not(.fanned) .under > :not(.face) { display: none; }
 .many::before { content: ""; position: absolute; inset: 0 calc(2px * var(--b)); border-radius: 20px; background: var(--ma-bg-solid); box-shadow: 0 0 0 1px var(--ma-line, rgba(128, 128, 128, .3)), var(--lift); opacity: 0; pointer-events: none; transition: opacity 150ms; }
 .fanned { z-index: 5; }
-.fanned::before { inset: var(--back, 0px) calc(2px * var(--b)) auto; height: calc(var(--n) * 54px * var(--b)); opacity: 1; }
-.fanned .agent { transform: translateY(calc(var(--at) * 54px * var(--b) * var(--dir) + var(--back, 0px))); }
+.fanned::before { inset: var(--back, 0px) calc(2px * var(--b)) auto; height: calc(var(--n) * var(--pitch) * var(--b)); opacity: 1; }
+.fanned .agent { transform: translateY(calc(var(--at) * var(--pitch) * var(--b) * var(--dir) + var(--back, 0px))); }
 .many.fanned .under .face { filter: none; }
 /* Laid out for good, each has a place of its own, and what holds a project together goes on from one to the next. */
 .kin::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(2px * var(--b)); box-sizing: border-box; border: 0 solid var(--ma-line, rgba(128, 128, 128, .3)); border-width: 0 1px; background: var(--ma-bg-solid); opacity: 0; pointer-events: none; transition: opacity 150ms; }
@@ -37,7 +40,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .peeking .many .looking { transform: none; }
 .right .many { --lean: -1; }
 .agent {
-  position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(54px * var(--b)); padding: 0;
+  position: relative; flex: none; align-self: center; width: calc(62px * var(--b)); height: calc(var(--pitch) * var(--b)); padding: 0;
   border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .face {
@@ -71,6 +74,11 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
   border: 2px solid var(--ma-bg-solid); border-radius: var(--badge); background: var(--new); color: var(--on-accent); font-size: calc(11px * var(--b)); line-height: calc(15px * var(--b)); font-weight: 700; text-align: center;
 }
 .right .count { left: auto; right: calc(36px * var(--b)); }
+.called {
+  position: absolute; left: 50%; bottom: calc(1px * var(--b)); translate: -50%; box-sizing: border-box; max-width: 100%; padding: 0 calc(2.5px * var(--b)); border-radius: calc(5px * var(--b)); background: var(--ma-bg-solid);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(9.5px * var(--b)); line-height: calc(13px * var(--b)); font-weight: 600; letter-spacing: -.03em; pointer-events: none;
+}
+.many:not(.fanned) .called:not(.of-project), .fanned .of-project { display: none; }
 .resting .mark { display: none; }
 .leads-mark { position: absolute; left: calc(5px * var(--b)); top: calc(3px * var(--b)); display: grid; place-items: center; width: calc(15px * var(--b)); height: calc(15px * var(--b)); border-radius: 50%; background: var(--ma-bg-solid); color: var(--warn); font-size: calc(10px * var(--b)); line-height: 1; pointer-events: none; }
 .right .leads-mark { left: auto; right: calc(5px * var(--b)); }
@@ -154,7 +162,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .jot div.looks, .jot .looks div { margin-top: 0; opacity: 1; }
 .jot div.looks:not(:empty) { margin-top: 12px; }
 
-[data-still] :is(.stack, .tools, .handle, .stack::before, .agent, .agent > *, .face::before, .card) { transition: none !important; animation: none !important; }
+[data-still] :is(.stack, .tools, .handle, .stack::before, .agent, .agent > *, .face > *, .face::before, .card) { transition: none !important; animation: none !important; }
 
 /* The project's own icon fills the shape; a light plate behind it, so that dark ones show. */
 .face { background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); letter-spacing: -.02em; }
@@ -165,6 +173,21 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .right .tag { left: auto; right: calc(-5px * var(--b)); }
 .tag.letters { left: calc(4px * var(--b)); bottom: calc(2px * var(--b)); padding: calc(2px * var(--b)) calc(4px * var(--b)); border-radius: calc(6px * var(--b)); background: var(--ma-bg-solid); color: var(--ma-fg); font-size: calc(10px * var(--b)); font-weight: 700; filter: none; }
 .right .tag.letters { left: auto; right: calc(4px * var(--b)); }
+/* Spread out, each has its own icon large and that of its project in the corner: `addOwnFace` in `stack.ts`. */
+.own { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: linear-gradient(150deg, hsl(var(--hue) 62% 52%), hsl(calc(var(--hue) + 35) 55% 32%)); opacity: 0; transition: opacity 160ms; }
+.own.emoji { font-size: calc(25px * var(--b)); font-weight: 400; }
+.home {
+  position: absolute; z-index: 1; left: calc(-6px * var(--b)); bottom: calc(-4px * var(--b)); box-sizing: border-box; width: calc(20px * var(--b)); height: calc(20px * var(--b)); display: grid; place-items: center;
+  border-radius: calc(6px * var(--b)); box-shadow: 0 0 0 calc(1.5px * var(--b)) var(--ma-bg-solid); font-size: calc(8px * var(--b)); line-height: 1; scale: 0; transition: scale 200ms cubic-bezier(.2, 1.35, .4, 1);
+}
+.home:not(.picture-face) { background: hsl(var(--hue) 50% 36%); }
+.home.emoji { font-size: calc(12px * var(--b)); }
+.right .home { left: auto; right: calc(-6px * var(--b)); }
+.corner .home { left: calc(-6px * var(--b)); right: auto; }
+.swaps .tag { transition: scale 160ms; }
+:is(.fanned, .kin) .swaps .own { opacity: 1; }
+:is(.fanned, .kin) .swaps .home { scale: 1; }
+:is(.fanned, .kin) .swaps .tag { scale: 0; }
 
 /* An agent that needs the user while the bubbles are out: rings, and an arrow pointing at it. */
 .calling { --call: var(--ok); z-index: 1; }
@@ -212,7 +235,8 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 /* A row along the top or the bottom. */
 .flat .dock { --away: translateY(calc(var(--out) * 110%)); top: 0; left: 50%; right: auto; translate: -50% 0; width: auto; min-width: calc(200px * var(--b)); height: var(--w); min-height: 0; padding: 0 6px; flex-direction: row; align-items: center; }
 .flat.bottom .dock { --out: 1; top: auto; bottom: 0; }
-.flat :is(.stack, .agent) { width: calc(54px * var(--b)); height: calc(62px * var(--b)); }
+.flat :is(.stack, .agent) { width: calc(54px * var(--b)); height: calc((62px + var(--name)) * var(--b)); }
+.flat .stack { transform-origin: 50% calc(31px * var(--b)); }
 .flat .fanned::before { inset: calc(2px * var(--b)) auto calc(2px * var(--b)) var(--back, 0px); width: calc(var(--n) * 54px * var(--b)); height: auto; }
 .flat .fanned .agent { transform: translateX(calc(var(--at) * 54px * var(--b) + var(--back, 0px))); }
 .flat .kin::before { inset: calc(2px * var(--b)) 0; border-width: 1px 0; }
@@ -230,7 +254,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .flat.bottom .card { top: auto !important; bottom: 100%; }
 .flat .card::before { left: calc(var(--tail) - 5px); top: -5px; rotate: 135deg; }
 .flat.bottom .card::before { top: auto; bottom: -5px; rotate: -45deg; }
-.flat .calling::after { left: calc(20px * var(--b)); top: calc(66px * var(--b)); rotate: 90deg; --way: 0 11px; }
+.flat .calling::after { left: calc(20px * var(--b)); top: calc((66px + var(--name)) * var(--b)); rotate: 90deg; --way: 0 11px; }
 .flat.bottom .calling::after { top: calc(-20px * var(--b)); rotate: -90deg; --way: 0 -11px; }
 
 /* A fan in a corner. Each bubble has its distance from the two edges in --x and --y: `fan.ts`. */
@@ -244,6 +268,7 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 .corner .stack { --away: translate(calc(var(--sx) * (var(--x) + 40px) * var(--b)), calc(var(--sy) * (var(--y) + 40px) * var(--b))) scale(.3); width: calc(54px * var(--b)); }
 .corner.right :is(.stack, .tool, .handle) { left: auto; right: calc(var(--x) * var(--b) - var(--half) * var(--size)); }
 .corner.bottom :is(.stack, .tool, .handle) { top: auto; bottom: calc(var(--y) * var(--b) - var(--half) * var(--size)); }
+.corner.bottom .stack { --half: calc(27px + var(--name)); }
 .corner .stack .agent { width: 100%; }
 .corner.bottom .many { --dir: -1; }
 .corner.bottom .fanned::before { inset: auto calc(2px * var(--b)) 0; }
@@ -275,16 +300,16 @@ html body { padding: 0; --b: var(--bubble-scale, 1); --t: var(--button-scale, 1)
 /* A drop of water, its point at the bottom, with light on it. */
 [data-theme="glass"] .face::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(60% 38% at 45% 16%, rgba(255, 255, 255, .5), transparent), linear-gradient(transparent 60%, rgba(255, 255, 255, .16)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
 /* A key of an old terminal, in its one color. */
-[data-theme="terminal"] .face:not(.picture-face, .emoji) { background: #0b1a0d; color: var(--accent); }
+[data-theme="terminal"] :is(.face:not(.picture-face, .emoji), .own:not(.emoji)) { background: #0b1a0d; color: var(--accent); }
 [data-theme="terminal"] .face::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: inherit; pointer-events: none; background: repeating-linear-gradient(rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, .3) 2px 3px); }
 /* A flat block. */
 [data-theme="brutal"] .face { outline: 2px solid #fff; outline-offset: -2px; font-weight: 800; }
-[data-theme="brutal"] .face:not(.picture-face) { background: hsl(var(--hue) 75% 42%); }
+[data-theme="brutal"] :is(.face:not(.picture-face), .own) { background: hsl(var(--hue) 75% 42%); }
 [data-theme="brutal"] .picture-face img { padding: 2px; }
 [data-theme="brutal"] nav .picked .face { outline-color: var(--accent); outline-offset: 1px; }
 /* A tab, with its bar at the edge of the screen. */
-[data-theme="vscode"] .face:not(.picture-face) { background: color-mix(in srgb, hsl(var(--hue) 45% 42%) 55%, #252526); }
+[data-theme="vscode"] :is(.face:not(.picture-face), .own) { background: color-mix(in srgb, hsl(var(--hue) 45% 42%) 55%, #252526); }
 [data-theme="vscode"] .face::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--mark, var(--accent)); border-radius: 4px 0 0 4px; }
 [data-theme="vscode"] .right:not(.corner) .face::after { inset: 0 0 0 auto; border-radius: 0 4px 4px 0; }
 /* The app tile. */
-[data-theme="panel"] .face:not(.picture-face) { background: hsl(var(--hue) 70% 76%); color: #11111b; }
+[data-theme="panel"] :is(.face:not(.picture-face), .own) { background: hsl(var(--hue) 70% 76%); color: #11111b; }

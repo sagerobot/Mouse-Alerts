@@ -120,6 +120,12 @@ pub struct Config {
     /// Keep the agents of a project side by side, instead of stacked until the mouse is on them.
     #[serde(default)]
     pub dock_unfolded: bool,
+    /// Which agents of a project that is spread out have their own icon on the bubble, and that of the project in the corner.
+    #[serde(default)]
+    pub own_faces: OwnFaces,
+    /// Show what each agent is called under its bubble.
+    #[serde(default)]
+    pub bubble_names: bool,
     /// Show the agent that is there for the whole PC.
     #[serde(default = "default_dock")]
     pub pc_agent: bool,
@@ -221,6 +227,16 @@ impl Turns {
             self.push
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OwnFaces {
+    /// All but the one that leads.
+    #[default]
+    Others,
+    All,
+    None,
 }
 
 /// Which half of a bubble is the first one.
@@ -482,6 +498,8 @@ impl Default for Config {
             dock: default_dock(),
             dock_messages: default_dock(),
             dock_unfolded: false,
+            own_faces: OwnFaces::Others,
+            bubble_names: false,
             pc_agent: default_dock(),
             dock_halves: DockHalves::Edge,
             half_first: default_half_first(),

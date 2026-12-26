@@ -66,6 +66,8 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
   { id: "bubbles", title: "Bubbles and chat", hint: "Your agents at the screen edge", icon: "bubbles", color: "sp-c-accent", body:
       group("", row("Messages as they work", toggle("dock_messages"), "Off: only answers to what you wrote pop up beside a bubble.") +
         row("Keep projects spread out", toggle("dock_unfolded"), "Off: chats of one project lie on top of each other until you point at them. The small arrows under the bubbles switch this too.") +
+        row("Names under the bubbles", toggle("bubble_names"), "What each agent is called. On top of each other they have the name of their project, and so does the only chat of a project.") +
+        row("Large icon when spread out", select("own_faces", [["others", "Their own, the lead the project's"], ["all", "Their own, also the lead"], ["none", "The project's"]]), "The other of the two is the small one in the corner. On top of each other they always have the project's.") +
         row("My PC", toggle("pc_agent"), "An agent for anything: questions, finding files, what your other chats do. It asks before it changes or runs something. Needs OMP.")) +
       group("The curves at the edge", `<div class="sp-curves" data-curves-mount title="Move the mouse over it"></div>` +
         row("Movement", select("curve_style", [["still", "Still"], ["calm", "Calm"], ["normal", "Normal"], ["lively", "Lively"]]), "How they breathe, and how much they wobble.") +

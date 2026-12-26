@@ -7,7 +7,7 @@ import { askedLine, renderAsked } from "./asked";
 import { catchUp, groups as groupsOf, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
 import { badgePicker } from "./badges";
-import { applyLook, applyPlace, badge, cacheLeft, doingNow, isHome, name, renderAgents, renderTools, type Place as DockPlace, type Agent, type Home, type Icon, type Look, type View } from "./dock-ui";
+import { applyLook, applyPlace, badge, cacheLeft, doingNow, isHome, name, pitch, renderAgents, renderTools, type Place as DockPlace, type Agent, type Home, type Icon, type Look, type View } from "./dock-ui";
 import * as drafts from "./drafts";
 import { folderName, renderPast, titleOf, type Hit, type Past } from "./home";
 import { aboutForm, PEN, Projects, USUAL_ICON } from "./projects";
@@ -140,7 +140,7 @@ function stripRoom(): Reach {
 }
 const scaleOf = (name: string) => parseFloat(document.documentElement.style.getPropertyValue(name)) || 1;
 /** How long a bubble is along the edge, and what else is in the strip. */
-const bubblePx = () => 54 * scaleOf("--bubble-scale");
+const bubblePx = () => pitch() * scaleOf("--bubble-scale");
 const othersPx = () => (isFlat() ? 129 : 67) * scaleOf("--button-scale") + 12;
 /** How many bubbles there is room for in it. */
 const most = () => Math.floor(((isFlat() ? innerWidth : innerHeight) - othersPx()) / bubblePx());

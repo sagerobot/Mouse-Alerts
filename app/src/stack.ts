@@ -1,6 +1,6 @@
 // Agents in the same folder share one spot: equals, lying over each other until the mouse is on them, or side by side if the
 // user wants that.
-import type { Agent } from "./dock-ui";
+import { badge, nameRoom, pitch, shortName, type Agent } from "./dock-ui";
 
 const URGENT: Agent["doing"][] = ["asking", "done", "working", "stopped"];
 /** How many of those under the top one show. */
@@ -38,11 +38,25 @@ export function letters(a: Agent, among: Agent[]): string {
   return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join("")).toUpperCase();
 }
 
+/** Where its project is spread out, `bubble` has what is in its corner large, and what was large in the corner: `dock.css`. */
+function addOwnFace(bubble: HTMLElement): void {
+  const [face, tag] = [bubble.querySelector<HTMLElement>(".face")!, bubble.querySelector(".tag")!];
+  const small = face.cloneNode(true) as HTMLElement;
+  small.querySelector(".tag")?.remove();
+  small.classList.replace("face", "home");
+  const own = Object.assign(document.createElement("span"), { className: "own" });
+  own.classList.toggle("emoji", !tag.classList.contains("letters"));
+  own.append(...tag.cloneNode(true).childNodes);
+  face.append(own, small);
+  bubble.classList.add("swaps");
+}
+
 /** The stacks of `bubbles`, one for each of `spots`. Those with one of the sessions `fanned` are laid out.
  *  The one the user has open lies on top, unless another waits for them. */
 export function renderStacks(spots: Spot[], bubbles: HTMLElement[], fanned: (string | undefined)[] = [], picked?: string): HTMLElement[] {
   const place = (a: Agent) => a.session === picked && a.doing !== "asking" ? 1.5 : rank(a);
   const bubbleOf = new Map(bubbles.map((b) => [b.dataset.session, b]));
+  const whose = document.documentElement.dataset.ownFaces;
   return spots.map(({ agents: group, among }, i) => {
     const stack = Object.assign(document.createElement("div"), { className: "stack" });
     stack.style.setProperty("--i", String(i));
@@ -65,10 +79,27 @@ export function renderStacks(spots: Spot[], bubbles: HTMLElement[], fanned: (str
       if (among.length > 1 && !a.crew && !bubble.querySelector(".tag")) {
         bubble.append(Object.assign(document.createElement("span"), { className: "tag letters", textContent: letters(a, among) }));
       }
+      // In a project without a picture its own icon is large anyway.
+      const isSmall = !badge(a) || !!bubble.querySelector(".face .tag");
+      if (among.length > 1 && isSmall && whose !== "none" && (whose === "all" || !a.crew?.leads)) addOwnFace(bubble);
+      if (nameRoom()) {
+        const [own, project] = [shortName(a, among.length === 1), a.project].map((textContent) => Object.assign(document.createElement("span"), { className: "called", textContent }));
+        bubble.append(own);
+        if (group.length > 1) {
+          project.classList.add("of-project");
+          bubble.append(project);
+        }
+      }
       stack.append(bubble);
     }
     return stack;
   });
+}
+
+/** Where the middle of the picture is on the top bubble of `stack`, in the dock; the name under it is outside of that. */
+export function faceAt(stack: HTMLElement): [x: number, y: number] {
+  const long = isIn("flat") ? stack.offsetWidth : stack.offsetHeight;
+  return [stack.offsetLeft + stack.offsetWidth / 2, stack.offsetTop + (stack.offsetHeight - (long / pitch()) * nameRoom()) / 2];
 }
 
 /** From where to where along the edge there is room, or something is, from the middle of the dock. */

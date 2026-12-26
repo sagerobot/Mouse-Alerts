@@ -27,6 +27,8 @@ type Settings = {
   dock: boolean;
   dockMessages: boolean;
   dockUnfolded: boolean;
+  ownFaces: string;
+  bubbleNames: boolean;
   pcAgent: boolean;
   dockHalves: string; halfFirst: string; halfSecond: string;
   curveStyle: Curves["style"]; curveShape: Curves["shape"]; curveSize: number; curvePull: number;
@@ -51,6 +53,8 @@ const CAMEL: Record<string, keyof Settings> = {
   dock: "dock",
   dock_messages: "dockMessages",
   dock_unfolded: "dockUnfolded",
+  own_faces: "ownFaces",
+  bubble_names: "bubbleNames",
   pc_agent: "pcAgent",
   dock_halves: "dockHalves", half_first: "halfFirst", half_second: "halfSecond",
   curve_style: "curveStyle", curve_shape: "curveShape", curve_size: "curveSize", curve_pull: "curvePull",

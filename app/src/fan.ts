@@ -9,24 +9,30 @@ const EDGE = 31;
 const SMALLEST = 110;
 const LARGEST = 296;
 const RING = 62;
-/** How many fit, all arcs together. */
-export const MOST = 18;
 
-/** The angle that an arc of radius `r` starts at, for its first bubble to stay on the screen. */
-const start = (r: number) => Math.asin(EDGE / r);
-const holds = (r: number) => Math.floor((r * (Math.PI / 2 - 2 * start(r))) / PITCH) + 1;
+/** The angle that an arc of radius `r` starts at, for its first bubble to stay on the screen. `more` is the room that each
+ *  bubble needs for the name under it. */
+const start = (r: number, more: number) => Math.asin((EDGE + more * .65) / r);
+const holds = (r: number, more: number) => Math.floor((r * (Math.PI / 2 - 2 * start(r, more))) / (PITCH + more)) + 1;
+
+/** How many fit, all arcs together. */
+export function mostIn(more = 0): number {
+  let all = 0;
+  for (let r = LARGEST; r > SMALLEST; r -= RING + more) all += holds(r, more);
+  return all;
+}
 
 /** The middles of `n` bubbles, as distances from the two edges of the corner; from the upright edge's far
  *  end to the other's. More than fit on one arc go on others inside it. */
-export function fan(n: number, largest = LARGEST): Spot[] {
+export function fan(n: number, more = 0, largest = LARGEST): Spot[] {
   if (n <= 0) return [];
   let r = SMALLEST;
-  while (holds(r) < n && r < largest) r += 2;
-  const here = r <= SMALLEST ? n : Math.min(n, holds(r));
-  const [from, to] = [start(r), Math.PI / 2 - start(r)];
+  while (holds(r, more) < n && r < largest) r += 2;
+  const here = r <= SMALLEST ? n : Math.min(n, holds(r, more));
+  const [from, to] = [start(r, more), Math.PI / 2 - start(r, more)];
   const arc = Array.from({ length: here }, (_, i) => {
     const angle = here === 1 ? Math.PI / 4 : from + ((to - from) * i) / (here - 1);
     return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
   });
-  return [...arc, ...fan(n - here, Math.max(SMALLEST, r - RING))];
+  return [...arc, ...fan(n - here, more, Math.max(SMALLEST, r - RING - more))];
 }

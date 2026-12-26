@@ -16,7 +16,7 @@ main {
   background: linear-gradient(90deg, var(--side) var(--w), var(--pane) 0);
   border: 1px solid var(--line); border-left: 0; border-radius: 0 var(--r-l) var(--r-l) 0;
   box-shadow: 0 6px 22px rgba(0, 0, 0, .5); 
-  --strip: calc(100% - var(--w)); --half: calc(32px + var(--count, 1) * 27px * var(--b) + 35px * var(--t)); --above: calc(50% + var(--below, 0px) - var(--half)); --under: calc(50% - var(--below, 0px) - var(--half)); --round: 0 26px 26px 0;
+  --strip: calc(100% - var(--w)); --half: calc(32px + var(--count, 1) * var(--pitch) / 2 * var(--b) + 35px * var(--t)); --above: calc(50% + var(--below, 0px) - var(--half)); --under: calc(50% - var(--below, 0px) - var(--half)); --round: 0 26px 26px 0;
   clip-path: inset(var(--above) var(--strip) var(--under) 0 round var(--round)); opacity: 0;
   transition: clip-path 210ms cubic-bezier(.5, 0, .8, .4), opacity 90ms 130ms;
 }

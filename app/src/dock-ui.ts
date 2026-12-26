@@ -77,6 +77,12 @@ export function name(a: Agent): string {
   return title && title !== a.project ? `${a.project} · ${title}` : a.project;
 }
 
+/** What goes under its bubble: its own name, without the emoji. The only one of its project has that of the project. */
+export function shortName(a: Agent, isAlone: boolean): string {
+  if (isAlone) return a.project;
+  return (a.crew?.name || a.name || a.title).trim().replace(EMOJI, "").trim() || a.project;
+}
+
 const EMOJI = /^\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*[\u{E0100}-\u{E01EF}]?/u; // the last one: `kept` in `badges.ts`
 
 /** What tells it from others of its project: what the user chose, else the emoji its name starts with. */
@@ -215,6 +221,10 @@ const SPIN_MS = 1200;
 export type Look = { theme: string; textScale: number; bubbleScale?: number; buttonScale?: number; reduceMotion: boolean; voice?: boolean; curves?: Curves;
   /** The bubbles of a project lie side by side for good. */
   unfolded?: boolean;
+  /** Who of them has its own icon large then: `OwnFaces` in `classify`. */
+  ownFaces?: "others" | "all" | "none";
+  /** Their names are under the bubbles. */
+  names?: boolean;
   /** The version that can be installed. */
   update?: string | null };
 
@@ -232,9 +242,17 @@ export function applyLook(look: Look): void {
   root.style.setProperty("--button-scale", String(look.buttonScale ?? 1));
   isStill = look.reduceMotion;
   beStill();
+  root.dataset.ownFaces = look.ownFaces ?? "others";
+  root.toggleAttribute("data-names", !!look.names);
   root.toggleAttribute("data-voice", !!look.voice);
   root.toggleAttribute("data-update", !!look.update);
 }
+
+/** How much room the name under a bubble takes, at bubble size 1; also in `dock.css`. */
+const NAME_PX = 14;
+export const nameRoom = () => (document.documentElement.hasAttribute("data-names") ? NAME_PX : 0);
+/** From one bubble along the edge to the next, at bubble size 1. */
+export const pitch = () => 54 + (document.body.classList.contains("flat") ? 0 : nameRoom());
 
 /** Let the styles know; they are the same for the dock and the chat. */
 export function applyPlace(place: Place | null): void {
