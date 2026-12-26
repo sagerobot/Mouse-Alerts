@@ -158,6 +158,11 @@ fn command_line(pid: u32) -> Option<String> {
     }
 }
 
+/// OMP's own Python, which stays open between the bits of code it runs. No job, or that one would never be over.
+fn is_runner(command: &str) -> bool {
+    command.contains("omp-python-runner")
+}
+
 /// Whether `command` is about a file in a folder whose path ends with `project`.
 fn is_about(command: &str, project: &str) -> bool {
     !project.is_empty() && command.to_lowercase().replace('/', "\\").contains(&format!("\\{}\\", project.to_lowercase()))
@@ -276,7 +281,11 @@ fn measure(agents: &[(String, u32)], before: Option<&Look>, counters: &mut Count
             using.vram += vram;
             if is_ours && pid != agent {
                 let (parent, name) = about.get(&pid).map(|(parent, name)| (*parent, (*name).clone())).unwrap_or_default();
-                running.push(Process { pid, parent, name, started, cores: cpu * cores / 100.0, ram, vram, agent, project: project.clone() });
+                // What an agent started itself has to be matched to its command; the rest goes with its parent.
+                let command = if parent == agent || agent == 0 { command_line(pid).unwrap_or_default() } else { String::new() };
+                if !is_runner(&command) {
+                    running.push(Process { pid, parent, name, command, started, cores: cpu * cores / 100.0, ram, vram, agent, project: project.clone() });
+                }
             }
             pids.insert(pid);
             todo.extend(by_parent.get(&pid).into_iter().flatten().map(|child| (*child, started)));

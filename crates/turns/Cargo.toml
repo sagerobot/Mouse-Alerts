@@ -6,3 +6,6 @@ version.workspace = true
 [dependencies]
 classify = { path = "../classify" }
 serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

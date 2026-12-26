@@ -621,8 +621,8 @@ fn write_limits(look: &Look, turns: &classify::Turns, limits: &Limits, is_holdin
 }
 
 pub async fn run(app: AppHandle) {
-    if let Some(history) = file("jobs.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()) {
-        app.state::<Jobs>().board.lock().unwrap().history = history;
+    if let Some(history) = file("jobs.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<turns::History>(&t).ok()) {
+        app.state::<Jobs>().board.lock().unwrap().history = history.upgraded();
     }
     loop {
         tokio::time::sleep(TICK).await;

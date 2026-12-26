@@ -1,5 +1,7 @@
 //! What a command is: heavy or not, what to remember it by, and what its agent says about it.
 
+use std::collections::HashSet;
+
 /// Heavy work, by what it takes of a PC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -48,8 +50,10 @@ const LIGHT: [&str; 45] = [
 
 pub fn read(command: &str) -> Command {
     let (command, hint) = split_hint(command);
-    let segments: Vec<Vec<String>> = segments(command).into_iter().map(bare).filter(|s| !s.is_empty()).collect();
-    let heavy = segments.iter().find_map(|words| Some((words, kind(words)?)));
+    let segments: Vec<Vec<String>> = segments(&without_heredocs(command)).into_iter().map(bare).filter(|s| !s.is_empty()).collect();
+    let mut all_heavy = segments.iter().filter_map(|words| Some((words, kind(words)?)));
+    // One with a window takes graphics memory too, so it stands for the whole line.
+    let heavy = all_heavy.clone().find(|(_, kind)| *kind == Kind::Game).or_else(|| all_heavy.next());
     let words = heavy.map(|(words, _)| words)
         .or_else(|| segments.iter().find(|words| !LIGHT.contains(&program(&words[0]).as_str())));
     Command { kind: heavy.map(|(_, kind)| kind), key: words.map(|w| key(w)).unwrap_or_default(), hint }
@@ -94,17 +98,60 @@ fn seconds(text: &str) -> Option<u64> {
     Some((number * unit) as u64)
 }
 
+/// The words of a command or of a process's own command line, by which one is recognized in the other. Of a path only the
+/// end counts: the folders are the same for all that a project runs.
+pub fn words(command: &str) -> HashSet<String> {
+    command.split(|c: char| c.is_whitespace() || "\"';|&()<>=".contains(c)).map(program).filter(|word| word.len() > 1).collect()
+}
+
+/// What is typed into a program (`python <<EOF` … `EOF`) is no command.
+fn without_heredocs(command: &str) -> String {
+    let mut left = String::with_capacity(command.len());
+    let mut lines = command.lines();
+    while let Some(line) = lines.next() {
+        left.push_str(line);
+        left.push('\n');
+        let Some((_, after)) = line.split_once("<<").filter(|(_, after)| !after.starts_with('<')) else { continue };
+        let end: String = after.trim_start_matches(['-', ' ']).trim_start_matches(['\'', '"', '\\'])
+            .chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        // Without its end it is something else, like a shift.
+        if !end.is_empty() && lines.clone().any(|l| l.trim() == end) {
+            lines.by_ref().find(|l| l.trim() == end);
+        }
+    }
+    left
+}
+
+/// Without where its output goes and its input comes from.
+fn without_redirects(words: Vec<String>) -> Vec<String> {
+    let mut words = words.into_iter();
+    let mut left = Vec::new();
+    while let Some(word) = words.next() {
+        let operator = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '&');
+        if !operator.starts_with(['<', '>']) {
+            left.push(word);
+        } else if operator.trim_matches(['<', '>', '-']).is_empty() {
+            words.next(); // the file
+        }
+    }
+    left
+}
+
 /// The commands in a line of them, as words.
 fn segments(command: &str) -> Vec<Vec<String>> {
     let mut all = vec![Vec::new()];
     let mut word = String::new();
     let mut quote = None;
     let mut quoted = false;
-    for c in command.chars() {
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
         match quote {
+            Some('"') if c == '\\' && chars.peek() == Some(&'"') => word.extend(chars.next()),
             Some(q) if c == q => quote = None,
             Some(_) => word.push(c),
             None if c == '"' || c == '\'' => (quote, quoted) = (Some(c), true),
+            None if c == '#' && word.is_empty() && !quoted => while chars.next_if(|c| *c != '\n').is_some() {},
+            None if c == '&' && (word.ends_with('>') || chars.peek() == Some(&'>')) => word.push(c), // 2>&1
             None if c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')') => {
                 if !word.is_empty() || quoted {
                     all.last_mut().unwrap().push(std::mem::take(&mut word));
@@ -120,7 +167,7 @@ fn segments(command: &str) -> Vec<Vec<String>> {
     if !word.is_empty() {
         all.last_mut().unwrap().push(word);
     }
-    all
+    all.into_iter().map(without_redirects).collect()
 }
 
 /// Without what comes before the program itself.
@@ -128,8 +175,12 @@ fn bare(mut words: Vec<String>) -> Vec<String> {
     loop {
         let Some(first) = words.first() else { return words };
         let name = program(first);
-        let is_setting = first.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || c == '_'));
-        if is_setting || first.is_empty() || first.starts_with('-') || WRAPPERS.contains(&name.as_str()) {
+        let is_setting = first.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.chars().all(|c| c.is_alphanumeric() || "_[]$+".contains(c)));
+        if matches!(name.as_str(), "for" | "case" | "select" | "function" | "in" | "done" | "fi" | "esac") {
+            return Vec::new(); // what it does comes after it
+        } else if first.starts_with('$') && words.get(1).is_some_and(|w| w == "=") {
+            words.drain(..2);
+        } else if matches!(name.as_str(), "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "{" | "}" | "!") || is_setting || first.is_empty() || first.starts_with('-') || WRAPPERS.contains(&name.as_str()) {
             words.remove(0);
         } else if name == "timeout" {
             words.drain(..2.min(words.len()));
@@ -226,6 +277,13 @@ fn key(words: &[String]) -> String {
         key.push(' ');
         key.extend(word.to_lowercase().chars().take(40));
     }
+    // The same script takes far more of the PC with a window than without.
+    for flag in ["--window", "--import"] {
+        if words.iter().any(|w| w == flag) {
+            key.push(' ');
+            key.push_str(flag);
+        }
+    }
     key
 }
 
@@ -244,7 +302,11 @@ mod tests {
             ("npm ci", Kind::Install, "npm ci"),
             (r#""C:\Program Files\Blender Foundation\Blender 5.0\blender.exe" --background --python "C:/x/motion.py" -- a.json"#, Kind::Render, "blender motion.py"),
             ("node tools/godot/run.js --quick t_encounter", Kind::Test, "node run.js"),
-            ("node tools/godot/run.js --window t_look", Kind::Game, "node run.js"),
+            ("node tools/godot/run.js --window t_look", Kind::Game, "node run.js --window"),
+            ("node tools/godot/run.js --import 2>&1 | tail -3", Kind::Test, "node run.js --import"),
+            ("node tools/godot/run.js t_a && node tools/godot/run.js t_b --window", Kind::Game, "node run.js --window"),
+            ("for d in a b; do node tools/godot/run.js $d > $d.log 2>&1; done", Kind::Test, "node run.js"),
+            ("out=$(node tools/godot/run.js t_a 2>&1); echo \"$out\" | cut -c1-9", Kind::Test, "node run.js"),
             ("timeout 60 python -m pytest tests", Kind::Test, "python pytest"),
             (r#"powershell -NoProfile -Command "cd x; dotnet build""#, Kind::Build, "dotnet build"),
             ("uv run pytest -q", Kind::Test, "pytest"),
@@ -265,6 +327,29 @@ mod tests {
         assert_eq!(read("cd x && python train.py --epochs 3").key, "python train.py"); // to learn about
         assert_eq!(read("date +%T; python train.py | tee log").key, "python train.py");
         assert_eq!(read("git status").key, "");
+    }
+
+    #[test]
+    fn pieces_of_a_script_are_no_programs() {
+        for (command, key) in [
+            ("# look.py\npython look.py", "python look.py"),
+            ("python - <<'EOF'\nimport sys\ndef d(x): return x\nEOF\ngit status", "python"),
+            ("cd x 2>&1 | cut -c1-3", ""),
+            ("echo $((1<<3))\npython a.py", "python a.py"),
+            ("p[a_b]=3; $dir = x.exe; python > out.txt b.py", "x"),
+            ("python -c \"print(\\\"a; b\\\")\"", "python print(\"a; b\")"),
+            ("until grep -q ok log; do sleep 1; done", ""),
+        ] {
+            assert_eq!(read(command).key, key, "{command}");
+        }
+    }
+
+    #[test]
+    fn a_process_has_words_of_its_command() {
+        let command = words("cd \"C:/x y/game\" && nohup node tools/godot/run.js t_a --window > .tmp/a.log 2>&1 &");
+        let process = words(r#""C:\Program Files\nodejs\node.exe" tools/godot/run.js t_a --window"#);
+        assert_eq!(command.intersection(&process).count(), 4);
+        assert_eq!(command.intersection(&words(r#""C:\x y\game\python.exe" b.py"#)).count(), 0);
     }
 
     #[test]

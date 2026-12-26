@@ -4162,6 +4162,7 @@ version = "0.4.5"
 dependencies = [
  "classify",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

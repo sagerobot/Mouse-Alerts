@@ -449,6 +449,9 @@ numbered files; Critterra Wilds is the only one.
   After that the command is refused, and the agent told to run `mouse-alerts-hook.exe --turn <id>` and then its command.
 - **Which are heavy:** `command.rs` knows the usual ones. All others are watched, and those that turn out heavy take turns
   from then on. What was measured (`%APPDATA%\mouse-alerts\jobs.json`) beats the agent's hint (`# job: large, about 10 min, why`).
+  It is kept by `Command.key`, so what takes much more or less of the PC needs a key of its own (`--window`).
+- **Whose process:** the parent's job, else the agent's job that has most words of the process's command line in its own (`command::words`).
+  Helpers share their agent's process, so "the latest job" alone credits jobs with the work of others, and wrong sizes hold up the whole line.
 - **Shares, not numbers** (`turns::share`), so it fits any PC. One job may always run. A small one passes a big one for 5 minutes at most.
   A quick one (90 seconds or less, `squeezes_in`) goes even when the PC is full, one at a time, if the memory for it is free.
 - **Fails open:** when the app isn't running or something breaks, commands just run.
