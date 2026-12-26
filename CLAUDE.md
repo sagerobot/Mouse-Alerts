@@ -235,7 +235,7 @@ free. Finished turns still pop a box; the user wants to be told.
   keeps (its bubble has a ring of it). `levelOf` says how much it matters: said something, finished, needs the user, and more
   when they left its box (`dock::ignored`, from `Outcome::Deferred`). That sets its size and how often it breathes. The mouse
   pulls them out from 170 px away, one and a little of those beside it (`pulls`), and that one shows its count and a mark.
-  They are drawn on a canvas, only while something moves, and breaths at 25 frames a second: CSS animations of the same
+  Each theme draws them its own way (`LOOKS` in `swell.ts`; `--tone` in `theme.css` is how strong the colors of chats are). They are drawn on a canvas, only while something moves, and breaths at 25 frames a second: CSS animations of the same
   cost a whole processor core. For this the window is 100 px wide while there are swells, but only a strip at the edge and the one pulled out (`grip`; a click opens
   its chat) take the mouse;
   `dock_clicks` lets the rest through and tells the page where the mouse is (`ma://near`). While a message pops up, only the

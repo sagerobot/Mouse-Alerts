@@ -330,6 +330,7 @@ panel.addEventListener("click", async (e) => {
     swatch.setAttribute("aria-pressed", "true");
     const theme = swatch.dataset.value!;
     document.documentElement.dataset.theme = theme; // re-skin the panel live
+    drawSample();
     await setSetting("theme", theme);
     return;
   }

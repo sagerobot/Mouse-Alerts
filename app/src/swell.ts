@@ -57,6 +57,110 @@ const SHAPES = {
   round: { foot: (u: number) => (1 - u ** 4) ** 1.5, broad: 1.5 },
   sharp: { foot: (u: number) => (1 - u) ** 2 * (1 + .6 * u), broad: .6 },
 };
+/** What the theme makes of them. A `plate` is as long as it is, and has no foot; its corners are cut off by `corner` px, `round` or
+ *  straight. Of `pixel` px, all is in steps. */
+type Look = { paint(pen: CanvasRenderingContext2D, f: Fluid, path: Path2D, reach: number): void; plate?: { corner: number; round: boolean }; pixel?: number;
+  /** What one that is pulled out shows is written on something dark. */
+  isDark?: boolean };
+const colorOf = (f: Fluid, alpha = 1, tone = tones) => `hsl(${f.hue} ${tone} / ${alpha})`;
+const plain: Look = {
+  paint(pen, f, path) {
+    pen.fillStyle = colorOf(f);
+    pen.fill(path);
+  },
+};
+const LOOKS: Record<string, Look> = {
+  /** A drop that light shines through, and collects at its rim. */
+  glass: {
+    paint(pen, f, path, reach) {
+      const through = pen.createLinearGradient(...spot(f.at, 0), ...spot(f.at, Math.max(1, reach)));
+      through.addColorStop(0, colorOf(f, .92));
+      through.addColorStop(.6, colorOf(f, .7));
+      through.addColorStop(1, colorOf(f, .85, "90% 80%"));
+      pen.fillStyle = through;
+      pen.fill(path);
+      pen.save();
+      pen.clip(path);
+      for (const [width, light] of [[5, .22], [2.2, .8]]) {
+        pen.lineWidth = width;
+        pen.strokeStyle = `rgba(255, 255, 255, ${light})`;
+        pen.stroke(path);
+      }
+      pen.restore();
+      if (f.pull < 14) return;
+      const glint = new Path2D();
+      for (let along = -15; along <= -5; along += 2) glint.lineTo(...spot(f.at + f.tip + along, surface(f, f.at + f.tip + along, f.size, 1) - 6));
+      pen.lineWidth = 2.6;
+      pen.lineCap = "round";
+      pen.strokeStyle = "rgba(255, 255, 255, .85)";
+      pen.stroke(glint);
+    },
+  },
+  /** A tab of the editor: dark, with its color along the edge. */
+  vscode: {
+    plate: { corner: 4, round: true }, isDark: true,
+    paint(pen, f, path, reach) {
+      plain.paint(pen, f, path, reach);
+      const comes = Math.min(1, (f.pull - 8) / 10);
+      if (comes <= 0) return;
+      const [half, bar] = [edge.length + REACH_PX, 4];
+      const tab = new Path2D();
+      for (const [along, out] of [[-half, bar], [-half, REACH_PX], [half, REACH_PX], [half, bar]]) tab.lineTo(...spot(f.at + (edge.isCorner ? Math.sign(along) * ARC_HALF_PX : along), out));
+      pen.save();
+      pen.clip(path);
+      pen.globalAlpha *= comes;
+      pen.fillStyle = "#1e1e1e";
+      pen.fill(tab);
+      pen.lineWidth = 2;
+      pen.strokeStyle = "#454545";
+      pen.stroke(path);
+      pen.restore();
+    },
+  },
+  /** Lines of an old screen, that glow. */
+  terminal: {
+    pixel: 4, isDark: true,
+    paint(pen, f, path) {
+      pen.lineWidth = 5;
+      pen.strokeStyle = colorOf(f, .25);
+      pen.stroke(path);
+      pen.fillStyle = "#07100a";
+      pen.fill(path);
+      pen.save();
+      pen.clip(path);
+      pen.fillStyle = colorOf(f, .6);
+      for (let y = 0; y < height(); y += 3) pen.fillRect(0, y, width(), 2);
+      pen.restore();
+      pen.lineWidth = 1.5;
+      pen.strokeStyle = colorOf(f);
+      pen.stroke(path);
+    },
+  },
+  panel: { ...plain, plate: { corner: 9, round: true } },
+  /** A block with a hard shadow. */
+  brutal: {
+    plate: { corner: 9, round: false },
+    paint(pen, f, path, reach) {
+      pen.save();
+      pen.translate(4, 4);
+      pen.fillStyle = "#000";
+      pen.fill(path);
+      pen.restore();
+      plain.paint(pen, f, path, reach);
+      pen.lineWidth = 2.5;
+      pen.strokeStyle = "#111";
+      pen.stroke(path);
+    },
+  },
+};
+let look = plain;
+/** How strong and light the colors are: `--tone` in `theme.css`. */
+let tones = "85% 66%";
+function setLook(): void {
+  look = LOOKS[document.documentElement.dataset.theme ?? ""] ?? plain;
+  tones = getComputedStyle(document.documentElement).getPropertyValue("--tone").trim() || tones;
+}
+
 let curves: Curves = { style: "normal", shape: "soft", size: 1, pull: 1 };
 export function setCurves(to: Curves | undefined): void {
   if (to) curves = to;
@@ -178,8 +282,28 @@ function place([x, y]: [number, number]): [number, number] {
   return [along - edge.length / 2, edge.isLow || edge.isRight ? REACH_PX - across : across];
 }
 
+/** How far a plate goes to both sides: further while it is pulled out. */
+const PLATE_PX = 13;
+const PLATE_MORE_PX = 10;
+
 /** How far out the fluid is `along` from the middle of the edge. The pulled part is a peak with a wide foot. */
 function surface(f: Fluid, along: number, wide: number, stretch: number): number {
+  if (look.plate) {
+    const { corner, round } = look.plate;
+    const reach = Math.min(REACH_PX - 6, wide + f.pull);
+    const half = (PLATE_PX + Math.min(PLATE_MORE_PX, f.pull / 3)) * stretch * (edge.isCorner ? ARC_HALF_PX / HALF_PX : 1);
+    const cut = Math.min(corner, reach, half);
+    const into = Math.abs(along - f.at) - (half - cut); // how far it is in the corner
+    if (into > cut) return 0;
+    return into <= 0 ? reach : reach - (round ? cut - Math.sqrt(cut * cut - into * into) : into * .7);
+  }
+  if (look.pixel) {
+    const step = look.pixel;
+    return Math.round(curve(f, f.at + (Math.floor((along - f.at) / step) + .5) * step, wide, stretch) / step) * step;
+  }
+  return curve(f, along, wide, stretch);
+}
+function curve(f: Fluid, along: number, wide: number, stretch: number): number {
   const half = (edge.isCorner ? ARC_HALF_PX : HALF_PX) * stretch;
   const u = Math.min(1, Math.abs(along - f.at) / half);
   const { foot, broad } = SHAPES[curves.shape];
@@ -191,7 +315,9 @@ function shape(f: Fluid, wide: number, stretch = 1): Path2D {
   const path = new Path2D();
   const half = (edge.isCorner ? ARC_HALF_PX : HALF_PX) * stretch;
   path.moveTo(...spot(f.at - half, -ARC_BASE_PX));
-  for (let along = -half; along <= half; along += 2) path.lineTo(...spot(f.at + along, surface(f, f.at + along, wide, stretch)));
+  const step = look === plain || look === LOOKS.glass ? 2 : .5; // the others have edges
+  // Where it is flat it stays off the screen, or its outline would show there.
+  for (let along = -half; along <= half; along += step) path.lineTo(...spot(f.at + along, surface(f, f.at + along, wide, stretch) || -ARC_BASE_PX));
   path.lineTo(...spot(f.at + half, -ARC_BASE_PX));
   path.closePath();
   return path;
@@ -234,15 +360,16 @@ function label(pen: CanvasRenderingContext2D, f: Fluid): void {
   pen.textAlign = "center";
   pen.textBaseline = "middle";
   parts.forEach((text, i) => {
-    const [x, y] = spot(f.at + f.tip, (f.pull + f.wide) * (parts.length > 1 ? .26 + i * .36 : .42));
+    const [x, y] = spot(f.at + (look.plate ? 0 : f.tip), (f.pull + f.wide) * (parts.length > 1 ? .26 + i * .36 : .42));
     const isMark = i === 0 && f.level > 1;
+    const color = colorOf(f, 1, "90% 74%");
     if (isMark) {
-      pen.fillStyle = INK;
+      pen.fillStyle = look.isDark ? color : INK;
       pen.beginPath();
       pen.arc(x, y, 7.5, 0, 2 * Math.PI);
       pen.fill();
     }
-    pen.fillStyle = isMark ? `hsl(${f.hue} 90% 74%)` : INK;
+    pen.fillStyle = isMark !== !!look.isDark ? color : INK;
     pen.font = `700 ${isMark ? 11 : 13}px "Segoe UI", sans-serif`;
     pen.fillText(text, x, y + .5);
   });
@@ -267,14 +394,14 @@ function draw(now: number): void {
     const size = Math.max(0, f.size);
     if (size < .1 && f.pull < .1) continue;
     const wide = size + more * Math.min(1, size / f.wide) * Math.sin(Math.PI * t) ** 2;
-    pen.fillStyle = `hsl(${f.hue} 85% 66%)`;
     if (f.level === 4 && t > .25) {
       const gone = (t - .25) / .75;
       pen.globalAlpha = .5 * (1 - gone);
+      pen.fillStyle = colorOf(f);
       pen.fill(shape(f, size + (more + RIPPLE_PX) * gone, 1 + .4 * gone));
     }
     pen.globalAlpha = f.session === talking || isOut() ? 1 : .88; // of one piece with the bubble that comes out of it
-    pen.fill(shape(f, wide));
+    look.paint(pen, f, shape(f, wide), wide + f.pull);
   }
   const out = all.at(-1);
   if (out) label(pen, out);
@@ -308,7 +435,7 @@ export function tipOf(sessions: string[], radius: number, rests: boolean): [numb
   const far = (f: Fluid) => (rests ? f.wide : f.size + f.pull);
   const f = sessions.map((s) => fluids.get(s)).filter((f) => f && !f.isLeaving).sort((a, b) => far(b!) - far(a!))[0];
   if (!f) return undefined;
-  const [box, [x, y]] = [swells.getBoundingClientRect(), spot(rests ? f.home : f.at + f.tip, Math.min(far(f) - radius, far(f) * .6))]; // a long tip is narrow
+  const [box, [x, y]] = [swells.getBoundingClientRect(), spot(rests ? f.home : f.at + (look.plate ? 0 : f.tip), Math.min(far(f) - radius, far(f) * .6))]; // a long tip is narrow
   return [box.x + x, box.y + y];
 }
 
@@ -425,6 +552,7 @@ function spotsOf(agents: Agent[], dock: HTMLElement): Map<string, number> {
 export function showSwells(agents: Agent[], dock: HTMLElement, where: Edge): void {
   const hues = colorsOf(agents);
   edge = where;
+  setLook();
   const now = layOut(agents, spotsOf(agents, dock), where.isCorner);
   for (const f of fluids.values()) f.isLeaving = !now.some((s) => s.session === f.session);
   for (const s of now) {

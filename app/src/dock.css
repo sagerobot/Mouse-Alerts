@@ -17,7 +17,7 @@ html .flat { --w: calc((62px + var(--name)) * max(var(--b), var(--t))); --pitch:
 /* One with a swell begins as a drop of its color in the tip of that (`--away`, from `toSwells`), and shows its face as it grows. */
 .swelled { opacity: 0; transition: transform 200ms ease-in, opacity 0s 200ms, var(--give); }
 :is(.out .swelled, .peeking .swelled:has(.looking)) { opacity: 1; transition: transform 380ms cubic-bezier(.3, 1.25, .5, 1), opacity 0s, var(--give); }
-.swelled .waits .face::before { content: ""; position: absolute; z-index: 2; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) 85% 66%); pointer-events: none; transition: opacity 90ms; }
+.swelled .waits .face::before { content: ""; position: absolute; z-index: 2; inset: calc(-4px * var(--b)); border-radius: inherit; background: hsl(var(--tint-hue) var(--tone)); pointer-events: none; transition: opacity 90ms; }
 :is(.out, .peeking) .swelled .waits .face::before { opacity: 0; transition: opacity 220ms 130ms; }
 .swelled .agent > :not(.face), .swelled .agent:where(:not(.waits)) > .face { opacity: 0; transition: opacity 90ms, scale 120ms; }
 :is(.out, .peeking) .swelled .agent > * { opacity: 1; transition: opacity 180ms 170ms, scale 120ms; }
@@ -74,11 +74,11 @@ html .flat { --w: calc((62px + var(--name)) * max(var(--b), var(--t))); --pitch:
   border: 2px solid var(--ma-bg-solid); border-radius: var(--badge); background: var(--new); color: var(--on-accent); font-size: calc(11px * var(--b)); line-height: calc(15px * var(--b)); font-weight: 700; text-align: center;
 }
 .right .count { left: auto; right: calc(36px * var(--b)); }
-.called {
+.caption {
   position: absolute; left: 50%; bottom: calc(1px * var(--b)); translate: -50%; box-sizing: border-box; max-width: 100%; padding: 0 calc(2.5px * var(--b)); border-radius: calc(5px * var(--b)); background: var(--ma-bg-solid);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(9.5px * var(--b)); line-height: calc(13px * var(--b)); font-weight: 600; letter-spacing: -.03em; pointer-events: none;
 }
-.many:not(.fanned) .called:not(.of-project), .fanned .of-project { display: none; }
+.many:not(.fanned) .caption:not(.of-project), .fanned .of-project { display: none; }
 .resting .mark { display: none; }
 .leads-mark { position: absolute; left: calc(5px * var(--b)); top: calc(3px * var(--b)); display: grid; place-items: center; width: calc(15px * var(--b)); height: calc(15px * var(--b)); border-radius: 50%; background: var(--ma-bg-solid); color: var(--warn); font-size: calc(10px * var(--b)); line-height: 1; pointer-events: none; }
 .right .leads-mark { left: auto; right: calc(5px * var(--b)); }
@@ -297,8 +297,14 @@ html .flat { --w: calc((62px + var(--name)) * max(var(--b), var(--t))); --pitch:
 .corner.right .calling::after { left: auto; right: calc(62px * var(--b)); }
 
 /* ---- what the themes make of a bubble ---- */
+[data-theme="glass"] .card { background: var(--gloss), var(--pane); box-shadow: var(--rim); }
+[data-theme="glass"] .card::before { background: #3a4660; }
+[data-theme="glass"] :is(.many, .kin)::before { background: linear-gradient(90deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .03) 40%, rgba(255, 255, 255, .1)), rgba(16, 24, 44, .62); }
+[data-theme="glass"] :is(.face:not(.picture-face), .own) { background: linear-gradient(150deg, hsl(var(--hue) 78% 60%), hsl(calc(var(--hue) + 35) 70% 34%)); text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+[data-theme="glass"] .stack:not(.many) .face:not(.picture-face) { background: linear-gradient(150deg, hsl(var(--hue) 78% 60% / .76), hsl(calc(var(--hue) + 35) 70% 34% / .8)); }
+[data-theme="glass"] .tool { background: linear-gradient(rgba(255, 255, 255, .24), rgba(255, 255, 255, .04) 55%), rgba(16, 24, 44, .8); }
 /* A drop of water, its point at the bottom, with light on it. */
-[data-theme="glass"] .face::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(60% 38% at 45% 16%, rgba(255, 255, 255, .5), transparent), linear-gradient(transparent 60%, rgba(255, 255, 255, .16)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+[data-theme="glass"] .face::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(48% 24% at 42% 13%, rgba(255, 255, 255, .85), transparent), radial-gradient(70% 38% at 60% 100%, rgba(255, 255, 255, .42), transparent); box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, .62), inset 0 0 9px rgba(255, 255, 255, .3); }
 /* A key of an old terminal, in its one color. */
 [data-theme="terminal"] :is(.face:not(.picture-face, .emoji), .own:not(.emoji)) { background: #0b1a0d; color: var(--accent); }
 [data-theme="terminal"] .face::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--accent); border-radius: inherit; pointer-events: none; background: repeating-linear-gradient(rgba(0, 0, 0, 0) 0 2px, rgba(0, 0, 0, .3) 2px 3px); }

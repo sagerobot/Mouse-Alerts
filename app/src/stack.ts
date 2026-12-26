@@ -83,7 +83,7 @@ export function renderStacks(spots: Spot[], bubbles: HTMLElement[], fanned: (str
       const isSmall = !badge(a) || !!bubble.querySelector(".face .tag");
       if (among.length > 1 && isSmall && whose !== "none" && (whose === "all" || !a.crew?.leads)) addOwnFace(bubble);
       if (nameRoom()) {
-        const [own, project] = [shortName(a, among.length === 1), a.project].map((textContent) => Object.assign(document.createElement("span"), { className: "called", textContent }));
+        const [own, project] = [shortName(a, among.length === 1), a.project].map((textContent) => Object.assign(document.createElement("span"), { className: "caption", textContent }));
         bubble.append(own);
         if (group.length > 1) {
           project.classList.add("of-project");

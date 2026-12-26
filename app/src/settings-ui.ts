@@ -71,7 +71,7 @@ const PAGES: { id: string; title: string; hint: string; icon: string; color: str
         row("My PC", toggle("pc_agent"), "An agent for anything: questions, finding files, what your other chats do. It asks before it changes or runs something. Needs OMP.")) +
       group("The curves at the edge", `<div class="sp-curves" data-curves-mount title="Move the mouse over it"></div>` +
         row("Movement", select("curve_style", [["still", "Still"], ["calm", "Calm"], ["normal", "Normal"], ["lively", "Lively"]]), "How they breathe, and how much they wobble.") +
-        row("Shape", select("curve_shape", [["soft", "Soft"], ["round", "Round"], ["sharp", "Pointed"]])) +
+        row("Shape", select("curve_shape", [["soft", "Soft"], ["round", "Round"], ["sharp", "Pointed"]]), "VS Code, Big icons and Brutalist have a shape of their own.") +
         row("Size", slider("curve_size", 0.6, 1.8)) +
         row("Pull of the mouse", slider("curve_pull", 0, 1.3), "How far one comes out to it. Click that one to open its chat.")) +
       group("The preview, when you point at one", row("Split a bubble", select("dock_halves", [["left", "Left and right"], ["edge", "Edge and other side"], ["shift", "No, Shift switches"], ["both", "No, show everything"]]), `<span data-shift></span>`) +

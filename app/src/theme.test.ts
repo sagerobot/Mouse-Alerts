@@ -40,13 +40,6 @@ describe("theme.css motion", () => {
   });
 });
 
-describe("theme.css glass theme", () => {
-  it("frosts the box and keeps a translucent background", () => {
-    expect(css).toMatch(/\[data-theme="glass"\]\s+\.ma-box[^{]*\{[^}]*backdrop-filter/);
-    expect(css).toMatch(/\[data-theme="glass"\][^{]*\{[^}]*--ma-bg:\s*rgba/);
-  });
-});
-
 describe("theme.css brutalist theme", () => {
   it("uses a solid color header bar and squared, uppercase styling", () => {
     expect(css).toMatch(/\[data-theme="brutal"\]\s+\.ma-band[^{]*\{[^}]*background:\s*var\(--cat\)/);

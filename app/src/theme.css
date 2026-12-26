@@ -23,6 +23,7 @@
   --raised: color-mix(in srgb, var(--ma-fg) 5%, transparent);
   /* An agent at the screen edge (`dock.css`): a round bubble, and round marks on it. */
   --shape: 50%; --badge: 99px; --lift: 0 2px 5px rgba(0, 0, 0, .45);
+  --tone: 85% 66%;                           /* how strong and light the color of a chat is: its curve and its ring */
 }
 :root { --ma-text-scale: 1; --cat: #9399b2; /* the [data-category] blocks set it */ }
 /* Other names for the same, from the settings and the AI window. */
@@ -396,19 +397,24 @@ body { padding: 40px; box-sizing: border-box; }
 
 /* ===================== THEME: Glass HUD ===================== */
 [data-theme="glass"] {
-  --ma-bg: rgba(30, 30, 46, .45);
-  --ma-radius: 16px;
+  --ma-bg: rgba(16, 24, 44, .84);
+  --ma-radius: 18px;
   --accent: #94e2d5; --you: rgba(66, 128, 134, .75);
-  /* No blur: a window can't blur what is behind it. So the big ones are dense enough to read on. */
-  --pane: rgba(24, 26, 42, .86); --side: rgba(14, 16, 28, .9); --well: rgba(0, 0, 0, .26); --raised: rgba(200, 215, 255, .07);
-  --line: rgba(190, 210, 255, .3); --hair: rgba(190, 210, 255, .16);
+  /* No blur: a window can't blur what is behind it. So it is dense enough to read on, and light on its surface makes it glass. */
+  --pane: rgba(16, 24, 44, .89); --side: rgba(12, 18, 36, .86); --well: rgba(0, 0, 0, .26); --raised: rgba(200, 215, 255, .07);
+  --line: rgba(205, 222, 255, .36); --hair: rgba(205, 222, 255, .18);
+  --gloss: linear-gradient(112deg, transparent 7%, rgba(255, 255, 255, .13) 14%, rgba(255, 255, 255, .02) 26%, transparent 26.5%, transparent 32%, rgba(255, 255, 255, .06) 33%, transparent 40%),
+    linear-gradient(140deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04) 30%, transparent 65%, rgba(255, 255, 255, .12));
+  --rim: inset 0 1.5px 0 rgba(255, 255, 255, .65), inset 0 0 0 1px rgba(255, 255, 255, .22), inset 0 0 26px rgba(170, 215, 255, .16), inset 0 -16px 22px -16px rgba(255, 255, 255, .35);
+  --polish: linear-gradient(rgba(255, 255, 255, .42), rgba(255, 255, 255, .04) 55%, rgba(255, 255, 255, .16));
   --r-m: 14px; --r-l: 20px; --shape: 50% 50% 50% 16%;
 }
-[data-theme="glass"] .ma-box {
-  border-width: 1.5px;
-  backdrop-filter: blur(16px) saturate(1.2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-}
+[data-theme="glass"] .ma-box { border-width: 1.5px; isolation: isolate; }
+/* The light on it, under what it says. A red alert stays plain. */
+[data-theme="glass"] :is(.ma-box:not(.ma-danger), main)::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; background: var(--gloss); box-shadow: var(--rim); }
+[data-theme="glass"] .ma-btn { border-radius: 12px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .34), inset 0 1.5px 0 rgba(255, 255, 255, .6); }
+[data-theme="glass"] .ma-btn-allow { background: var(--polish), var(--cat); }
+[data-theme="glass"] :is(.ma-btn-deny, .ma-btn-ask, .ma-btn-media) { background: linear-gradient(rgba(255, 255, 255, .2), rgba(255, 255, 255, .06) 55%), rgba(255, 255, 255, .08); }
 /* :not(.ma-danger) so this doesn't override the danger beacon's transparent border (equal
    specificity + later source order would otherwise cover the rotating edge). */
 [data-theme="glass"] .ma-box:not(.ma-danger) {
@@ -429,7 +435,7 @@ body { padding: 40px; box-sizing: border-box; }
   --accent: #ffde59; --on-accent: #111111; --ask: #ff914d; --ok: #7ee787; --warn: #ffde59; --new: #c9a0ff;
   --ma-danger: #ff6b6b; --you: #ffde59; --you-fg: #111111; --side: #000000;
   --line: #ffffff; --hair: rgba(255, 255, 255, .45); --r-s: 0px; --r-m: 0px; --r-l: 0px;
-  --shape: 0px; --badge: 0px; --lift: 4px 4px 0 #000;
+  --shape: 0px; --badge: 0px; --lift: 4px 4px 0 #000; --tone: 95% 62%;
 }
 [data-theme="brutal"] .ma-box { border-color: #111111; }
 [data-theme="brutal"] .ma-band {
@@ -489,7 +495,7 @@ body { padding: 40px; box-sizing: border-box; }
    beacon paints inside the border box, so it is NOT clipped (and box-shadow glow renders
    outside regardless), so the pulse and beacon still show. */
 [data-theme="panel"] {
-  --side: color-mix(in srgb, var(--accent) 30%, var(--ma-bg-solid)); --shape: 12px;
+  --side: color-mix(in srgb, var(--accent) 30%, var(--ma-bg-solid)); --shape: 12px; --tone: 70% 76%;
 }
 [data-theme="panel"] .ma-box {
   display: grid; grid-template-columns: 64px 1fr; align-items: stretch; overflow: hidden;
@@ -522,7 +528,7 @@ body { padding: 40px; box-sizing: border-box; }
   --ma-bg: #2b2724; --ma-bg-solid: #2b2724; --ma-fg: #f5efe7; --ma-radius: 14px;
   --accent: #d97757; --ask: #e9b44c; --ok: #9dc88d; --warn: #e9b44c; --new: #b9a5e0; --ma-danger: #ee7f7f; --ma-danger-2: #e9b44c;
   --you: #5c3b2e; --you-fg: #fdf3ea; --side: #211e1b;
-  --shape: 50% 50% 42% 42% / 60% 60% 34% 34%; /* a pebble */
+  --shape: 50% 50% 42% 42% / 60% 60% 34% 34%; /* a pebble */ --tone: 52% 63%;
   --ma-neutral-bg: #3a352f; --ma-neutral-fg: #f5efe7;
 }
 [data-theme="claude"] .ma-box:not(.ma-danger) { border-color: color-mix(in srgb, var(--ambient) 55%, transparent); }

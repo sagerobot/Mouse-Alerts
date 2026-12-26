@@ -46,7 +46,7 @@ test("all but the lead of a project have their own icon to show when spread out"
 
 test("each has its name under it, and stacked that of the project", () => {
   document.documentElement.setAttribute("data-names", "");
-  const names = (all: Agent[]) => draw(all).map((s) => [...s.querySelectorAll(".called")].map((n) => n.textContent + (n.classList.contains("of-project") ? "*" : "")));
+  const names = (all: Agent[]) => draw(all).map((s) => [...s.querySelectorAll(".caption")].map((n) => n.textContent + (n.classList.contains("of-project") ? "*" : "")));
   expect(names([agent("a", "Game", { title: "🐾 Critters" }), agent("b", "Game"), agent("c", "Site", { title: "Fix the login" }), agent("d", "Shop", { name: "Till" })]))
     .toEqual([["Critters", "Game*", "Game", "Game*"], ["Site"], ["Shop"]]);
   document.documentElement.removeAttribute("data-names");
