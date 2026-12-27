@@ -793,6 +793,7 @@ fn create(app: &AppHandle) {
         Ok(win) => win,
         Err(e) => return crate::boxlog::log(&format!("dock: no window: {e}")),
     };
+    crate::spelling::watch(&win);
     // Moved to a monitor with another scale, Windows resizes it after we did. Size it again once that's done.
     let app = app.clone();
     win.on_window_event(move |event| match event {

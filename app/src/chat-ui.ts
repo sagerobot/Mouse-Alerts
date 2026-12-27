@@ -1,7 +1,7 @@
 import type { Ask } from "./ask";
 import type { Asked } from "./asked";
 import { hue, type Agent, type Cache, type Glimpse, type Home } from "./dock-ui";
-import { answersFor, gist } from "./gist";
+import { answersFor, gist, outcome } from "./gist";
 import { showMarkdown, withLinks, type MessageHandlers } from "./markdown";
 import { diffLines } from "./question";
 
@@ -84,39 +84,99 @@ export function groups(items: Item[]): Item[][] {
   return out;
 }
 
-/** `question`: what they answer, when the agent has said more since. */
-export type Replies = { answers: string[]; guess: string; question: string };
+/** Something the agent asked and the user hasn't answered. */
+export type Open = {
+  question: string;
+  /** What it offers to answer; empty when that has to be written. */
+  answers: string[];
+  /** When it was asked. */
+  at: string;
+  /** How many messages came after it. */
+  since: number;
+};
 
-/** What a message asks for, read once: the answers it offers and its question. */
-const asked = new WeakMap<Item, { answers: string[]; question: string }>();
-function asks(item: Item): { answers: string[]; question: string } {
+/** `answers` are for what the agent said last, or for the question `to` when that is an older one. `open`: all that is open,
+ *  first to last, when there is more than what was said last. */
+export type Replies = { answers: string[]; guess: string; open: Open[]; to?: Open };
+
+/** So many are kept: who has more waiting won't answer the first ones anymore. */
+const MOST_OPEN = 8;
+const MOST_ASKED = 200;
+
+/** What a message asks for, read once. `isSure`: it is meant for the user, wherever it is. */
+type Asks = { answers: string[]; question: string; isSure: boolean };
+const asked = new WeakMap<Item, Asks>();
+function asks(item: Item): Asks {
   let found = asked.get(item);
   if (!found) {
     const { answers, asks, question } = gist(item.text);
     // Halfway through its work, an agent may wonder "Is it the cache?" without asking anyone.
-    found = { answers: answers.length || asks === "go-ahead" ? answersFor(item.text, [], true) : [], question: question ?? "" };
+    const isSure = answers.length > 0 || asks === "go-ahead";
+    const isLast = !!question && /\?[\s*_)"”]*$/.test(item.text);
+    found = {
+      answers: isSure || asks ? answersFor(item.text, [], true) : [], isSure,
+      question: isSure || isLast ? short(question ?? outcome(item.text) ?? "") : "",
+    };
     asked.set(item, found);
   }
   return found;
+}
+const short = (question: string) => (question.length > MOST_ASKED ? `${question.slice(0, MOST_ASKED).trimEnd()}…` : question).replace(/"/g, "'");
+
+const ONE = "About your question from ";
+const SEVERAL = "My answers to your open questions:";
+/** Whether {@link answerTo} made `text`. Questions it doesn't name stay open. */
+const isAnswer = (text: string) => text.startsWith(ONE) || text.startsWith(SEVERAL);
+
+export const REMIND = "I don't remember what this is about. Remind me in a few plain words, say what you suggest and why, and ask me again.";
+
+/** The user's answers to questions that aren't the last thing the agent said: it has to know which ones they are for. */
+export function answerTo(given: { open: Open; answer: string }[], now = new Date()): string {
+  if (given.length === 1) {
+    const [{ open: { question, at, since }, answer }] = given;
+    return `${ONE}${when(at, now)}${since ? ` (${since} ${since === 1 ? "message" : "messages"} ago)` : ""}: "${question}"\n\n${answer}`;
+  }
+  return [SEVERAL, ...given.map(({ open, answer }, i) => `${i + 1}. "${open.question}" (${when(open.at, now)})\n${answer}`)].join("\n\n");
+}
+
+/** The open questions in `items`, first to last. What the user writes answers all before it, unless it says which. */
+export function openQuestions(items: Item[], isWorking: boolean, isDropped: (at: string) => boolean = () => false): Open[] {
+  const open: Open[] = [];
+  let answered = "";
+  let since = 0;
+  for (let i = items.length - 1; i >= 0 && open.length < MOST_OPEN; i--) {
+    const item = items[i];
+    if (item.who === "step") continue;
+    if (item.who === "user" && !item.by) {
+      if (!isAnswer(item.text)) break;
+      answered += item.text;
+    } else if (item.who === "agent") {
+      const { answers, question, isSure } = asks(item);
+      // One that goes on to do something was only thinking.
+      const isEnd = items[i + 1] ? items[i + 1].who !== "step" : !isWorking;
+      const isKnown = answered.includes(`"${question}"`) || open.some((o) => o.question === question);
+      if (question && (isSure || isEnd) && !isKnown && !isDropped(item.at)) open.unshift({ question, answers, at: item.at, since });
+    }
+    since++;
+  }
+  return open;
 }
 
 /**
  * One-click replies, as in the box, until the user has answered. An agent that asked something often goes
  * on by itself, when a helper or a job reports back: the question is still open then.
  */
-export function replies(agent: Agent | undefined, items: Item[], news: Omit<News, "items">): Replies {
-  if (!agent || agent.doing === "asking" || !news.writable || !news.quickReplies) return { answers: [], guess: "", question: "" };
+export function replies(agent: Agent | undefined, items: Item[], news: Omit<News, "items">, isDropped?: (at: string) => boolean): Replies {
+  if (!agent || agent.doing === "asking" || !news.writable || !news.quickReplies) return { answers: [], guess: "", open: [] };
   const last = items.at(-1);
   const isTurn = agent.doing !== "working" && last?.who === "agent";
   const answers = isTurn ? answersFor(last.text, news.quickReplies, news.quickDefault) : [];
   const guess = isTurn && news.guess && !answers.includes(news.guess) ? news.guess : "";
-  if (isTurn && gist(last.text).question) return { answers, guess, question: "" };
-  for (let i = items.length - 1; i >= 0 && (items[i].who !== "user" || items[i].by); i--) {
-    if (items[i].who !== "agent") continue;
-    const open = asks(items[i]);
-    if (open.answers.length) return { answers: open.answers, guess, question: items[i] === last ? "" : open.question };
-  }
-  return { answers, guess, question: "" };
+  const open = openQuestions(items, agent.doing === "working", isDropped);
+  const isLast = isTurn && (open.at(-1)?.since === 0 || !!gist(last.text).question);
+  if (!open.length || isLast && open.length === 1 && open[0].since === 0) return { answers, guess, open: [] };
+  if (isLast) return { answers, guess, open };
+  return open.length === 1 ? { answers: open[0].answers, guess, open, to: open[0] } : { answers: [], guess, open };
 }
 
 /** Messages the user sent from here that the agent has not read yet: drop those now in `items`. */

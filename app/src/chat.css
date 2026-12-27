@@ -132,6 +132,22 @@ time { display: block; margin-top: 3px; font-size: .78em; opacity: .5; }
 #still { margin-bottom: 6px; font-size: .92em; }
 #still::before { content: "Still open: "; opacity: .65; }
 #still:empty { display: none; }
+#still .ma-quick { margin-left: 4px; }
+#open { margin-bottom: 8px; }
+.open-questions ol { display: flex; flex-direction: column; gap: 8px; max-height: 42vh; overflow-y: auto; margin: 0; padding: 0; list-style: none; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; }
+.open-questions li { flex: none; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-m); background: color-mix(in srgb, var(--ma-fg) 4%, transparent); }
+.open-asked { display: flex; align-items: baseline; gap: 8px; }
+.open-asked b { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.open-asked time { flex: none; margin: 0; }
+.open-asked .drop { flex: none; padding: 0 5px; border: 0; background: none; font-size: 1.15em; line-height: 1; opacity: .6; cursor: pointer; }
+.open-asked .drop:hover { opacity: 1; }
+.open-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0; }
+.open-picks [aria-pressed="true"] { background: var(--cat); border-color: transparent; color: var(--on-accent); }
+.open-picks .remind { border-style: dashed; }
+.open-questions textarea { padding: 6px 10px; font-size: .95em; }
+.open-send { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.open-send span { flex: 1; font-size: .88em; opacity: .65; }
+.open-send .ma-btn { flex: none; width: auto; padding: 7px 16px; }
 #answers { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #answers:empty { display: none; }
 textarea { scrollbar-color: color-mix(in srgb, var(--ma-fg) 30%, transparent) transparent; display: block; box-sizing: border-box; width: 100%; max-height: 35vh; padding: 10px 13px; resize: none; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; line-height: 1.4; }
