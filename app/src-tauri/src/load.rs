@@ -275,7 +275,8 @@ fn measure(agents: &[(String, u32)], before: Option<&Look>, counters: &mut Count
                 |p| p.1,
             ));
             let cpu = part(time - earlier.unwrap_or(time).min(time));
-            let vram = seen.memory.get(&pid).copied().unwrap_or(0).min(counters.memory);
+            // Windows gets some wrong by hundreds of GB: those are no measurement at all.
+            let vram = seen.memory.get(&pid).copied().filter(|vram| *vram <= counters.memory).unwrap_or(0).min(seen.card);
             using.cpu += cpu;
             using.ram += ram;
             using.vram += vram;

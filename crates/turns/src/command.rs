@@ -32,8 +32,10 @@ pub struct Hint {
 pub struct Command {
     /// `None`: nothing we know to be heavy.
     pub kind: Option<Kind>,
-    /// The same for every run of the same thing: `cargo test`, `blender motion.py`.
+    /// The same for every run of the same thing: `cargo test`, `blender motion.py`, `node a.js + bash b.sh`.
     pub key: String,
+    /// The keys of what it runs one after the other.
+    pub parts: Vec<String>,
     pub hint: Hint,
 }
 
@@ -51,12 +53,28 @@ const LIGHT: [&str; 45] = [
 pub fn read(command: &str) -> Command {
     let (command, hint) = split_hint(command);
     let segments: Vec<Vec<String>> = segments(&without_heredocs(command)).into_iter().map(bare).filter(|s| !s.is_empty()).collect();
-    let mut all_heavy = segments.iter().filter_map(|words| Some((words, kind(words)?)));
+    let mut kinds = segments.iter().filter_map(|words| kind(words));
     // One with a window takes graphics memory too, so it stands for the whole line.
-    let heavy = all_heavy.clone().find(|(_, kind)| *kind == Kind::Game).or_else(|| all_heavy.next());
-    let words = heavy.map(|(words, _)| words)
-        .or_else(|| segments.iter().find(|words| !LIGHT.contains(&program(&words[0]).as_str())));
-    Command { kind: heavy.map(|(_, kind)| kind), key: words.map(|w| key(w)).unwrap_or_default(), hint }
+    let kind_of_all = kinds.clone().find(|kind| *kind == Kind::Game).or_else(|| kinds.next());
+    let is_light = |words: &[String]| LIGHT.contains(&program(&words[0]).as_str());
+    let mut parts: Vec<String> = Vec::new();
+    for words in segments.iter().filter(|words| kind(words).is_some() || !is_light(words) && runs_script(words)) {
+        let key = key(words);
+        if !parts.contains(&key) {
+            parts.push(key);
+        }
+    }
+    if parts.is_empty() {
+        parts.extend(segments.iter().find(|words| !is_light(words)).map(|words| key(words)));
+    }
+    Command { kind: kind_of_all, key: parts.join(" + ").chars().take(200).collect(), parts, hint }
+}
+
+/// Its work is in a file of its own, so it can be anything. What is typed out in the command differs each time.
+fn runs_script(words: &[String]) -> bool {
+    const SCRIPTS: [&str; 11] = [".py", ".js", ".mjs", ".cjs", ".ts", ".sh", ".ps1", ".bat", ".cmd", ".rb", ".pl"];
+    let script = words.iter().skip_while(|w| w.starts_with('-')).take(3).find(|w| SCRIPTS.iter().any(|end| w.to_lowercase().ends_with(end)));
+    script.is_some_and(|script| !script.contains(char::is_whitespace))
 }
 
 fn split_hint(command: &str) -> (&str, Hint) {
@@ -304,7 +322,10 @@ mod tests {
             ("node tools/godot/run.js --quick t_encounter", Kind::Test, "node run.js"),
             ("node tools/godot/run.js --window t_look", Kind::Game, "node run.js --window"),
             ("node tools/godot/run.js --import 2>&1 | tail -3", Kind::Test, "node run.js --import"),
-            ("node tools/godot/run.js t_a && node tools/godot/run.js t_b --window", Kind::Game, "node run.js --window"),
+            ("node tools/godot/run.js t_a && node tools/godot/run.js t_b --window", Kind::Game, "node run.js + node run.js --window"),
+            ("node import_seed.js X; node tools/godot/run.js --import; node tools/godot/run.js --import; bash .tmp/film.sh 2>&1 | tail -3",
+                Kind::Test, "node import_seed.js + node run.js --import + bash film.sh"),
+            ("cargo test 2>&1 | python -c 'print(1)' && cat a.sh", Kind::Test, "cargo test"),
             ("for d in a b; do node tools/godot/run.js $d > $d.log 2>&1; done", Kind::Test, "node run.js"),
             ("out=$(node tools/godot/run.js t_a 2>&1); echo \"$out\" | cut -c1-9", Kind::Test, "node run.js"),
             ("timeout 60 python -m pytest tests", Kind::Test, "python pytest"),
@@ -336,7 +357,7 @@ mod tests {
             ("python - <<'EOF'\nimport sys\ndef d(x): return x\nEOF\ngit status", "python"),
             ("cd x 2>&1 | cut -c1-3", ""),
             ("echo $((1<<3))\npython a.py", "python a.py"),
-            ("p[a_b]=3; $dir = x.exe; python > out.txt b.py", "x"),
+            ("p[a_b]=3; $dir = x.exe; python > out.txt b.py", "python b.py"),
             ("python -c \"print(\\\"a; b\\\")\"", "python print(\"a; b\")"),
             ("until grep -q ok log; do sleep 1; done", ""),
         ] {

@@ -99,14 +99,28 @@ pub fn guess(kind: Option<Kind>, hint: &Hint, m: &Machine) -> Need {
     }
 }
 
-/// What a kind of job took before. The hint only counts until we know.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+/// What a kind of job took before.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Known {
     pub runs: u32,
+    /// What to expect of the next.
     #[serde(flatten)]
     pub took: Need,
     /// Number of the run it was last seen in, to forget the oldest.
     pub last: u64,
+    /// The most memory and graphics memory of its last runs.
+    #[serde(default)]
+    peaks: Vec<(u64, u64)>,
+}
+
+/// So many runs say how much memory the next one takes.
+const PEAKS: usize = 6;
+
+/// What nearly all of them stayed under. One unusual run doesn't count once there are three.
+fn usual(values: impl Iterator<Item = u64>) -> u64 {
+    let mut values: Vec<u64> = values.collect();
+    values.sort_unstable_by(|a, b| b.cmp(a));
+    values.get(usize::from(values.len() > 2)).copied().unwrap_or(0)
 }
 
 const MOST_KNOWN: usize = 300;
@@ -122,7 +136,7 @@ pub struct History {
     version: u32,
 }
 
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 impl Default for History {
     fn default() -> Self {
@@ -131,7 +145,8 @@ impl Default for History {
 }
 
 impl History {
-    /// Before version 2 a job often got the processes of others, so what it seemed to take is worth nothing.
+    /// Before version 2 a job often got the processes of others, and before 3 a line of commands counted as its first one,
+    /// so what they seemed to take is worth nothing.
     pub fn upgraded(self) -> Self {
         if self.version < VERSION { Self::default() } else { self }
     }
@@ -144,13 +159,15 @@ impl History {
         self.count += 1;
         let known = self.jobs.entry(key.into()).or_default();
         let (old, is_new) = (known.took, known.runs == 0);
-        // It has to fit on a bad day too, so its peak only fades slowly.
-        let peak = |old: u64, new: u64| new.max((old as f64 * 0.9) as u64);
+        known.peaks.push((took.ram, took.vram));
+        if known.peaks.len() > PEAKS {
+            known.peaks.remove(0);
+        }
         let mean = |old: f64, new: f64| if is_new { new } else { old * 0.6 + new * 0.4 };
         known.took = Need {
             cores: mean(old.cores, took.cores),
-            ram: peak(old.ram, took.ram),
-            vram: peak(old.vram, took.vram),
+            ram: usual(known.peaks.iter().map(|p| p.0)),
+            vram: usual(known.peaks.iter().map(|p| p.1)),
             secs: mean(old.secs as f64, took.secs as f64).round() as u64,
         };
         known.runs += 1;
@@ -159,6 +176,26 @@ impl History {
             let oldest = self.jobs.iter().min_by_key(|(_, k)| k.last).map(|(key, _)| key.clone());
             self.jobs.remove(&oldest.unwrap_or_default());
         }
+    }
+
+    /// What to expect of a command that is `key` here.
+    fn expect(&self, project: &str, key: &str, read: &command::Command, m: &Machine) -> Need {
+        let guess = guess(read.kind, &read.hint, m);
+        if let Some(known) = self.get(key) {
+            let mut need = known.took;
+            if read.hint.size == Some(Size::Small) {
+                // It varies, and its agent says this is one of the smaller ones.
+                let least = |of: fn(&(u64, u64)) -> u64| known.peaks.iter().map(of).min().unwrap_or(0);
+                need.ram = need.ram.min(least(|p| p.0).max(guess.ram));
+                need.vram = need.vram.min(least(|p| p.1).max(guess.vram));
+            }
+            return need;
+        }
+        // Never seen in this combination, but maybe what it is made of.
+        read.parts.iter().filter_map(|part| self.get(&format!("{project}: {part}"))).fold(guess, |n, k| Need {
+            cores: n.cores.max(k.took.cores), ram: n.ram.max(k.took.ram), vram: n.vram.max(k.took.vram),
+            secs: if read.hint.secs.is_some() { n.secs } else { n.secs.max(k.took.secs) },
+        })
     }
 }
 
@@ -260,10 +297,14 @@ const WARM_UP: Duration = Duration::from_secs(20);
 const SETTLES: (u64, u64) = (60, 300);
 /// Its agent stopped waiting and has this long to come back without losing its place.
 const KEEP_PLACE: Duration = Duration::from_secs(600);
-/// Its turn came while its agent was away.
+/// Its turn came while its agent was away. The room for it is only kept for the first part of that: it may never come.
 const KEEP_TURN: Duration = Duration::from_secs(180);
+const KEEP_ROOM: Duration = Duration::from_secs(60);
 /// Smaller jobs may pass one that doesn't fit yet, but not forever.
 const NO_PASSING: Duration = Duration::from_secs(300);
+/// After that they are kept back when there will be room for it within half the time it has waited, within these.
+/// Any longer, and the PC would stand idle for it.
+const PATIENCE: (Duration, Duration) = (Duration::from_secs(600), Duration::from_secs(1800));
 /// A quick job takes no longer. One of those at a time goes even when the PC is full: it would wait for hours otherwise.
 const QUICK_SECS: u64 = 90;
 
@@ -274,7 +315,7 @@ impl Job {
     /// What to count on for it.
     fn holds(&self, now: Duration) -> Need {
         if self.seen.is_none() {
-            let room = if self.comes_back { KEEP_TURN } else { UNSEEN };
+            let room = if self.comes_back { KEEP_ROOM } else { UNSEEN };
             return if now.saturating_sub(self.since) < room { self.expects } else { Need::default() };
         }
         let ran = now.saturating_sub(self.since);
@@ -287,6 +328,13 @@ impl Job {
             (self.peak.ram.max(self.expects.ram / 2), self.peak.vram)
         };
         Need { cores: if ran < WARM_UP { self.expects.cores } else { self.uses.cores.max(self.busy) }, ram, vram, secs: 0 }
+    }
+
+    /// How long it probably still runs.
+    fn left(&self, now: Duration) -> Duration {
+        let ran = now.saturating_sub(self.since);
+        // One that takes longer than it should can go on for long.
+        if self.is_done { Duration::ZERO } else { Duration::from_secs(self.expects.secs).checked_sub(ran).unwrap_or(ran / 2) }
     }
 
     pub fn pids(&self) -> impl Iterator<Item = u32> + '_ {
@@ -305,6 +353,15 @@ pub struct Board {
     pub jobs: Vec<Job>,
     pub history: History,
     last_id: u64,
+}
+
+/// A job that nobody may pass anymore if that would make it wait longer.
+struct Head {
+    id: u64,
+    short: &'static str,
+    /// When there is room for it, and which jobs are over by then.
+    within: Duration,
+    over: Vec<u64>,
 }
 
 /// A command an agent is about to run.
@@ -335,18 +392,18 @@ impl Board {
             }
             return Some(job.id);
         }
-        let known = self.history.get(&key).copied();
-        let is_heavy = match known {
+        let expects = self.history.expect(ask.project, &key, &read, m);
+        let is_heavy = match self.history.get(&key) {
             Some(k) if k.runs >= 2 => is_much(&k.took, m, read.kind),
             Some(k) => read.kind.is_some() || is_much(&k.took, m, None),
-            None => read.kind.is_some() || read.hint.size.is_some_and(|s| s != Size::Small),
+            None => read.kind.is_some() || read.hint.size.is_some_and(|s| s != Size::Small)
+                || read.parts.iter().filter_map(|part| self.history.get(&format!("{}: {part}", ask.project))).any(|k| is_much(&k.took, m, None)),
         };
-        let guess = guess(read.kind, &read.hint, m);
         self.last_id += 1;
         self.jobs.push(Job {
             id: self.last_id, session: ask.session.into(), project: ask.project.into(), agent: ask.agent, key, words: command::words(ask.command),
             kind: read.kind, is_heavy, state: if is_heavy { State::Waiting } else { State::Running }, since: now, first: false, squeezed: false, place: now, held: now, comes_back: false,
-            from: clock, expects: known.map_or(guess, |k| k.took), hint: read.hint, processes: HashMap::new(), uses: Need::default(),
+            from: clock, expects, hint: read.hint, processes: HashMap::new(), uses: Need::default(),
             peak: Need::default(), busy: 0.0, core_secs: 0.0, seen: None, is_done: false, odd: HashMap::new(), told: HashSet::new(),
         });
         Some(self.last_id)
@@ -484,20 +541,33 @@ impl Board {
 
     /// Whether `need` fits next to what holds room already; if not, what is short.
     fn lacks(&self, job: &Job, m: &Machine, l: &Limits, n: &Now, now: Duration) -> Option<&'static str> {
-        let running: Vec<&Job> = self.jobs.iter().filter(|j| j.state == State::Running && j.is_heavy && j.holds(now) != Need::default()).collect();
+        self.lacks_when(job, m, l, n, now, &[], None)
+    }
+
+    fn holding(&self, now: Duration) -> impl Iterator<Item = &Job> {
+        self.jobs.iter().filter(move |j| j.state == State::Running && j.is_heavy && j.holds(now) != Need::default())
+    }
+
+    /// The same once the jobs `over` are, and with one that waits now running too.
+    #[allow(clippy::too_many_arguments)]
+    fn lacks_when(&self, job: &Job, m: &Machine, l: &Limits, n: &Now, now: Duration, over: &[u64], with: Option<&Job>) -> Option<&'static str> {
+        let (gone, running): (Vec<&Job>, Vec<&Job>) = self.holding(now).partition(|j| over.contains(&j.id));
         // Or a job too big for this PC would wait forever.
-        if running.is_empty() {
+        if running.is_empty() && with.is_none() {
             return None;
         }
-        if l.most_jobs > 0 && running.len() >= l.most_jobs {
+        if l.most_jobs > 0 && running.len() + usize::from(with.is_some()) >= l.most_jobs {
             return Some("jobs");
         }
-        if l.most_games > 0 && job.kind == Some(Kind::Game) && running.iter().filter(|j| j.kind == Some(Kind::Game)).count() >= l.most_games {
+        let games = running.iter().copied().chain(with).filter(|j| j.kind == Some(Kind::Game)).count();
+        if l.most_games > 0 && job.kind == Some(Kind::Game) && games >= l.most_games {
             return Some("games");
         }
+        let ram_free = n.ram_free + gone.iter().map(|j| j.uses.ram).sum::<u64>();
+        let vram_free = n.vram_free + gone.iter().map(|j| j.uses.vram).sum::<u64>();
         let (part, keep) = share(l.push);
         let cores = (m.cores * part).min(m.cores - n.others);
-        let mut taken = Need::default();
+        let mut taken = with.map_or(Need::default(), |j| j.expects);
         for j in &running {
             let holds = j.holds(now);
             taken.cores += holds.cores;
@@ -506,13 +576,40 @@ impl Board {
         }
         if taken.cores + job.expects.cores > cores * 1.02 {
             Some("processor")
-        } else if taken.ram + job.expects.ram + (m.ram as f64 * keep) as u64 > n.ram_free {
+        } else if taken.ram + job.expects.ram + (m.ram as f64 * keep) as u64 > ram_free {
             Some("memory")
-        } else if m.vram > 0 && job.expects.vram > 0 && taken.vram + job.expects.vram + m.vram / 20 > n.vram_free {
+        } else if m.vram > 0 && job.expects.vram > 0 && taken.vram + job.expects.vram + m.vram / 20 > vram_free {
             Some("graphics memory")
         } else {
             None
         }
+    }
+
+    /// When there will be room for a job that lacks `short` now: at the latest once nothing runs.
+    fn head(&self, job: &Job, short: &'static str, m: &Machine, l: &Limits, n: &Now, now: Duration) -> Head {
+        let mut ends: Vec<(Duration, u64)> = self.holding(now).map(|j| (j.left(now), j.id)).collect();
+        ends.sort_unstable();
+        let mut head = Head { id: job.id, short, within: Duration::ZERO, over: Vec::new() };
+        for (left, id) in ends {
+            head.over.push(id);
+            head.within = left;
+            if self.lacks_when(job, m, l, n, now, &head.over, None).is_none() {
+                break;
+            }
+        }
+        head
+    }
+
+    /// Whether `head` would have to wait longer if `job` went now.
+    fn delays(&self, job: &Job, head: &Head, m: &Machine, l: &Limits, n: &Now, now: Duration) -> bool {
+        let needs_it = match head.short {
+            "graphics memory" => job.expects.vram > 0,
+            "games" => job.kind == Some(Kind::Game),
+            _ => true,
+        };
+        let secs = job.expects.secs.max(job.hint.secs.unwrap_or(0));
+        needs_it && Duration::from_secs(secs * 3 / 2) > head.within
+            && self.lacks_when(job, m, l, n, now, &head.over, self.get(head.id)).is_some()
     }
 
     /// Whether it can go as the one quick job next to a full PC. The memory it needs has to be free right now.
@@ -526,23 +623,23 @@ impl Board {
     /// Let everyone go whose turn it is. True if anyone was.
     pub fn admit(&mut self, m: &Machine, l: &Limits, n: &Now, now: Duration, clock: u64) -> bool {
         let mut any = false;
-        // What those that nobody may pass anymore wait for. One that takes none of it isn't in their way.
-        let mut kept: HashSet<&str> = HashSet::new();
+        // The first that waits long enough for each thing there is too little of.
+        let mut heads: Vec<Head> = Vec::new();
         for id in self.line(now) {
             let job = self.get(id).unwrap();
             let short = if job.first { None } else { self.lacks(job, m, l, n, now) };
-            let is_behind = kept.iter().any(|short| match *short {
-                "graphics memory" => job.expects.vram > 0,
-                "games" => job.kind == Some(Kind::Game),
-                _ => true,
-            }) && !job.first;
+            let is_behind = !job.first && heads.iter().any(|head| self.delays(job, head, m, l, n, now));
             let squeezed = (is_behind || short.is_some()) && self.squeezes_in(job, short.unwrap_or_default(), m, n, now);
             if squeezed || (short.is_none() && !is_behind) {
                 let job = self.get_mut(id).unwrap();
                 (job.state, job.since, job.from, job.squeezed) = (State::Running, now, clock, squeezed);
                 any = true;
-            } else if let Some(short) = short.filter(|_| now.saturating_sub(job.since) > NO_PASSING) {
-                kept.insert(short);
+            } else if let Some(short) = short.filter(|short| heads.iter().all(|h| h.short != *short)) {
+                let waited = now.saturating_sub(job.since);
+                let head = self.head(job, short, m, l, n, now);
+                if waited > NO_PASSING && head.within <= (waited / 2).clamp(PATIENCE.0, PATIENCE.1) {
+                    heads.push(head);
+                }
             }
         }
         any
@@ -694,6 +791,103 @@ mod tests {
         assert_eq!(b.get(late).unwrap().state, State::Waiting);
     }
 
+    /// A job of `secs` runs since 0, one that needs the whole PC waits since 1, and `next` came at `t`. Whether each of
+    /// those runs then.
+    fn behind_a_big_one(secs: u64, t: u64, next: &[&str]) -> Vec<bool> {
+        let mut b = Board::default();
+        let l = limits(Push::Normal);
+        b.history.learn("Game: bash long.sh", Need { cores: 4.0, ram: 4 * GB, vram: 0, secs });
+        b.history.learn("Game: bash big.sh", Need { cores: 11.0, ram: 30 * GB, vram: 0, secs: 600 });
+        ask(&mut b, &BIG, "a", "bash long.sh # job: large", 0);
+        b.admit(&BIG, &l, &idle(&BIG), at(0), clock(0));
+        let big = ask(&mut b, &BIG, "b", "bash big.sh # job: large", 1);
+        let ids: Vec<u64> = next.iter().enumerate().map(|(i, c)| ask(&mut b, &BIG, &format!("s{i}"), c, t)).collect();
+        b.jobs[0].seen = Some(at(t));
+        b.jobs[0].busy = 4.0;
+        b.hold_on(big, false, at(t));
+        b.admit(&BIG, &l, &idle(&BIG), at(t), clock(t));
+        assert_eq!(b.get(big).unwrap().state, State::Waiting);
+        ids.iter().map(|id| b.get(*id).unwrap().state == State::Running).collect()
+    }
+
+    #[test]
+    fn nobody_is_kept_back_for_a_job_that_cannot_start_for_long() {
+        let next = ["cargo test # job: small, 30 min", "cargo test # job: small, 3 min"];
+        // Over in 6 minutes: only what is over by then may still go.
+        assert_eq!(behind_a_big_one(1000, 640, &next), [false, true]);
+        // Hours to go, or stuck for hours already.
+        assert_eq!(behind_a_big_one(9000, 640, &next), [true, true]);
+        assert_eq!(behind_a_big_one(600, 7300, &next), [true, true]);
+        // The longer it has waited, the more is done for it.
+        assert_eq!(behind_a_big_one(9000, 7400, &next), [false, true]);
+    }
+
+    #[test]
+    fn room_is_not_kept_for_long_for_an_agent_that_went_on_to_something_else() {
+        let mut b = Board::default();
+        let l = Limits { most_jobs: 1, ..limits(Push::Normal) };
+        let gone = ask(&mut b, &BIG, "a", "cargo build", 0);
+        b.hold_on(gone, true, at(0));
+        let next = ask(&mut b, &BIG, "b", "cargo build", 1);
+        b.admit(&BIG, &l, &idle(&BIG), at(1), clock(1));
+        b.hold_on(next, false, at(62));
+        b.admit(&BIG, &l, &idle(&BIG), at(62), clock(62));
+        assert_eq!(b.get(next).unwrap().state, State::Running);
+        assert_eq!(ask(&mut b, &BIG, "a", "cargo build", 90), gone); // late, but the turn is still its own
+    }
+
+    #[test]
+    fn one_whose_agent_hung_up_keeps_nobody_back() {
+        let mut b = Board::default();
+        ask(&mut b, &BIG, "a", "blender -b x # job: large", 0); // hangs up right away
+        let next = ask(&mut b, &BIG, "b", "blender -b y # job: large", 400);
+        b.admit(&BIG, &limits(Push::Normal), &idle(&BIG), at(400), clock(400));
+        assert_eq!(b.get(next).unwrap().state, State::Running);
+        assert_eq!(running(&b), 1);
+    }
+
+    #[test]
+    fn one_unusual_run_is_soon_forgotten() {
+        let mut h = History::default();
+        let mut learn = |ram, vram| {
+            h.learn("Game: node a.js", Need { cores: 1.0, ram, vram, secs: 60 });
+            let took = h.get("Game: node a.js").unwrap().took;
+            (took.ram, took.vram)
+        };
+        assert_eq!(learn(GB, 0), (GB, 0));
+        assert_eq!(learn(9 * GB, 9 * GB), (9 * GB, 9 * GB)); // who knows yet
+        assert_eq!(learn(GB, 0), (GB, 0));
+        assert_eq!(learn(9 * GB, 0).0, 9 * GB); // that is no exception anymore
+        for _ in 0..4 { learn(GB, 0); }
+        assert_eq!(learn(GB, 0), (GB, 0));
+    }
+
+    #[test]
+    fn a_line_of_commands_is_not_its_first_one() {
+        let mut b = Board::default();
+        for _ in 0..3 {
+            b.history.learn("Game: node seed.js + bash film.sh", Need { cores: 2.0, ram: 9 * GB, vram: 9 * GB, secs: 900 });
+            b.history.learn("Game: bash film.sh", Need { cores: 2.0, ram: 8 * GB, vram: 7 * GB, secs: 800 });
+        }
+        let id = ask(&mut b, &BIG, "a", "node seed.js X", 0);
+        assert!(!b.get(id).unwrap().is_heavy);
+        // One that was never seen is as big as what we know of it.
+        let id = ask(&mut b, &BIG, "b", "node other.js; bash film.sh", 0);
+        let job = b.get(id).unwrap();
+        assert!(job.is_heavy && job.expects.vram == 7 * GB && job.expects.secs == 800, "{job:?}");
+    }
+
+    #[test]
+    fn small_ones_of_a_job_that_varies_are_taken_at_their_word() {
+        let mut b = Board::default();
+        for ram in [9, 2, 9, 3] {
+            b.history.learn("Game: node run.js", Need { cores: 1.0, ram: ram * GB, vram: 0, secs: 300 });
+        }
+        let mut expects = |command: &str| { let id = ask(&mut b, &BIG, command, command, 0); b.get(id).unwrap().expects.ram };
+        assert_eq!(expects("node run.js"), 9 * GB);
+        assert_eq!(expects("node run.js # job: small, 3 min"), 2 * GB);
+    }
+
     #[test]
     fn one_that_waits_for_graphics_memory_only_keeps_back_those_that_need_it() {
         let mut b = Board::default();
@@ -746,7 +940,7 @@ mod tests {
         let export = ask(&mut b, &BIG, "b", "cargo build # job: large", 0);
         let full = Now { others: 14.0, ..idle(&BIG) };
         b.admit(&BIG, &l, &full, at(0), clock(0));
-        b.jobs[0].seen = Some(at(400));
+        (b.jobs[0].seen, b.jobs[0].busy) = (Some(at(400)), 1.3);
         let small = ask(&mut b, &BIG, "c", "cargo test", 400);
         b.hold_on(export, false, at(400));
         b.admit(&BIG, &l, &full, at(400), clock(400));
