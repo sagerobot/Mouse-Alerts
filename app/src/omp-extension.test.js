@@ -2,9 +2,18 @@ import { expect, test } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answerText, filesOf, hired, knowsRule, openAgent, readForm, withPictures } from "../../omp-extension/index.js";
+import { answerText, filesOf, hired, knowsRule, openAgent, readForm, runsOf, withPictures } from "../../omp-extension/index.js";
 
 const labels = (question) => question.options.map((o) => o.label);
+
+test("starts a new chat like its own, but for what the user named", () => {
+  const ctx = { models: { resolve: (name) => (name === "opus" ? { provider: "anthropic", id: "opus-5" } : undefined) } };
+  const own = { model: "openai/sol", level: "low" };
+  expect(runsOf({}, ctx, own)).toEqual({ program: "omp", ...own });
+  expect(runsOf({ model: "opus", thinking: "High" }, ctx, own)).toEqual({ program: "omp", model: "anthropic/opus-5", level: "high" });
+  expect(runsOf({ program: "codex" }, ctx, own)).toEqual({ program: "codex", model: "", level: "" });
+  expect(() => runsOf({ model: "opsu" }, ctx, own)).toThrow("no model opsu");
+});
 
 test("one pick-one question, with the agent's recommendation", () => {
   const { about, questions } = readForm(`<form><p>Sessions are lost on restart.</p><fieldset><legend>Session store</legend>

@@ -1,6 +1,6 @@
 use classify::{classify, Classification, Config};
 use foreground::{is_watching, ForegroundInfo};
-use protocol::{write_frame, AgentStatus, AskedItem, Decision, Incoming, ModMessage, Newcomer, ReplyAnswer, JobAsk, Request, RequestKind, Response, Told, Turn};
+use protocol::{write_frame, AgentStatus, AskedItem, Decision, Incoming, ModMessage, Newcomer, ReplyAnswer, JobAsk, Request, RequestKind, Response, Runs, Told, Turn};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -39,7 +39,7 @@ pub trait Presenter: Send + Sync + 'static {
         Box::pin(async { Told::default() })
     }
     /// `session` starts a chat for one job.
-    fn start_chat(&self, _session: String, _folder: String, _title: String, _task: String, _program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn start_chat(&self, _session: String, _folder: String, _title: String, _task: String, _runs: Runs) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told::default() })
     }
     /// The agent called `to` leads the project of `session` from now on.
@@ -54,7 +54,7 @@ pub trait Presenter: Send + Sync + 'static {
     fn tell(&self, _session: String, _text: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
-    fn open_chat(&self, _folder: String, _program: String, _role: String, _session: String, _task: String, _is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn open_chat(&self, _folder: String, _runs: Runs, _role: String, _session: String, _task: String, _is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         Box::pin(async { Told { error: Some("Mouse Alerts can't do that.".into()), ..Default::default() } })
     }
     /// The session of the agent that runs the one `req` is from, for itself: the user doesn't see that one.
@@ -203,7 +203,7 @@ where
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Hire { session_id, folder, name, icon, job, know, program })) => {
-                    let one = Newcomer { name, icon, job, know, program, leads: false };
+                    let one = Newcomer { name, icon, job, know, runs: Runs::of(program), leads: false };
                     respond(&mut server, &presenter.hire(session_id, folder, vec![one]).await).await;
                     return;
                 }
@@ -211,8 +211,8 @@ where
                     respond(&mut server, &presenter.hire(session_id, folder, agents).await).await;
                     return;
                 }
-                Ok(Incoming::Mod(ModMessage::StartChat { session_id, folder, title, task, program })) => {
-                    respond(&mut server, &presenter.start_chat(session_id, folder, title, task, program).await).await;
+                Ok(Incoming::Mod(ModMessage::StartChat { session_id, folder, title, task, runs })) => {
+                    respond(&mut server, &presenter.start_chat(session_id, folder, title, task, runs).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::PassLead { session_id, to })) => {
@@ -227,8 +227,8 @@ where
                     respond(&mut server, &presenter.tell(session_id, text).await).await;
                     return;
                 }
-                Ok(Incoming::Mod(ModMessage::OpenChat { folder, program, role, session, task, is_new })) => {
-                    respond(&mut server, &presenter.open_chat(folder, program, role, session, task, is_new).await).await;
+                Ok(Incoming::Mod(ModMessage::OpenChat { folder, runs, role, session, task, is_new })) => {
+                    respond(&mut server, &presenter.open_chat(folder, runs, role, session, task, is_new).await).await;
                     return;
                 }
                 Ok(Incoming::Mod(ModMessage::Say { session_id, to, text, later })) => {

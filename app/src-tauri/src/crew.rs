@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use protocol::Runs;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -38,8 +39,9 @@ pub struct Member {
     pub role: String,
     /// It leads its project. One at most does: `make_lead`.
     pub leads: bool,
-    /// What its new chats run in: `omp` (or empty), or one of `kinds::KINDS`.
-    pub program: String,
+    /// What its new chats run in; an empty program is OMP, an empty model or level the usual one.
+    #[serde(flatten)]
+    pub runs: Runs,
     /// Who created it, and the chat that was in. Empty: the user.
     pub by: String,
     pub by_session: String,
@@ -77,8 +79,9 @@ pub struct Hire {
     /// `lead` is the same as `leads`.
     pub role: String,
     pub leads: bool,
-    /// Empty: what the chat runs in that hires it, or becomes it.
-    pub program: String,
+    /// What is empty is as in the chat that hires it, or becomes it.
+    #[serde(flatten)]
+    pub runs: Runs,
     /// What the agent that hires it passes on.
     pub know: String,
     pub by_session: String,
@@ -283,7 +286,7 @@ async fn start(app: &AppHandle, id: &str, opener: Option<&str>) -> Result<String
         before
     })?;
     let started = match prepare(app, &before, &session) {
-        Ok(()) => crate::omp::start_new(app, &before.folder, session, opener, &before.program).await,
+        Ok(()) => crate::omp::start_new(app, &before.folder, session, opener, &before.runs).await,
         Err(e) => Err(e),
     };
     if started.is_err() {
@@ -374,9 +377,15 @@ fn clean(name: &str, icon: &str, job: &str) -> Result<(String, String, String), 
     Ok((name, if icon.is_empty() { "🤖".into() } else { icon }, job.into()))
 }
 
-/// A program that can run without a terminal.
-fn runs_in(program: &str) -> Result<String, String> {
-    if program == "omp" || crate::kinds::kind(program).is_some() { Ok(program.into()) } else { Err("A lasting agent can't run in that program.".into()) }
+/// A program that can run without a terminal, with a model of its own only if the user wants one.
+fn runs_in(mut runs: Runs) -> Result<Runs, String> {
+    if runs.program != "omp" && crate::kinds::kind(&runs.program).is_none() {
+        return Err("A lasting agent can't run in that program.".into());
+    }
+    for each in [&mut runs.model, &mut runs.level] {
+        *each = if *each == Runs::USUAL { String::new() } else { each.trim().into() };
+    }
+    Ok(runs)
 }
 
 /// Who `ask` is about, if that can be. `with`: those that are hired together with it.
@@ -404,14 +413,14 @@ fn newcomer(app: &AppHandle, ask: &Hire, with: &[Member]) -> Result<Member, Stri
             None => crate::roles::role_of(by).map_or_else(|| "Another agent".into(), |(_, name)| name),
         },
     };
-    let program = match (ask.program.as_str(), ask.session.as_deref().unwrap_or(&ask.by_session)) {
-        ("", "") => "omp".into(),
-        ("", other) => crate::omp::program_of(app, other).into(),
-        (chosen, _) => runs_in(chosen)?,
-    };
+    let runs = runs_in(match ask.session.as_deref().unwrap_or(&ask.by_session) {
+        "" if ask.runs.program.is_empty() => Runs { program: "omp".into(), ..ask.runs.clone() },
+        "" => ask.runs.clone(),
+        other => crate::omp::like(app, other, &ask.runs),
+    })?;
     let leads = ask.leads || ask.role == "lead";
     let role = if ask.role == "lead" { String::new() } else { ask.role.clone() };
-    Ok(Member { program, id: uuid::Uuid::new_v4().to_string(), name, icon, folder, job, role, leads, by, by_session: ask.by_session.clone(), made: now(), ..Default::default() })
+    Ok(Member { runs, id: uuid::Uuid::new_v4().to_string(), name, icon, folder, job, role, leads, by, by_session: ask.by_session.clone(), made: now(), ..Default::default() })
 }
 
 /// Hire all of `asks`, for one project. The one that leads, or the first, says hello; the others start when someone writes to them.
@@ -564,12 +573,12 @@ pub async fn crew_hire(app: AppHandle, asks: Vec<Hire>) -> Result<String, String
 }
 
 #[tauri::command]
-pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: String, program: String) -> Result<(), String> {
+pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: String, runs: Runs) -> Result<(), String> {
     let (name, icon, job) = clean(&name, &icon, &job)?;
-    let program = runs_in(&program)?;
+    let runs = runs_in(if runs.program.is_empty() { Runs { program: "omp".into(), ..runs } } else { runs })?;
     let m = change(&app, &id, |m| {
         let is_renamed = m.name != name;
-        (m.name, m.icon, m.job, m.program) = (name, icon, job, program);
+        (m.name, m.icon, m.job, m.runs) = (name, icon, job, runs);
         is_renamed.then(|| m.clone())
     })?;
     if let Some(m) = m {
@@ -583,13 +592,13 @@ pub fn crew_change(app: AppHandle, id: String, name: String, icon: String, job: 
 pub fn rename(app: &AppHandle, m: &Member, name: &str) -> Result<(), String> {
     let name = name.trim().strip_prefix(m.icon.as_str()).unwrap_or(name).trim();
     if name.is_empty() || name == m.name { return Ok(()) }
-    crew_change(app.clone(), m.id.clone(), name.into(), m.icon.clone(), m.job.clone(), if m.program.is_empty() { "omp".into() } else { m.program.clone() })
+    crew_change(app.clone(), m.id.clone(), name.into(), m.icon.clone(), m.job.clone(), m.runs.clone())
 }
 
 #[tauri::command]
 pub fn crew_icon(app: AppHandle, id: String, icon: String) -> Result<(), String> {
     let m = change(&app, &id, |m| m.clone())?;
-    crew_change(app, id, m.name, icon, m.job, if m.program.is_empty() { "omp".into() } else { m.program })
+    crew_change(app, id, m.name, icon, m.job, m.runs)
 }
 
 /// Send one to rest, or back to work. Resting it has no bubble and no program; its chat stays.

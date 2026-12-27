@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use protocol::{AgentState, AgentStatus, Decision, QuestionOption, QuestionSpec, Request, RequestKind};
+use protocol::{AgentState, AgentStatus, Decision, QuestionOption, QuestionSpec, Request, RequestKind, Runs};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager};
@@ -241,6 +241,96 @@ pub fn has(app: &AppHandle, session: &str) -> bool {
     find(app, session).is_some()
 }
 
+/// What a chat runs in that the agent of `by` starts: what `runs` leaves empty is as in its own chat.
+pub fn like(app: &AppHandle, by: &str, runs: &Runs) -> Runs {
+    let own = program_of(app, by);
+    let mut runs = runs.clone();
+    if runs.program.is_empty() {
+        runs.program = own.into();
+    }
+    if runs.program == own {
+        if let Some(omp) = find(app, by) {
+            let live = omp.live.lock().unwrap();
+            if runs.model.is_empty() {
+                runs.model = if omp.kind.is_none() && !live.model.is_empty() { format!("{}/{}", live.provider, live.model) } else { live.model.clone() };
+            }
+            if runs.level.is_empty() {
+                runs.level = live.level.clone();
+            }
+        }
+    }
+    runs
+}
+
+/// `text`, unless it stands for what the user set for the program.
+fn chosen(text: &str) -> Option<&str> {
+    Some(text.trim()).filter(|t| !t.is_empty() && *t != Runs::USUAL)
+}
+
+/// The model that `wanted` means among the `rows` of a picker: its id, or words of what it is called.
+fn meant<'a>(rows: &'a [Value], wanted: &str) -> Option<&'a Value> {
+    let wanted = wanted.to_lowercase();
+    let text = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().to_lowercase();
+    rows.iter().find(|r| text(r, "id") == wanted || format!("{}/{}", text(r, "provider"), text(r, "id")) == wanted).or_else(|| {
+        rows.iter().find(|r| {
+            let all = format!("{} {}", text(r, "id"), text(r, "name"));
+            wanted.split_whitespace().all(|w| all.contains(w))
+        })
+    })
+}
+
+/// Have one that just started, and isn't OMP, use the model and level of `runs`.
+async fn set_up(omp: &Omp, runs: &Runs) -> Result<(), String> {
+    if let Some(wanted) = chosen(&runs.model) {
+        let deadline = Instant::now() + CONNECT;
+        let rows = loop {
+            let picker = omp.call("get_model_picker", json!({}), ANSWER).await?;
+            let rows = picker["rows"].as_array().cloned().unwrap_or_default();
+            if !rows.is_empty() || Instant::now() > deadline {
+                break rows;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await; // it is still finding out
+        };
+        let row = meant(&rows, wanted).ok_or_else(|| {
+            let ids: Vec<&str> = rows.iter().filter_map(|r| r["id"].as_str()).take(20).collect();
+            format!("{} has no model {wanted}. It has: {}", omp.name(), ids.join(", "))
+        })?;
+        omp.call("set_model", json!({ "provider": row["provider"], "modelId": row["id"] }), ANSWER).await?;
+    }
+    if let Some(level) = chosen(&runs.level) {
+        omp.call("set_thinking_level", json!({ "level": level }), ANSWER).await?;
+    }
+    omp.look().await
+}
+
+/// The models that `program` can run, for the card and forms of a new chat: `Offered` in `runs.ts`.
+#[tauri::command]
+pub async fn program_models(app: AppHandle, program: String) -> Vec<Value> {
+    const KEPT: Duration = Duration::from_secs(600);
+    static KNOWN: Mutex<Option<(Instant, Vec<Value>)>> = Mutex::new(None);
+    if program != "omp" {
+        // They only say so while they run.
+        let one = app.state::<Omps>().0.lock().unwrap().iter().find(|o| o.kind.is_some_and(|k| k.id == program)).cloned();
+        let Some(one) = one else { return Vec::new() };
+        let picker = one.call("get_model_picker", json!({}), ANSWER).await.unwrap_or_default();
+        return picker["rows"].as_array().cloned().unwrap_or_default();
+    }
+    if let Some((_, known)) = KNOWN.lock().unwrap().as_ref().filter(|(at, _)| at.elapsed() < KEPT) {
+        return known.clone();
+    }
+    let Some(omp) = self::program("omp") else { return Vec::new() };
+    let mut list = tokio::process::Command::from(command(omp));
+    let said = list.args(["models", "--json"]).creation_flags(CREATE_NO_WINDOW).stdin(std::process::Stdio::null()).kill_on_drop(true).output();
+    let said = tokio::time::timeout(START, said).await.ok().and_then(Result::ok).map(|o| o.stdout).unwrap_or_default();
+    let all: Value = serde_json::from_slice(&said).unwrap_or_default();
+    let rows: Vec<Value> = all["models"].as_array().into_iter().flatten()
+        .map(|m| json!({ "provider": m["provider"], "id": m["id"], "name": m["name"], "levels": m["thinking"] })).collect();
+    if !rows.is_empty() {
+        *KNOWN.lock().unwrap() = Some((Instant::now(), rows.clone()));
+    }
+    rows
+}
+
 /// The program that `session` runs in, or ran: `omp` or one of `kinds::KINDS`.
 pub fn program_of(app: &AppHandle, session: &str) -> &'static str {
     use server::transcript::Agent;
@@ -338,8 +428,8 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
 
 static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Start `program` in `folder`, or go on with `session` there. With an `opener` it speaks first. Returns the session.
-async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: Option<&str>, program_id: &str) -> Result<String, String> {
+/// Start what `runs` says in `folder`, or go on with `session` there. With an `opener` it speaks first. Returns the session.
+async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: Option<&str>, runs: &Runs) -> Result<String, String> {
     if let Some(session) = &session {
         if has(app, session) {
             return Ok(session.clone());
@@ -352,7 +442,7 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
         return Err(format!("The folder is gone: {folder}"));
     }
     let key = session.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    if let Some(kind) = crate::kinds::kind(program_id) {
+    if let Some(kind) = crate::kinds::kind(&runs.program) {
         use server::transcript::Agent;
         let homes = crate::chat::homes().ok_or("no home folder")?;
         let past = homes.find(&key).filter(|(agent, _)| matches!((agent, kind.id), (Agent::Claude, "claude") | (Agent::Antigravity, "antigravity") | (Agent::Codex, "codex") | (Agent::Opencode, "opencode"))).map(|(_, file)| file);
@@ -366,24 +456,33 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
         let setup = serde_json::to_string(&setup).map_err(|e| e.to_string())?;
         let started = launch(app, folder, &key, exe, ACP_FLAG, |host| { host.arg(setup); }).await;
         // One from before it could do this only prints its help.
-        return started.map_err(|e| if kind.id == "opencode" && e.contains("hostname to listen on") {
+        let started = started.map_err(|e| if kind.id == "opencode" && e.contains("hostname to listen on") {
             crate::acp::TOO_OLD.into()
-        } else { e });
+        } else { e })?;
+        if chosen(&runs.model).or(chosen(&runs.level)).is_some() {
+            let omp = find(app, &started).ok_or("That agent has stopped.")?;
+            if let Err(e) = set_up(&omp, runs).await {
+                let _ = end(app, &started).await;
+                return Err(e);
+            }
+        }
+        return Ok(started);
     }
     let omp = program("omp").ok_or("OMP isn't installed on this PC.")?;
     if !crate::settings_window::has_omp_addon(app) {
         return Err("First connect OMP in the settings, under Agents.".into());
     }
     let (options, key) = (&crate::pc::options(folder)?, &key);
-    let run = |model: &'static [&'static str]| launch(app, folder, key, omp.clone(), FLAG, move |host| {
+    let run = |model: Vec<String>| launch(app, folder, key, omp.clone(), FLAG, move |host| {
         host.args(crate::roles::brief_of(key).map(|b| format!("--append-system-prompt={}", b.display())))
             .args(options).args(model).envs(crate::pc::notes_for(folder)).envs(crate::crew::notes_for(app, key))
             .envs(opener.map(|o| ("MOUSE_ALERTS_OPENER", o))); // for our extension in OMP
     });
-    let started = match run(&[]).await {
+    let wanted = [("--model", chosen(&runs.model)), ("--thinking", chosen(&runs.level))];
+    let started = match run(wanted.iter().filter_map(|(what, as_)| as_.map(|v| format!("{what}={v}"))).collect()).await {
         // It refuses a chat whose model is gone.
         Err(e) if e.contains("Could not restore model") => {
-            let started = run(&["--model", "@default"]).await;
+            let started = run(vec!["--model=@default".into()]).await;
             if let Some(omp) = started.as_ref().ok().and_then(|session| find(app, session)) {
                 omp.live.lock().unwrap().note("The AI model this chat used isn't there any more, so it goes on with your usual one.", false);
                 omp.changed.notify_one();
@@ -417,9 +516,9 @@ pub fn log_in(name: String) -> Result<(), String> {
 }
 
 /// Start a chat that has its id already, as its brief is kept under it.
-pub async fn start_new(app: &AppHandle, folder: &str, session: String, opener: Option<&str>, program: &str) -> Result<String, String> {
+pub async fn start_new(app: &AppHandle, folder: &str, session: String, opener: Option<&str>, runs: &Runs) -> Result<String, String> {
     let _turn = ONE_AT_A_TIME.lock().await;
-    start(app, folder, Some(session), opener, program).await
+    start(app, folder, Some(session), opener, runs).await
 }
 
 /// `flag` says how the host treats `exe`, and `more` adds what else it needs.
@@ -933,7 +1032,7 @@ pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>) 
     let started = {
         let _turn = ONE_AT_A_TIME.lock().await;
         let program = session.as_deref().map_or("omp", |s| program_of(&app, s));
-        start(&app, &folder, session, None, program).await?
+        start(&app, &folder, session, None, &Runs::of(program)).await?
     };
     if is_pc {
         crate::pc::is_now(&app, &started);
@@ -1043,6 +1142,17 @@ pub async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_model_the_user_means() {
+        let rows = [("claude-opus-5-1", "Opus 5.1"), ("claude-opus-5", "Opus 5"), ("sol", "GPT Sol")].map(|(id, name)| json!({ "provider": "Some", "id": id, "name": name }));
+        let id = |wanted| meant(&rows, wanted).map(|r| r["id"].as_str().unwrap());
+        assert_eq!(id("claude-opus-5"), Some("claude-opus-5")); // not the first that has it in it
+        assert_eq!(id("Some/sol"), Some("sol"));
+        assert_eq!(id("opus 5.1"), Some("claude-opus-5-1"));
+        assert_eq!(id("haiku"), None);
+        assert_eq!((chosen(" "), chosen(Runs::USUAL), chosen("high")), (None, None, Some("high")));
+    }
 
     #[test]
     fn follows_a_message_as_it_is_written() {

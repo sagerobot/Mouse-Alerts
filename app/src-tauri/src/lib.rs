@@ -413,6 +413,7 @@ pub fn run() {
             roles::start_choices,
             roles::start_agent,
             crew::crew_start,
+            omp::program_models,
             crew::crew_hire,
             crew::crew_lead,
             asked::asked_set,

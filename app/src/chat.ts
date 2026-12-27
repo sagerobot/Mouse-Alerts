@@ -637,7 +637,7 @@ $("more").addEventListener("click", () => {
 function makeLasting(): void {
   const [which, folder] = [session, last?.folder];
   const agent = agents.find((a) => a.session === which);
-  const fields = aboutForm({ name: agent?.name ?? "", icon: USUAL_ICON, job: "", program: last?.agent ?? "omp" }, 3);
+  const fields = aboutForm({ name: agent?.name ?? "", icon: USUAL_ICON, job: "", program: last?.agent ?? "omp", model: live?.model ? `${live.provider}/${live.model}` : "", level: live?.level ?? "" }, 3);
   const form = Object.assign(document.createElement("form"), { className: "start-form" });
   const save = Object.assign(document.createElement("button"), { type: "submit", className: "start-save", textContent: "Make it lasting" });
   const buttons = Object.assign(document.createElement("div"), { className: "start-buttons" });

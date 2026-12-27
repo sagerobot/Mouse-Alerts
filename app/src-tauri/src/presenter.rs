@@ -1,5 +1,5 @@
 use classify::{Classification, category};
-use protocol::{AskedItem, Newcomer, AgentState, AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Told, Turn};
+use protocol::{AskedItem, Newcomer, AgentState, AgentStatus, Decision, JobAsk, ReplyAnswer, Request, RequestKind, Response, Runs, Told, Turn};
 use serde_json::{json, Value};
 use server::queue::{AlertQueue, Permit};
 use server::reply::{Reply, ReplyDesk};
@@ -342,16 +342,16 @@ impl Presenter for TauriPresenter {
         let app = self.app.clone();
         Box::pin(async move {
             let asks = agents.into_iter().map(|a| crate::crew::Hire {
-                folder: folder.clone(), name: a.name, icon: a.icon, job: a.job, know: a.know, program: a.program, leads: a.leads,
+                folder: folder.clone(), name: a.name, icon: a.icon, job: a.job, know: a.know, runs: a.runs, leads: a.leads,
                 by_session: session.clone(), ..Default::default()
             }).collect();
             told(crate::crew::hire(&app, asks).await.map(|all| crate::crew::who_came(&all)))
         })
     }
 
-    fn start_chat(&self, session: String, folder: String, title: String, task: String, program: String) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn start_chat(&self, session: String, folder: String, title: String, task: String, runs: Runs) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
-        Box::pin(async move { told(crate::asked::start_chat(&app, &session, &folder, &title, &task, &program).await) })
+        Box::pin(async move { told(crate::asked::start_chat(&app, &session, &folder, &title, &task, &runs).await) })
     }
 
     fn pass_lead(&self, session: String, to: String) -> Told {
@@ -371,14 +371,14 @@ impl Presenter for TauriPresenter {
         Told { error: crate::files::change(&self.app, &session, pid, files), ..Default::default() }
     }
 
-    fn open_chat(&self, folder: String, program: String, role: String, session: String, task: String, is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
+    fn open_chat(&self, folder: String, runs: Runs, role: String, session: String, task: String, is_new: bool) -> Pin<Box<dyn Future<Output = Told> + Send>> {
         let app = self.app.clone();
         Box::pin(async move {
             let root = folder.clone();
             let opened = if is_new {
-                crate::roles::start_project(app.clone(), folder, program, role, &task).await
+                crate::roles::start_project(app.clone(), folder, runs, role, &task).await
             } else if session.is_empty() {
-                crate::roles::start_on(app.clone(), folder, program, role, &task).await
+                crate::roles::start_on(app.clone(), folder, runs, role, &task).await
             } else {
                 crate::omp::omp_start(app.clone(), folder, Some(session)).await
             };

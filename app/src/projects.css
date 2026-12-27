@@ -27,6 +27,15 @@
 .start-form :is(label, .start-field) > span { display: block; margin: 0 2px 4px; font-size: .9em; opacity: .7; }
 .start-form textarea { box-sizing: border-box; width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--well); color: inherit; font: inherit; resize: vertical; }
 .start-form textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.model-line { display: flex; gap: 8px; }
+.model-line > * { box-sizing: border-box; padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--ma-bg-solid); color: inherit; font: inherit; font-size: .93em; cursor: pointer; }
+.model-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-line > :is(:hover, [aria-expanded="true"]) { border-color: var(--accent); }
+.starts + .model-picker { margin-top: 8px; }
+.model-picker input { box-sizing: border-box; width: 100%; margin: 8px 0 4px; }
+.model-list { max-height: 200px; overflow: auto; }
+.hire > .runs-in { margin: 8px 2px 4px; }
+.hire > .runs-in > span { display: none; }
 .start-icons { display: flex; align-items: flex-start; gap: 10px; }
 .start-icons .badge-picker { flex: 1; min-width: 0; }
 .start-icons .badge-list { max-height: 170px; }

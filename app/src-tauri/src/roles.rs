@@ -124,17 +124,17 @@ pub async fn start_choices(app: AppHandle) -> Value {
 /// Start `program` in `folder` as `role` (empty: as it is). Returns its session.
 #[tauri::command]
 pub async fn start_agent(app: AppHandle, folder: String, program: String, role: String) -> Result<String, String> {
-    start_on(app, folder, program, role, "").await
+    start_on(app, folder, protocol::Runs::of(program), role, "").await
 }
 
 /// The same for a project that has no folder yet.
-pub async fn start_project(app: AppHandle, folder: String, program: String, role: String, task: &str) -> Result<String, String> {
+pub async fn start_project(app: AppHandle, folder: String, runs: protocol::Runs, role: String, task: &str) -> Result<String, String> {
     make_folder(Path::new(&folder))?;
     // So that it can go back to how things were. Without git it does without.
     let mut git = tokio::process::Command::new("git");
     let _ = git.arg("init").current_dir(&folder).creation_flags(crate::omp::CREATE_NO_WINDOW).output().await;
     crate::crew::project_keep(app.clone(), folder.clone(), true)?;
-    start_on(app, folder, program, role, task).await
+    start_on(app, folder, runs, role, task).await
 }
 
 /// Make the folder of a new project, never on top of something.
@@ -149,8 +149,8 @@ fn make_folder(folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("Couldn't make {}: {e}", folder.display()))
 }
 
-/// Start `program` in `folder` as `role`, with `task` as the first message. Without one it says hello.
-pub async fn start_on(app: AppHandle, folder: String, program: String, role: String, task: &str) -> Result<String, String> {
+/// Start what `runs` says in `folder` as `role`, with `task` as the first message. Without one it says hello.
+pub async fn start_on(app: AppHandle, folder: String, runs: protocol::Runs, role: String, task: &str) -> Result<String, String> {
     let role = if role.is_empty() { None } else {
         let own = own(&own_file()?)?;
         Some(ours().into_iter().chain(own).find(|r| r.id == role).ok_or("That agent is gone.")?)
@@ -161,10 +161,10 @@ pub async fn start_on(app: AppHandle, folder: String, program: String, role: Str
         std::fs::write(file.with_extension("role"), json!([r.id, r.name]).to_string()).map_err(|e| e.to_string())?; // for what other agents call it
     }
     let opener = if file.is_some() { OPENER.to_string() } else { greeter(&folder) };
-    if program != "omp" && crate::kinds::kind(&program).is_none() {
+    if runs.program != "omp" && crate::kinds::kind(&runs.program).is_none() {
         return Err("Not a program this can start.".into());
     }
-    let session = crate::omp::start_new(&app, &folder, session, task.is_empty().then_some(opener.as_str()), &program).await?;
+    let session = crate::omp::start_new(&app, &folder, session, task.is_empty().then_some(opener.as_str()), &runs).await?;
     if !task.is_empty() {
         crate::chat::chat_write(app, session.clone(), task.into(), Vec::new()).await
             .map_err(|e| format!("Its chat is open, but it didn't get the task: {e}"))?;

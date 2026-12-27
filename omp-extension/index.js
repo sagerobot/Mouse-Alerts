@@ -447,10 +447,11 @@ function addPcTools(pi, choose) {
 			folder: z.string().describe("Full path of the project's folder. For a new one: next to the user's other projects, with a short name in plain words"),
 			is_new: z.boolean().describe("Whether this is a new project, whose folder is made first"),
 			task: z.string().describe("The first message to the agent there, as the user would write it: all they said they want, and what you know that it needs. It hasn't read this chat. Don't add wishes they didn't have"),
-			program: z.enum(["omp", "antigravity", "claude", "codex", "opencode"]).optional().describe("omp unless the user names another"),
+			...runsIn(z, "what the user set for it"),
 		}),
 		approval: "read", // the card asks
-		async execute(id, { folder, is_new, task, program = "omp" }, signal, _onUpdate, ctx) {
+		async execute(id, { folder, is_new, task, ...wants }, signal, _onUpdate, ctx) {
+			const runs = runsOf(wants, ctx, { model: "default", level: "default" });
 			if (!isAbsolute(folder)) return said("That isn't a full path.", true);
 			if (is_new && existsSync(folder)) return said("That folder exists already. Pick another name, or use is_new: false to work in it.", true);
 			if (!is_new && !existsSync(folder)) return said("That folder doesn't exist. Look for the right one, or use is_new: true.", true);
@@ -458,17 +459,17 @@ function addPcTools(pi, choose) {
 			const NO = "Not now";
 			const name = basename(folder);
 			const choice = await choose(ctx, id, signal, {
-				tool: "start", summary: is_new ? "Start this new project?" : `Start a new chat in ${name}?`, start: { folder, is_new, task, program },
+				tool: "start", summary: is_new ? "Start this new project?" : `Start a new chat in ${name}?`, start: { folder, is_new, task, ...runs },
 				questions: [{
-					question: `${is_new ? "Start the new project" : "Start a new chat in"} ${name}?\n${folder}\n${task}`,
+					question: [`${is_new ? "Start the new project" : "Start a new chat in"} ${name}?`, folder, runsAs(runs), task].filter(Boolean).join("\n"),
 					options: [{ label: "Start", description: "" }, { label: NO, description: "" }], multi_select: false, selected: [], value: "",
 				}],
 			});
 			const [answer, ...changed] = choice ?? [];
 			if (!answer || answer === NO) return said("The user didn't start it. Nothing was made. Leave it there, or ask what they'd rather have.");
 			if (answer !== "start" && answer !== "Start") return said(`Not started yet. The user says: ${answer}`);
-			const [where = folder, what = task, runs = program] = changed;
-			const told = await new Promise(done => send({ mod: "open_chat", folder: where, program: runs, task: what, is_new }, done));
+			const [where = folder, what = task, program = runs.program, model = runs.model, level = runs.level] = changed;
+			const told = await new Promise(done => send({ mod: "open_chat", folder: where, program, model, level, task: what, is_new }, done));
 			if (!told) return said("Mouse Alerts didn't answer, so it may not have started.", true);
 			if (told.error) return said(`Not started: ${told.error}`, true);
 			return said(`Started in ${where}. Its session: ${told.text}\nIt works on this in its own chat, whose bubble the user sees at the screen edge: ${what}\nThat work is its own now, so do none of it here. Tell the user in one short sentence.`);
@@ -578,6 +579,30 @@ const PLAN_WAYS = ["execute", "compact", "keep"];
 /** A question with these answers to pick from. */
 const pickOne = (question, ...labels) =>
 	({ question, options: labels.map(label => ({ label, description: "" })), multi_select: false, selected: [], value: "" });
+
+const PROGRAMS = ["omp", "claude", "codex", "opencode", "antigravity"];
+
+/** What a new agent or chat runs in, as parameters of a tool. `own`: what it is when the user names nothing. */
+const runsIn = (z, own) => ({
+	program: z.enum(PROGRAMS).optional().describe("What it runs in, only when the user names one. Else omp"),
+	model: z.string().optional().describe(`Only when the user names one, as they said it, like opus 5.6. Else it is ${own}`),
+	thinking: z.string().optional().describe(`How hard it thinks: low, medium, high, xhigh or max, only when the user says so. Else it is ${own}`),
+});
+
+/**
+ * What it runs in, from what the agent gave. What is left empty the app fills in. `own`: the model and level to use else.
+ * Throws when OMP has no such model.
+ */
+export function runsOf({ program = "omp", model, thinking }, ctx, own) {
+	const level = thinking?.trim().toLowerCase();
+	if (program !== "omp") return { program, model: model ?? "", level: level ?? "" };
+	const found = model && ctx.models.resolve(model);
+	if (model && !found) throw new Error(`OMP has no model ${model}. \`omp models find ${model}\` looks for ones like it.`);
+	return { program, model: found ? `${found.provider}/${found.id}` : own.model, level: level || own.level };
+}
+
+/** The same in words, for the alert at the mouse. */
+const runsAs = ({ program, model, level }) => ["omp", ""].includes(program) && !model ? "" : `Runs in ${[program, model, level].filter(w => w && w !== "default").join(", ")}`;
 
 /** Whom to hire, with what the user changed on the card; undefined when they said something else. */
 export function hired(agents, answers) {
@@ -696,6 +721,12 @@ export default function mouseAlerts(pi) {
 		if (asking.delete(id) && !asking.size) report(ctx, "working");
 	};
 
+	/** What this chat runs in, for a new one that the user wants nothing special for. */
+	const own = ctx => {
+		const model = ctx.models.current();
+		return { model: model ? `${model.provider}/${model.id}` : "", level: pi.getThinkingLevel() ?? "" };
+	};
+
 	/** Show the user a card with `question` in it, and wait for what they choose. */
 	const choose = async (ctx, id, signal, question) => {
 		asks(ctx, id);
@@ -726,20 +757,22 @@ export default function mouseAlerts(pi) {
 				job: pi.zod.string().describe("What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
 				know: pi.zod.string().describe("What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat"),
 				leads: pi.zod.boolean().optional().describe("It leads the project from now on. One at most, and only when the user wants that"),
+				...runsIn(pi.zod, "the same as yours"),
 			})).min(1).max(8),
 			why: pi.zod.string().describe("To the user, in a few plain words: why this is better than one chat"),
 			...(PC_NOTES && { folder: pi.zod.string().describe("Full path of the project's folder") }),
 		}),
 		approval: "read", // the card asks
-		async execute(id, { agents, why, folder }, signal, _onUpdate, ctx) {
+		async execute(id, { agents: wanted, why, folder }, signal, _onUpdate, ctx) {
 			if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
 			if (!ctx.hasUI) return said("The user isn't here to choose. Go on with it here.", true);
+			const agents = wanted.map(({ program, model, thinking, ...about }) => ({ ...about, ...runsOf({ program, model, thinking }, ctx, own(ctx)) }));
 			const KEEP = "Keep it in this chat";
 			const yes = yesTo(agents);
 			const answers = await choose(ctx, id, signal, {
 				tool: "hire", summary: agents.length > 1 ? "This could use a team" : "This could use its own agent",
-				hire: { why, team: agents.map(({ name, icon, job, leads = false }) => ({ name, icon, job, leads })) },
-				questions: [pickOne(`${yes}?\n${agents.map(a => `${a.icon} ${a.name}: ${a.job.split("\n")[0]}`).join("\n")}\n${why}`, yes, KEEP)],
+				hire: { why, team: agents.map(({ know: _, leads = false, ...about }) => ({ ...about, leads })) },
+				questions: [pickOne(`${yes}?\n${agents.map(a => [`${a.icon} ${a.name}: ${a.job.split("\n")[0]}`, runsAs(a)].filter(Boolean).join("\n")).join("\n")}\n${why}`, yes, KEEP)],
 			}) ?? [];
 			const stay = "Go on with it in this chat, with sub-agents if they help. Don't offer an agent for this again unless the user asks.";
 			if (!answers[0]) return said(`The user didn't choose. ${stay}`);
@@ -767,20 +800,22 @@ export default function mouseAlerts(pi) {
 			parameters: pi.zod.object({
 				title: pi.zod.string().describe("What to call it: two to four words"),
 				task: pi.zod.string().describe("All it needs to do the job, as it hasn't read this chat: the goal in the user's words, the files, what is not part of it, where to work, how to check it"),
+				...runsIn(pi.zod, "the same as yours"),
 			}),
 			approval: "read", // the card asks
-			async execute(id, { title, task }, signal, _onUpdate, ctx) {
+			async execute(id, { title, task, ...wants }, signal, _onUpdate, ctx) {
 				if (ctx.agent.kind === "sub") return said("Only the main agent can. Suggest it in your result.", true);
 				if (!ctx.hasUI) return said("The user isn't here to choose. Go on with it here.", true);
 				const NO = "Not now";
 				const folder = projectOf(ctx.cwd);
-				const [answer, , what = task, program = ""] = await choose(ctx, id, signal, {
-					tool: "start", summary: `Start a chat for this: ${title}?`, start: { folder, is_new: false, task, program: "omp" },
-					questions: [pickOne(`Start a chat for ${title}?\n${task}`, "Start", NO)],
+				const runs = runsOf(wants, ctx, own(ctx));
+				const [answer, , what = task, program = runs.program, model = runs.model, level = runs.level] = await choose(ctx, id, signal, {
+					tool: "start", summary: `Start a chat for this: ${title}?`, start: { folder, is_new: false, task, ...runs },
+					questions: [pickOne([`Start a chat for ${title}?`, runsAs(runs), task].filter(Boolean).join("\n"), "Start", NO)],
 				}) ?? [];
 				if (!answer || answer === NO) return said("The user doesn't want a chat for it now. Do it here, or leave it, as they say.");
 				if (answer !== "start" && answer !== "Start") return said(`Not started yet. The user says: ${answer}`);
-				return tellApp({ mod: "start_chat", session_id: ctx.sessionManager.getSessionId(), folder, title, task: what, program }, "it may not have started");
+				return tellApp({ mod: "start_chat", session_id: ctx.sessionManager.getSessionId(), folder, title, task: what, program, model, level }, "it may not have started");
 			},
 		});
 		pi.registerTool({

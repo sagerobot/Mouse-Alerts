@@ -9,7 +9,9 @@ import { recentFolders } from "./projects";
 import { quickAnswers } from "./question";
 import { tightest, until, type Limit } from "./usage";
 
-const invoke = vi.hoisted(() => vi.fn(async (_what: string, _args?: unknown) => ({ programs: {} })));
+const invoke = vi.hoisted(() => vi.fn(async (what: string, _args?: unknown): Promise<unknown> => what !== "program_models" ? { programs: { omp: "ready", codex: "ready" } } : [
+  { provider: "anthropic", id: "opus-5", name: "Opus 5", levels: ["low", "high"] }, { provider: "openai", id: "sol", name: "Sol", levels: ["low"] },
+]));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -54,7 +56,7 @@ describe("answering in the chat", () => {
 });
 
 describe("a suggested team", () => {
-  const agent = (name: string, leads = false) => ({ name, icon: "🤖", job: `${name} things`, program: "", leads });
+  const agent = (name: string, leads = false) => ({ name, icon: "🤖", job: `${name} things`, program: "", model: "", level: "", leads });
   const card = (hire: Ask["hire"]) => {
     const answer = vi.fn(async (_decision: string, _answers: string[]) => {});
     const all = renderAsk(ask({ kind: "question", hire }), answer, {});
@@ -182,23 +184,39 @@ describe("earlier chats", () => {
 describe("starting a project from a prompt", () => {
   const open = (start: Partial<NonNullable<Ask["start"]>> = {}) => {
     const answer = vi.fn(async () => {});
-    const card = renderAsk(ask({ kind: "question", start: { folder: "C:\\Git Repos\\Recipe Box", is_new: true, task: "Make a recipe site.", program: "omp", ...start } }), answer, {});
+    const card = renderAsk(ask({ kind: "question", start: { folder: "C:\\Git Repos\\Recipe Box", is_new: true, task: "Make a recipe site.", program: "omp", model: "", level: "", ...start } }), answer, {});
     const [begin, no] = card.querySelectorAll<HTMLButtonElement>(".ask-buttons button");
-    const fields = [...card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+    const fields = [...card.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(".start-form :is(input, textarea)")];
     const type = (i: number, text: string) => { fields[i].value = text; fields[i].dispatchEvent(new Event("input")); };
-    return { answer, begin, no, fields, type };
+    return { card, answer, begin, no, fields, type };
   };
+
+  it("runs in the model and level the user picks, which go when the program changes", async () => {
+    const { card, answer, begin } = open({ is_new: false, model: "anthropic/opus-5", level: "high" });
+    await vi.advanceTimersByTimeAsync(0);
+    const [name, levels] = [card.querySelector<HTMLElement>(".model-name")!, card.querySelector("select")!];
+    expect([name.textContent, levels.value]).toEqual(["Opus 5", "high"]);
+    name.click();
+    [...card.querySelectorAll<HTMLElement>(".model-list button")].find((b) => b.textContent?.includes("Sol"))!.click();
+    expect([name.textContent, levels.value]).toEqual(["Sol", "default"]); // it has no high
+    begin.click();
+    const other = open({ is_new: false, model: "anthropic/opus-5", level: "high" });
+    await vi.advanceTimersByTimeAsync(0);
+    other.card.querySelector<HTMLElement>("[data-program=codex]")!.click();
+    other.begin.click();
+    expect([answer, other.answer].map((a) => (a.mock.calls as unknown as [string, string[]][])[0][1].slice(3))).toEqual([["omp", "openai/sol", "default"], ["codex", "default", "default"]]);
+  });
 
   it("starts what the card shows, or what the user made of it", () => {
     const as = open();
     as.begin.click();
-    expect(as.answer.mock.calls).toEqual([["allow", ["start", "C:\\Git Repos\\Recipe Box", "Make a recipe site.", "omp"]]]);
+    expect(as.answer.mock.calls).toEqual([["allow", ["start", "C:\\Git Repos\\Recipe Box", "Make a recipe site.", "omp", "", ""]]]);
     const own = open();
     own.type(0, " Cook Book ");
     own.type(1, "D:\\");
     own.type(2, "Something else");
     own.begin.click();
-    expect(own.answer.mock.calls).toEqual([["allow", ["start", "D:\\Cook Book", "Something else", "omp"]]]);
+    expect(own.answer.mock.calls).toEqual([["allow", ["start", "D:\\Cook Book", "Something else", "omp", "", ""]]]);
   });
 
   it("can't start with a name that no folder can have, or without a task", () => {
@@ -218,7 +236,7 @@ describe("starting a project from a prompt", () => {
     expect(fields.map((f) => f.tagName)).toEqual(["TEXTAREA"]);
     begin.click();
     no.click();
-    expect(answer.mock.calls).toEqual([["allow", ["start", "C:\\Git Repos\\Recipe Box", "Make a recipe site.", "omp"]]]);
+    expect(answer.mock.calls).toEqual([["allow", ["start", "C:\\Git Repos\\Recipe Box", "Make a recipe site.", "omp", "", ""]]]);
   });
 });
 

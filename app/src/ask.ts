@@ -1,7 +1,8 @@
 import { showMarkdown, type MessageHandlers } from "./markdown";
 import { sayWhy } from "./why";
 import { holdUntilRead, plainly } from "./careful";
-import { aboutForm, leadChip, programs, setLead, type About } from "./projects";
+import { aboutForm, leadChip, runsIn, setLead, type About } from "./projects";
+import type { Runs } from "./runs";
 import { diffLines, questionForm, sendWith, type Question } from "./question";
 
 /** What an agent asks the user: `whole` in `dock.rs`. */
@@ -31,7 +32,7 @@ export type Ask = {
   /** It suggests lasting agents: `HireCard` in `protocol`. Without a `team` it is only one, from an older add-on. */
   hire?: Suggested & { why: string; team?: Suggested[] } | null;
   /** It wants to start on something in a chat of its own: `StartCard` in `protocol`. */
-  start?: { folder: string; is_new: boolean; task: string; program: string } | null;
+  start?: { folder: string; is_new: boolean; task: string } & Runs | null;
 };
 
 type Suggested = About & { leads?: boolean };
@@ -55,18 +56,18 @@ const field = (label: string, input: HTMLElement) => {
 /** What Windows doesn't take in the name of a folder. */
 const NO_NAME = /[<>:"/\\|?*]|[. ]$/;
 
-/** The chat it wants to start, to look over and change. `get`: the folder, the task and the program; nothing while that can't work. */
-function startForm(card: HTMLElement, { folder, is_new, task, program }: NonNullable<Ask["start"]>, changed: () => void): () => string[] | undefined {
+/** The chat it wants to start, to look over and change. `get`: the folder, the task and what it runs in; nothing while that can't work. */
+function startForm(card: HTMLElement, { folder, is_new, task, ...first }: NonNullable<Ask["start"]>, changed: () => void): () => string[] | undefined {
   const at = folder.replace(/[\\/]+$/, "").search(/[^\\/]*$/);
   const name = Object.assign(document.createElement("input"), { value: folder.replace(/[\\/]+$/, "").slice(at), maxLength: 80 });
   const parent = Object.assign(document.createElement("input"), { value: folder.slice(0, at).replace(/(?<!:)[\\/]+$/, "") });
   const what = Object.assign(document.createElement("textarea"), { value: task, rows: 7 });
-  const runs = programs(program);
+  const runs = runsIn(first);
   const who = element("div", "hire-who");
   who.append(element("b", "", `📁 ${name.value}`), element("span", "", folder));
   const says = element("div", "start-task", task);
   const form = element("div", "start-form");
-  form.append(...(is_new ? [field("Name", name), field("In this folder", parent)] : []), field("What should it do?", what), runs.part);
+  form.append(...(is_new ? [field("Name", name), field("In this folder", parent)] : []), field("What should it do?", what));
   form.hidden = true;
   const change = element("button", "in-text", "Change it first");
   change.addEventListener("click", () => {
@@ -74,11 +75,11 @@ function startForm(card: HTMLElement, { folder, is_new, task, program }: NonNull
     (is_new ? name : what).focus();
   });
   for (const each of [name, parent, what]) each.addEventListener("input", changed);
-  card.append(who, says, change, form);
+  card.append(who, says, change, form, runs.part);
   return () => {
     const [called, where] = [name.value.trim(), parent.value.trim().replace(/[\\/]+$/, "")];
     if (!what.value.trim() || (is_new && (!called || NO_NAME.test(called) || !where))) return undefined;
-    return [is_new ? `${where}\\${called}` : folder, what.value.trim(), runs.get()];
+    return [is_new ? `${where}\\${called}` : folder, what.value.trim(), ...Object.values(runs.get())];
   };
 }
 
@@ -87,7 +88,7 @@ function teamForm(card: HTMLElement, team: Suggested[], changed: () => void): ()
   const rows = team.map((about, at) => {
     const fields = aboutForm(about, 3);
     const form = element("div", "start-form");
-    form.append(...fields.parts);
+    form.append(...fields.parts.filter((p) => p !== fields.runs));
     form.hidden = true;
     const keep = Object.assign(document.createElement("input"), { type: "checkbox", checked: true, title: "Hire this one" });
     keep.setAttribute("aria-label", `Hire ${about.name}`);
@@ -107,7 +108,7 @@ function teamForm(card: HTMLElement, team: Suggested[], changed: () => void): ()
     lead.hidden = team.length < 2 && !about.leads;
     for (const each of [fields.name, fields.job]) each.addEventListener("input", changed);
     who.append(...(team.length > 1 ? [keep] : []), words, lead, change);
-    card.append(who, form);
+    card.append(who, form, fields.runs);
     return { at, fields, keep, lead };
   });
   return () => rows.filter((r) => r.keep.checked).map((r) => ({ at: r.at, ...r.fields.get(), leads: r.lead.getAttribute("aria-pressed") === "true" }));

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use protocol::AskedItem;
+use protocol::{AskedItem, Runs};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
@@ -204,7 +204,7 @@ pub fn is_errand(app: &AppHandle, project: &str, session: &str) -> bool {
 }
 
 /// Start a chat for only `task` in `folder`, which the agent of `by` keeps track of. Returns what to tell that one.
-pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, task: &str, program: &str) -> Result<String, String> {
+pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, task: &str, runs: &Runs) -> Result<String, String> {
     let (title, task) = (short(title, TITLE_CHARS), task.trim());
     if title.is_empty() || task.is_empty() {
         return Err("It needs a title and a task.".into());
@@ -212,7 +212,7 @@ pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, ta
     let project = crate::crew::project_of(app, by).ok_or("Mouse Alerts doesn't know your project.")?;
     let lead = crate::team::names(app, &project).remove(by).unwrap_or_default();
     let folder = crate::crew::root(folder);
-    let program = if program.is_empty() { crate::omp::program_of(app, by).to_string() } else { program.into() };
+    let runs = crate::omp::like(app, by, runs);
     let session = uuid::Uuid::new_v4().to_string();
     let id = with(app, &project, |l| {
         l.change(&[AskedItem { text: Some(title.clone()), who: Some(title.clone()), state: Some("doing".into()), ..Default::default() }], "", now())?;
@@ -224,7 +224,7 @@ pub async fn start_chat(app: &AppHandle, by: &str, folder: &str, title: &str, ta
         let brief = include_str!("../roles/errand.md").replace("{project}", &project).replace("{lead}", &lead).replace("{id}", &id.to_string());
         let file = crate::roles::write_brief(&session, &brief)?;
         std::fs::write(file.with_extension("role"), json!(["", title]).to_string()).map_err(|e| e.to_string())?; // for what other agents call it
-        crate::omp::start_new(app, &folder, session.clone(), None, &program).await
+        crate::omp::start_new(app, &folder, session.clone(), None, &runs).await
     }.await;
     if let Err(e) = started {
         with(app, &project, |l| l.items.retain(|i| i.id != id));

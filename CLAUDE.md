@@ -381,6 +381,9 @@ for agents: the app puts it in `%APPDATA%\mouse-alerts` at startup, and `drawer:
   that list (`session`), and ends after an hour of rest once the entry is over.
 - **Asleep:** after an hour of rest its program ends, but `dock_state` still lists its chat, and `crew::awake` starts it when the user
   or another agent writes to it. **Resting** is what the user does: no bubble, only on the project's page.
+- **What it runs in** (`protocol::Runs`: program, model, level): empty means as in the chat that starts it (`omp::like`), `default` what the user set for the
+  program. OMP gets it as `--model` and `--thinking`; the others are switched right after the start (`set_up` in `omp.rs`), so their hello may still be in the usual
+  model. The cards show it (`runs.ts`), and `program_models` says what there is: of programs other than OMP only while one runs.
 - **Hiring from a chat:** the tool `suggest_agent` in the OMP extension and `tools.rs`, whose description says when to offer it. It is a question with
   `hire` in it (`renderAsk` makes the card), and after a yes `ModMessage::HireTeam`; `Hire` is that of an add-on from before 0.4.4. `know` becomes the first notes of the new one.
 - `project:<folder>` as a session means the project's page, for its drawer.

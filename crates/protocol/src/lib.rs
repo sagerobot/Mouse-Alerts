@@ -120,7 +120,7 @@ pub enum ModMessage {
     /// `session`. Gets a [`Told`] with its session, if it is known yet.
     /// With a `task` it begins on that at once; `is_new`: a project that has no folder yet.
     OpenChat {
-        folder: String, program: String, #[serde(default)] role: String, #[serde(default)] session: String,
+        folder: String, #[serde(flatten)] runs: Runs, #[serde(default)] role: String, #[serde(default)] session: String,
         #[serde(default)] task: String, #[serde(default)] is_new: bool,
     },
     /// The user agreed to hire a lasting agent in `folder`; `know` is what it should be told. Gets a [`Told`].
@@ -129,7 +129,7 @@ pub enum ModMessage {
     /// The same for one or more at once.
     HireTeam { session_id: String, folder: String, agents: Vec<Newcomer> },
     /// The user agreed to a chat of its own for one job in `folder`, which the agent of `session_id` keeps track of. Gets a [`Told`].
-    StartChat { session_id: String, folder: String, title: String, task: String, #[serde(default)] program: String },
+    StartChat { session_id: String, folder: String, title: String, task: String, #[serde(flatten)] runs: Runs },
     /// The user agreed that the lasting agent called `to` leads the project of `session_id` from now on. Gets a [`Told`].
     PassLead { session_id: String, to: String },
     /// Add to the list of what the user asked for in its project, or change it; with none, only read it. Gets a [`Told`] with all of it.
@@ -153,6 +153,25 @@ pub enum ModMessage {
     Rules,
 }
 
+/// What a chat runs in. Empty: as the chat that starts it, if that runs in the same program. [`Runs::USUAL`]: what the user set for the program.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Runs {
+    /// `omp`, or one of `kinds::KINDS` in the app.
+    pub program: String,
+    /// As the user would call it, like `opus`, or `provider/id`.
+    pub model: String,
+    /// How hard it thinks: `low`, `high`…
+    pub level: String,
+}
+
+impl Runs {
+    pub const USUAL: &'static str = "default";
+    pub fn of(program: impl Into<String>) -> Self {
+        Self { program: program.into(), ..Self::default() }
+    }
+}
+
 /// A lasting agent to hire.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -163,8 +182,8 @@ pub struct Newcomer {
     pub job: String,
     /// What the agent that suggested it passes on.
     pub know: String,
-    /// Empty: what that agent runs in.
-    pub program: String,
+    #[serde(flatten)]
+    pub runs: Runs,
     /// It leads the project.
     pub leads: bool,
 }
@@ -279,8 +298,8 @@ pub struct HireCard {
     pub icon: String,
     pub job: String,
     pub why: String,
-    /// What it would run in; empty: OMP.
-    pub program: String,
+    #[serde(flatten)]
+    pub runs: Runs,
     pub leads: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub team: Vec<HireCard>,
@@ -295,7 +314,8 @@ pub struct StartCard {
     pub is_new: bool,
     /// What the agent there hears first.
     pub task: String,
-    pub program: String,
+    #[serde(flatten)]
+    pub runs: Runs,
 }
 
 /// One question; an agent can ask several at once.
@@ -394,6 +414,17 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(r: &mut R) -> io::Result<T> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn what_a_chat_runs_in_may_be_left_out() {
+        let of = |rest: &str| match serde_json::from_str(&format!(r#"{{"mod":"start_chat","session_id":"s","folder":"C:\\Game","title":"T","task":"t"{rest}}}"#)).unwrap() {
+            ModMessage::StartChat { runs, .. } => runs,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(of(""), Runs::default());
+        assert_eq!(of(r#","program":"omp""#), Runs::of("omp")); // an older add-on
+        assert_eq!(of(r#","program":"omp","model":"a/b","level":"high""#), Runs { program: "omp".into(), model: "a/b".into(), level: "high".into() });
+    }
 
     #[test]
     fn request_round_trips_through_a_frame() {

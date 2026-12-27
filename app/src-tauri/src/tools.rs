@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use protocol::{AskedItem, Decision, HireCard, ModMessage, Newcomer, QuestionOption, QuestionSpec, Request, RequestKind, Response, StartCard, Told};
+use protocol::{AskedItem, Decision, HireCard, ModMessage, Newcomer, QuestionOption, QuestionSpec, Request, RequestKind, Response, Runs, StartCard, Told};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -136,11 +136,23 @@ impl Tools {
             let of: serde_json::Map<String, Value> = args.iter().map(|(k, about)| (k.to_string(), json!({ "type": "string", "description": about }))).collect();
             json!({ "type": "object", "properties": of, "required": args.iter().map(|(k, _)| k).collect::<Vec<_>>() })
         };
+        // What it runs in, for a new agent or chat.
+        let runs = |schema: &mut Value| {
+            let own = &self.kind;
+            schema["properties"]["program"] = json!({ "type": "string", "enum": ["omp", "claude", "codex", "opencode", "antigravity"],
+                "description": format!("What it runs in, only when the user names one. Else {own}, as you do") });
+            schema["properties"]["model"] = json!({ "type": "string", "description": "Only when the user names one, as they said it, like opus 5. Else it is the same as yours" });
+            schema["properties"]["thinking"] = json!({ "type": "string", "description": "How hard it thinks, like low, medium, high or max, only when the user says so. Else it is the same as yours" });
+        };
         let tool = |name: &str, about: &str, args: &[(&str, &str)]| json!({ "name": name, "description": about, "inputSchema": texts(args) });
         let mut agent = texts(&[("name", "One or two words the user would call it by, like Shop"), ("icon", "One emoji"),
             ("job", "What it is in charge of from now on. The first line is a short sentence that says it all; more lines are fine"),
             ("know", "What it needs to know from this chat: decisions, where things are, what is open. It hasn't read this chat")]);
         agent["properties"]["leads"] = json!({ "type": "boolean", "description": "It leads the project from now on. One at most, and only when the user wants that" });
+        runs(&mut agent);
+        let mut start = texts(&[("title", "What to call it: two to four words"),
+            ("task", "All it needs to do the job, as it hasn't read this chat: the goal in the user's words, the files, what is not part of it, where to work, how to check it")]);
+        runs(&mut start);
         let mut message = texts(&[("to", "Its name, or several with commas. If there is none like that you get the names"),
             ("text", "What it has to know or do. It hasn't read this chat")]);
         message["properties"]["later"] = json!({ "type": "boolean", "description": "It needn't wake up for this: it reads it when it works next" });
@@ -163,11 +175,9 @@ impl Tools {
                     "why": { "type": "string", "description": "To the user, in a few plain words: why this is better than one chat" },
                 } },
             }),
-            tool("start_chat", "Offer the user a chat of its own for one big or long job in this project that has an end: they see a card with the task, may change it, and click Start. \
+            json!({ "name": "start_chat", "inputSchema": start, "description": "Offer the user a chat of its own for one big or long job in this project that has an end: they see a card with the task, may change it, and click Start. \
                 It works there on its own, reports to you with a message, and closes some time after it is done. Use it when the user asks for that, or when you lead the project and the \
-                job would keep you busy for long. For something small, do it here. For an area that lasts, use suggest_agent.",
-                &[("title", "What to call it: two to four words"),
-                  ("task", "All it needs to do the job, as it hasn't read this chat: the goal in the user's words, the files, what is not part of it, where to work, how to check it")]),
+                job would keep you busy for long. For something small, do it here. For an area that lasts, use suggest_agent." }),
             tool("pass_lead", "Offer the user to have another lasting agent of this project lead it from now on. They decide. Use it when they ask for that, or when you lead and most of the work is in that agent's area now.",
                 &[("to", "Its name"), ("why", "To the user, in a few plain words")]),
             json!({
@@ -211,7 +221,10 @@ impl Tools {
     }
 
     async fn suggest(self: &Arc<Self>, args: &Value) -> Result<String, String> {
-        let agents: Vec<Newcomer> = serde_json::from_value(args["agents"].clone()).map_err(|e| e.to_string())?;
+        let mut agents: Vec<Newcomer> = serde_json::from_value(args["agents"].clone()).map_err(|e| e.to_string())?;
+        for (a, asked) in agents.iter_mut().zip(args["agents"].as_array().into_iter().flatten()) {
+            a.runs = self.runs(asked);
+        }
         if agents.is_empty() || agents.iter().any(|a| a.name.trim().is_empty() || a.job.trim().is_empty()) {
             return Err("Each needs a name and a job.".into());
         }
@@ -224,10 +237,10 @@ impl Tools {
         if title.is_empty() || task.is_empty() {
             return Err("It needs a title and a task.".into());
         }
-        let this = self.clone();
+        let (this, runs) = (self.clone(), self.runs(args));
         self.patiently("the chat you suggested", async move {
             let folder = this.folder.to_string_lossy().into_owned();
-            let card = StartCard { folder: folder.clone(), is_new: false, task: task.clone(), program: this.kind.clone() };
+            let card = StartCard { folder: folder.clone(), is_new: false, task: task.clone(), runs: runs.clone() };
             let mut request = this.question("start", &format!("Start a chat for this: {title}?"), format!("Start a chat for {title}?\n{task}"), ["Start", NOT_NOW]);
             request.start = Some(card);
             let mut answers = this.ask(&request).await.into_iter();
@@ -236,8 +249,9 @@ impl Tools {
                 NOT_NOW => return Ok("The user doesn't want a chat for it now. Do it here, or leave it, as they say.".into()),
                 words => return Ok(format!("Not started yet. The user says: {words}")),
             }
-            let (_, task, program) = (answers.next(), answers.next().unwrap_or(task), answers.next().unwrap_or_else(|| this.kind.clone()));
-            tell(&ModMessage::StartChat { session_id: this.session.clone(), folder, title, task, program }, "it may not have started").await
+            let (_, task) = (answers.next(), answers.next().unwrap_or(task));
+            let runs = answers.next().map_or(runs, |program| Runs { program, model: answers.next().unwrap_or_default(), level: answers.next().unwrap_or_default() });
+            tell(&ModMessage::StartChat { session_id: this.session.clone(), folder, title, task, runs }, "it may not have started").await
         }).await
     }
 
@@ -253,6 +267,12 @@ impl Tools {
             }
             tell(&ModMessage::PassLead { session_id: this.session.clone(), to }, "the lead stays as it is").await
         }).await
+    }
+
+    /// What the agent wants something new to run in. The app fills in what is left empty.
+    fn runs(&self, args: &Value) -> Runs {
+        let program = Some(arg(args, "program")).filter(|p| !p.is_empty()).unwrap_or_else(|| self.kind.clone());
+        Runs { program, model: arg(args, "model"), level: arg(args, "thinking") }
     }
 
     /// What the user chooses comes back if they are quick, and else as a message. `what` the card is about.
@@ -271,16 +291,13 @@ impl Tools {
     }
 
     /// Have the user choose, and hire those they want. Returns what to tell the agent.
-    async fn hire(&self, mut agents: Vec<Newcomer>, why: String) -> Result<String, String> {
+    async fn hire(&self, agents: Vec<Newcomer>, why: String) -> Result<String, String> {
         const STAY: &str = "Go on with it in this chat, with sub-agents if they help. Don't offer an agent for this again unless the user asks.";
-        for a in &mut agents {
-            a.program = self.kind.clone();
-        }
         let yes = yes_to(&agents);
         let lines: Vec<String> = agents.iter().map(|a| format!("{} {}: {}", a.icon, a.name, a.job.lines().next().unwrap_or_default())).collect();
         let summary = if agents.len() > 1 { "This could use a team" } else { "This could use its own agent" };
         let mut request = self.question("hire", summary, format!("{yes}?\n{}\n{why}", lines.join("\n")), [&yes, KEEP]);
-        let team = agents.iter().map(|a| HireCard { name: a.name.clone(), icon: a.icon.clone(), job: a.job.clone(), program: a.program.clone(), leads: a.leads, ..Default::default() }).collect();
+        let team = agents.iter().map(|a| HireCard { name: a.name.clone(), icon: a.icon.clone(), job: a.job.clone(), runs: a.runs.clone(), leads: a.leads, ..Default::default() }).collect();
         request.hire = Some(HireCard { why, team, ..Default::default() });
         let agents = match chosen(agents, self.ask(&request).await) {
             Ok(agents) => agents,
@@ -347,8 +364,8 @@ mod tests {
     fn hires_whom_the_user_agreed_to() {
         let all = |a: &[&str]| chosen(team(), a.iter().map(|s| s.to_string()).collect());
         assert_eq!(all(&["Hire all 2"]).unwrap(), team()); // from the box at the mouse
-        let kept = all(&["hire", r#"[{"at":1,"icon":"🧪","name":"Slope","job":"Snow","program":"omp","leads":true}]"#]).unwrap();
-        assert_eq!(kept, [Newcomer { name: "Slope".into(), icon: "🧪".into(), job: "Snow".into(), know: "about Snow".into(), program: "omp".into(), leads: true }]);
+        let kept = all(&["hire", r#"[{"at":1,"icon":"🧪","name":"Slope","job":"Snow","program":"omp","model":"opus","level":"high","leads":true}]"#]).unwrap();
+        assert_eq!(kept, [Newcomer { name: "Slope".into(), icon: "🧪".into(), job: "Snow".into(), know: "about Snow".into(), runs: Runs { program: "omp".into(), model: "opus".into(), level: "high".into() }, leads: true }]);
         assert_eq!(all(&[KEEP]).unwrap_err(), KEEP);
         assert_eq!(all(&["call it Store"]).unwrap_err(), "call it Store");
     }

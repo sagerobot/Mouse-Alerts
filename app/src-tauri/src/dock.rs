@@ -272,9 +272,18 @@ pub fn ask(app: &AppHandle, alert: u64, req: &Request, class: &Classification) -
         _ => &req.detail,
     };
     let about = if req.helper.is_empty() { about.to_string() } else { format!("{} (a helper) asks: {about}", req.helper) };
+    // The cards say what a new chat would run in.
+    let mut hire = req.hire.clone();
+    for one in hire.iter_mut().flat_map(|h| &mut h.team) {
+        one.runs = crate::omp::like(app, &req.session_id, &one.runs);
+    }
+    let start = req.start.clone().map(|mut s| {
+        s.runs = crate::omp::like(app, &req.session_id, &s.runs);
+        s
+    });
     let whole = json!({
         "alert": alert, "kind": req.kind, "helper": req.helper, "tool": req.tool, "summary": req.summary, "detail": req.detail,
-        "diff": req.diff, "plan": req.plan, "yes": req.yes, "canRefuse": req.can_refuse, "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "takesReason": req.takes_reason, "hire": req.hire, "start": req.start,
+        "diff": req.diff, "plan": req.plan, "yes": req.yes, "canRefuse": req.can_refuse, "questions": req.questions, "dangerous": class.dangerous, "reasons": class.reasons, "forSession": req.for_session, "takesReason": req.takes_reason, "hire": hire, "start": start,
     });
     app.state::<Dock>().asks.lock().unwrap().push(Ask {
         alert, session: req.session_id.clone(), run: run_by(app, &req.agent_id).map(|_| req.agent_id.clone()).unwrap_or_default(), kind: req.kind, step: req.step.clone(), patient: req.patient, about: about.chars().take(200).collect(), whole,

@@ -6,6 +6,7 @@ import { renderAsked, type Asked } from "./asked";
 import { badgePicker, drawBadge, JOBS, kept } from "./badges";
 import { describe, hue, type Agent, type Icon } from "./dock-ui";
 import { folderName, renderPast, type Past } from "./home";
+import { modelPicker, type Runs } from "./runs";
 
 type Program = "omp" | "antigravity" | "claude" | "codex" | "opencode";
 /** Those that run in the background, so that an agent can last in them. */
@@ -14,11 +15,11 @@ const LASTING: Program[] = ["omp", "claude", "codex", "antigravity", "opencode"]
 type Role = { id: string; name: string; icon: string; about: string; brief: string };
 type Choices = { programs: Record<Program, "ready" | "setup" | "missing">; ours: Role[]; own: Role[]; error: string | null };
 /** `Member` in `crew.rs`, and the session that opens it. */
-export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; program: string; session: string; leads: boolean; resting: boolean; gone: boolean };
+export type Member = { id: string; name: string; icon: string; folder: string; job: string; by: string; session: string; leads: boolean; resting: boolean; gone: boolean } & Runs;
 /** `projects` in `crew.rs`. */
 export type Project = { folder: string; name: string; exists: boolean; members: Member[]; kept?: boolean; asked?: Asked };
-/** `program`: empty is OMP. */
-export type About = { name: string; icon: string; job: string; program: string };
+/** An empty `program` is OMP. */
+export type About = { name: string; icon: string; job: string } & Runs;
 
 const PROGRAMS: Record<Program, { name: string; about: string; hue: number; mark: string }> = {
   omp: { name: "OMP", about: "Runs in the background. You chat with it right here.", hue: 265, mark: `<path d="M5 8h14M9.2 8v9M15 8v6.5c0 1.8.8 2.5 2.3 2.5"/>` },
@@ -79,13 +80,18 @@ function card(icon: HTMLElement, name: string, about: string, click: () => void)
   return button("start-card", click, icon, element("span", "start-text", element("b", "", name), element("small", "", about)));
 }
 
-/** What it runs in, when there is a choice. */
-export function programs(now: string): { part: HTMLElement; get: () => string; set: (program: string) => void } {
+/** What it runs in, with which model, and how hard it thinks. */
+export function runsIn(first: Runs): { part: HTMLElement; get: () => Runs } {
+  const now = first.program;
   let chosen = now || "omp";
+  const model = modelPicker({ ...first, program: chosen });
   const chips = element("div", "starts");
-  const part = element("div", "start-field", element("span", "", "Runs in"), chips);
-  part.hidden = true;
-  const show = () => { for (const chip of chips.children) chip.setAttribute("aria-pressed", String((chip as HTMLElement).dataset.program === chosen)); };
+  chips.hidden = true;
+  const part = element("div", "start-field runs-in", element("span", "", "Runs in"), chips, model.part);
+  const show = () => {
+    for (const chip of chips.children) chip.setAttribute("aria-pressed", String((chip as HTMLElement).dataset.program === chosen));
+    model.move(chosen);
+  };
   invoke<Choices>("start_choices").then((there) => {
     const ready = LASTING.filter((id) => there.programs[id] === "ready" || id === now);
     if (!now && !ready.includes("omp") && ready.length) chosen = ready[0];
@@ -94,17 +100,19 @@ export function programs(now: string): { part: HTMLElement; get: () => string; s
       chip.dataset.program = id;
       return chip;
     }));
-    part.hidden = ready.length < 2;
+    chips.hidden = ready.length < 2;
     show();
   }, () => {});
-  return { part, get: () => chosen, set: (program) => { chosen = program || "omp"; show(); } };
+  return { part, get: () => ({ program: chosen, ...model.get() }) };
 }
 
-/** Who an agent is, to fill in. `get` gives what is in it. */
-export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name: HTMLInputElement; job: HTMLTextAreaElement; get: () => About; set: (about: About) => void } {
+/** Who an agent is, to fill in. `get` gives what is in it. `runs`: what it runs in, which is also among the `parts`. */
+export function aboutForm(about: About, rows = 5): {
+  parts: HTMLElement[]; runs: HTMLElement; name: HTMLInputElement; job: HTMLTextAreaElement; get: () => About; set: (about: Omit<About, keyof Runs>) => void;
+} {
   const name = Object.assign(document.createElement("input"), { value: about.name, placeholder: "Shop", maxLength: 40 });
   const job = Object.assign(document.createElement("textarea"), { value: about.job, rows, placeholder: "In charge of the shop: what it sells, the prices, and how it looks" });
-  const runs = programs(about.program);
+  const runs = runsIn(about);
   let icon = about.icon;
   const icons = element("div", "start-icons");
   const drawIcons = () => {
@@ -117,11 +125,10 @@ export function aboutForm(about: About, rows = 5): { parts: HTMLElement[]; name:
   drawIcons();
   return {
     parts: [element("label", "", element("span", "", "Name"), name), element("div", "start-field", element("span", "", "Icon"), icons), element("label", "", element("span", "", "What is it in charge of?"), job), runs.part],
-    name, job,
-    get: () => ({ name: name.value.trim(), icon, job: job.value.trim(), program: runs.get() }),
+    runs: runs.part, name, job,
+    get: () => ({ name: name.value.trim(), icon, job: job.value.trim(), ...runs.get() }),
     set(next) {
       [name.value, job.value, icon] = [next.name, next.job, next.icon];
-      runs.set(next.program);
       drawIcons();
     },
   };
@@ -357,7 +364,7 @@ export class Projects {
     one.querySelector(".start-text")!.append(state);
     if (m.leads) one.querySelector("b")!.append(element("span", "leads", "Leads"));
     one.classList.toggle("rests", m.resting);
-    one.title = `${m.job}\n\nRuns in ${PROGRAMS[m.program as Program]?.name ?? "OMP"}${m.by ? `\n\nCreated by ${m.by}` : ""}`;
+    one.title = `${m.job}\n\nRuns in ${[PROGRAMS[m.program as Program]?.name ?? "OMP", m.model, m.level].filter(Boolean).join(", ")}${m.by ? `\n\nCreated by ${m.by}` : ""}`;
     const edit = button("start-edit", () => this.edit(this.project!, m));
     edit.title = "Change it, read its notes, or let it go";
     edit.setAttribute("aria-label", `${edit.title}: ${m.name}`);
@@ -367,7 +374,7 @@ export class Projects {
 
   /** Someone new, to fill in. `leading` when it was made to lead. */
   private newcomer(leading: () => void, drop: () => void): Newcomer {
-    const fields = aboutForm({ name: "", icon: USUAL_ICON, job: "", program: "" });
+    const fields = aboutForm({ name: "", icon: USUAL_ICON, job: "", program: "", model: "", level: "" });
     let role = "";
     const lead = leadChip(false, leading);
     const starts = element("div", "starts");
@@ -451,7 +458,7 @@ export class Projects {
   private edit(p: Project, m: Member): void {
     this.isEditing = true;
     this.host.note("");
-    const fields = aboutForm({ ...m, program: m.program || "omp" });
+    const fields = aboutForm(m);
     const close = () => { this.isEditing = false; this.load(); };
     const save = Object.assign(element<HTMLButtonElement>("button", "start-save", "Save"), { type: "submit" });
     const buttons = element("div", "start-buttons", save, button("", close, "Cancel"));
@@ -470,9 +477,9 @@ export class Projects {
       element("small", "form-note", "A change to its job, or to what it runs in, goes into its next chat."));
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const about = fields.get();
-      if (!about.name || !about.job) return this.host.note("It needs a name and a job.", true);
-      await invoke("crew_change", { id: m.id, ...about }).then(close, (error) => this.host.note(String(error), true));
+      const { name, icon, job, ...runs } = fields.get();
+      if (!name || !job) return this.host.note("It needs a name and a job.", true);
+      await invoke("crew_change", { id: m.id, name, icon, job, runs }).then(close, (error) => this.host.note(String(error), true));
     });
     this.host.title(`Change ${m.name}`, p.name);
     this.target.replaceChildren(form);
