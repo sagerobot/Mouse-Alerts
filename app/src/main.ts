@@ -12,6 +12,7 @@ import { popFrom } from "./zoom";
 import { rightClickPastes } from "./paste";
 import { linkMenu } from "./link-menu";
 import { alertKeys, startKeys } from "./keys";
+import { frostBehind } from "./frost";
 
 const openLink = (url: string) => { invoke("open_link", { url }); };
 const showPlace = (path: string) => { invoke("show_place", { path }).catch(console.error); };
@@ -38,6 +39,9 @@ listen<{ theme?: string; textScale?: number; reduceMotion?: boolean; themeFaithf
 
 // The box on the screen, or the last one that was.
 let current: { box: HTMLElement; payload: Payload } | null = null;
+
+// A red alert stays solid.
+const frost = frostBehind(() => (current && !current.box.classList.contains("ma-danger") ? [current.box] : []));
 
 // The user went into it, with the mouse or the keyboard.
 let isIn = false;
@@ -171,6 +175,7 @@ listen<Payload>("ma://show", async (e) => {
     /* keep going: show at the window's current size */
   }
   try {
+    frost.show(180);
     await invoke("box_ready", { id, anchorX, anchorY });
   } finally {
     window.setTimeout(allowClicks, CLICK_GUARD_MS);

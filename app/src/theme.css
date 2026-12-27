@@ -400,7 +400,7 @@ body { padding: 40px; box-sizing: border-box; }
   --ma-bg: rgba(16, 24, 44, .84);
   --ma-radius: 18px;
   --accent: #94e2d5; --you: rgba(66, 128, 134, .75);
-  /* No blur: a window can't blur what is behind it. So it is dense enough to read on, and light on its surface makes it glass. */
+  /* Dense enough to read on without a blur: Windows has a switch for that, and the bubbles' window has none. */
   --pane: rgba(16, 24, 44, .89); --side: rgba(12, 18, 36, .86); --well: rgba(0, 0, 0, .26); --raised: rgba(200, 215, 255, .07);
   --line: rgba(205, 222, 255, .36); --hair: rgba(205, 222, 255, .18);
   --gloss: linear-gradient(112deg, transparent 7%, rgba(255, 255, 255, .13) 14%, rgba(255, 255, 255, .02) 26%, transparent 26.5%, transparent 32%, rgba(255, 255, 255, .06) 33%, transparent 40%),
@@ -409,6 +409,8 @@ body { padding: 40px; box-sizing: border-box; }
   --polish: linear-gradient(rgba(255, 255, 255, .42), rgba(255, 255, 255, .04) 55%, rgba(255, 255, 255, .16));
   --r-m: 14px; --r-l: 20px; --shape: 50% 50% 50% 16%;
 }
+/* With what is behind it blurred (`frost.ts`), it can be clear. */
+[data-theme="glass"][data-frost] { --ma-bg: rgba(16, 24, 44, .66); --pane: rgba(16, 24, 44, .68); --side: rgba(12, 18, 36, .62); }
 [data-theme="glass"] .ma-box { border-width: 1.5px; isolation: isolate; }
 /* The light on it, under what it says. A red alert stays plain. */
 [data-theme="glass"] :is(.ma-box:not(.ma-danger), main)::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; pointer-events: none; background: var(--gloss); box-shadow: var(--rim); }

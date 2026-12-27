@@ -1,3 +1,6 @@
+#[cfg(windows)]
+pub mod frost;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForegroundInfo {
     pub process_name: String,

@@ -23,6 +23,7 @@ import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
 import { fannedIn, fanOut, groups, makeRoom as layOut, renderStacks, spots, type Reach } from "./stack";
 import { projectDrawer } from "./drawer";
+import { frostBehind } from "./frost";
 import { rightClickPastes } from "./paste";
 import { linkMenu } from "./link-menu";
 import { Stay } from "./stay";
@@ -1383,6 +1384,9 @@ document.documentElement.addEventListener("mouseleave", () => {
   if (isLeaving) leaving = window.setTimeout(() => { if (isLeaving && !isPinned && !isBusy) tuck(true); }, LEAVE_MS);
 });
 
+const frost = frostBehind(() => [document.querySelector("main")!, ...(document.body.classList.contains("drawn") ? [$("drawer")] : [])]);
+new MutationObserver(() => frost.fit()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
 /** The bubbles stay where the dock had them; the chat slides out from behind them. */
 async function pop(): Promise<void> {
   window.clearTimeout(tucking);
@@ -1398,7 +1402,10 @@ async function pop(): Promise<void> {
   level(await invoke<number>("chat_pop"));
   (view === "past" ? search : field).focus();
   // A hidden window has drawn nothing yet: start from a frame that is on the screen.
-  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.toggle("popped", isOut)));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.body.classList.toggle("popped", isOut);
+    if (isOut) frost.show(130);
+  }));
 }
 
 /** Keep the bubbles where the dock is: its middle, with all projects stacked, is `by` below that of the window. */
@@ -1436,6 +1443,7 @@ function tuck(refocus: boolean): void {
   isOut = isLeaving = false;
   stopListening();
   closeSheet();
+  frost.hide();
   document.body.classList.remove("popped", "out", "instant");
   tucking = window.setTimeout(() => { invoke("chat_tuck", { refocus }); }, SLIDE_MS);
 }

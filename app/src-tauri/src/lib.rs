@@ -19,6 +19,7 @@ mod crew;
 mod dock;
 mod drawer;
 mod files;
+mod frost;
 mod hook_setup;
 pub mod host;
 mod icons;
@@ -378,6 +379,7 @@ pub fn run() {
             codex_cloud_status: std::sync::Mutex::new("disabled".into()),
         })
         .invoke_handler(tauri::generate_handler![
+            frost::frost,
             presenter::submit_decision,
             presenter::submit_reply,
             presenter::set_drafting,

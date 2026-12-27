@@ -46,6 +46,10 @@ terminal prompt. Every alert has an id that the box page sends back with each cl
 Flow: agent hook → `mouse-alerts-hook.exe` → pipe → daemon `present()` → box at cursor →
 user clicks → decision back through the pipe → hook → agent.
 
+**Frosted glass** (Glass theme): `frost.ts` tells `foreground::frost` where the alert, the chat and its drawer are, and Windows blurs what is
+behind them, in the same window. The page only gets clearer (`data-frost`) when that worked: with "Transparency effects" off it stays dense.
+The ready-made acrylic is no use here: it fills the whole rectangle of a window.
+
 ## When it is quiet
 
 `quiet.rs`: `why` says why no alert may come up now: muted (`paused` until a restart, `muted_until`), quiet hours, the PC is locked, a slide show,
