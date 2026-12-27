@@ -320,7 +320,10 @@ free. Finished turns still pop a box; the user wants to be told.
   hidden message from our extension (`MOUSE_ALERTS_OPENER`), the others as their first prompt. One without a role says
   hello too (`greeter`): a session in a terminal gets its bubble with its first turn.
 - **Right-clicking a field** pastes (`paste.ts`): the app presses Ctrl+V, so pictures work too. With text selected
-  the usual menu comes, to copy it.
+  the usual menu comes, to copy it, and on a misspelled word, to correct it. Which it is only WebView2 knows (`spelling.rs`).
+- **Open questions** (`openQuestions` in `chat-ui.ts`, `open-questions.ts`): what the agent asked since the user last wrote. A quick reply
+  to one that isn't the last thing it said goes with the question and when it was asked (`answerTo`); time alone doesn't matter to it.
+  Several can be answered in one message. Those it doesn't name stay open, by the words that such a message begins with.
 - **Writing to an agent** goes over a line its add-on always keeps open (`ModMessage::Listen`), so it needs
   no alert. OMP gets it as a steer; Claude Code at its next step (`wait: false`). An older add-on only has
   the line of its alert, once it is done.

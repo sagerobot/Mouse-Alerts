@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { renderAsk } from "./ask";
 import { askedLine, renderAsked } from "./asked";
-import { catchUp, groups as groupsOf, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
+import { answerTo, catchUp, groups as groupsOf, isRead, merge, openSteps, replies, show, unread, type ChatHandlers, type Detail, type Item, type News, type Replies, type Shown } from "./chat-ui";
 import { commandMenu, renderLive, renderModels, type Live, type Model } from "./controls";
 import { badgePicker } from "./badges";
 import { applyLook, applyPlace, badge, cacheLeft, doingNow, isHome, name, pitch, renderAgents, renderTools, type Place as DockPlace, type Agent, type Home, type Icon, type Look, type View } from "./dock-ui";
@@ -22,6 +22,7 @@ import { mediaButton } from "./media";
 import { micButton, speakButton, stopListening } from "./voice";
 import { popFrom } from "./zoom";
 import { fannedIn, fanOut, groups, makeRoom as layOut, renderStacks, spots, type Reach } from "./stack";
+import { drop, isDropped, OpenQuestions } from "./open-questions";
 import { projectDrawer } from "./drawer";
 import { frostBehind } from "./frost";
 import { rightClickPastes } from "./paste";
@@ -1037,7 +1038,7 @@ function about(news: News): void {
     field.placeholder = writable ? "Write to this agent, or paste a picture…"
       : agent ? "To write to this agent from here, restart its session once" : "";
   }
-  offer(sent.length ? NOTHING : replies(agent, items, news));
+  offer(sent.length ? NOTHING : replies(agent, items, news, isDropped(session)));
 }
 
 // ---- the chat that the agent for the PC started ----
@@ -1158,23 +1159,58 @@ $("cache").addEventListener("click", () => {
   drawWarmth();
 });
 
-const NOTHING: Replies = { answers: [], guess: "", question: "" };
+const NOTHING: Replies = { answers: [], guess: "", open: [] };
+const questions = new OpenQuestions({
+  send: (given) => send(answerTo(given), []),
+  drop(open) {
+    drop(session, open.at);
+    offer(replies(agents.find((a) => a.session === session), items, last!, isDropped(session)));
+  },
+});
 let offered = "";
 let guess = "";
+/** The chat whose open questions the user has in front of them. */
+let answering = "";
 function offer(now: Replies): void {
-  const key = JSON.stringify(now);
+  const key = JSON.stringify([now, answering === session]);
   if (key === offered) return;
   offered = key;
   guess = now.guess;
-  $("still").textContent = now.question;
   const follow = isAtEnd();
-  const all = [...now.answers, ...(guess ? [guess] : [])];
-  const buttons = quickAnswers(all, (text) => { send(text); });
+  const isList = answering === session && now.open.length > 0;
+  if (!now.open.length) answering = "";
+  drawOpen(now, isList);
+  const all = isList ? [] : [...now.answers, ...(guess ? [guess] : [])];
+  // One that isn't for what was said last has to say what it is for. The guess always is.
+  const buttons = quickAnswers(all, (text) => { send(now.to && text !== guess ? answerTo([{ open: now.to, answer: text }]) : text); });
   if (guess) buttons[all.length - 1].classList.add("ma-guess");
   $("answers").replaceChildren(...buttons);
   $("answers").inert = true;
   window.setTimeout(() => { $("answers").inert = false; }, GUARD_MS);
   if (follow) talk.scrollTop = talk.scrollHeight;
+}
+
+/** What is open: a line above the answers, or all of it to answer at once. */
+function drawOpen(now: Replies, isList: boolean): void {
+  const toggle = (open: boolean) => {
+    answering = open ? session : "";
+    offer(now);
+  };
+  const others = now.open.length;
+  const button = Object.assign(document.createElement("button"), { type: "button", className: "ma-quick", textContent: isList ? "Close" : others === 1 ? "Answer" : "Answer them" });
+  button.addEventListener("click", () => toggle(!isList));
+  const line = now.to && !isList ? now.to.question : others === 1 ? now.open[0]?.question : `${others} questions`;
+  $("still").replaceChildren(...(others ? [line, " ", button] : []));
+  const at = document.activeElement instanceof HTMLTextAreaElement && $("open").contains(document.activeElement) ? document.activeElement : null;
+  const [label, start] = [at?.getAttribute("aria-label"), at?.selectionStart ?? 0];
+  $("open").hidden = !isList;
+  $("open").replaceChildren(...(isList ? [questions.render(now.open)] : []));
+  // More came in while they were writing.
+  const same = label && [...$("open").querySelectorAll("textarea")].find((t) => t.getAttribute("aria-label") === label);
+  if (same) {
+    same.focus();
+    same.setSelectionRange(start, start);
+  }
 }
 
 // ---- writing ----

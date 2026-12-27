@@ -39,6 +39,7 @@ mod quiet;
 mod roles;
 mod search;
 mod settings_window;
+mod spelling;
 mod store;
 mod team;
 pub mod tools;
@@ -210,6 +211,7 @@ pub(crate) fn rebuild_window(app: &tauri::AppHandle, label: &str) -> bool {
     }
     match tauri::WebviewWindowBuilder::from_config(app, &wcfg).and_then(|b| b.build()) {
         Ok(win) => {
+            spelling::watch(&win);
             // Same warm-up as launch: initialize the webview far off-screen; the page
             // hides itself via warm_done once its listeners are live.
             let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
@@ -567,6 +569,7 @@ pub fn run() {
             // frontend calls `warm_done` once its listener is registered, which hides it
             // again.
             if let Some(win) = app.get_webview_window("box") {
+                spelling::watch(&win);
                 let _ = win.set_position(PhysicalPosition::new(-32000, -32000));
                 let _ = win.show();
             }

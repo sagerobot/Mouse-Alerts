@@ -173,6 +173,7 @@ pub async fn make(app: &AppHandle) -> Result<bool, String> {
         .visible(false) // until its page asks: `chat_pop`
         .build()
         .map_err(|e| e.to_string())?;
+    crate::spelling::watch(&win);
     let app = app.clone();
     win.on_window_event(move |event| match event {
         WindowEvent::Focused(false) if !crate::viewer::is_over(&app, LABEL) => left(&app, foreground::is_switching()),

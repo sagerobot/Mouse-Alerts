@@ -72,21 +72,22 @@ describe("one-click replies", () => {
   const asked = [item("user", "go"), item("agent", "Built. What next?\n\n1. Publish it now\n2. Wait a day")];
 
   it("offers what the box offers, also after it was closed", () => {
-    expect(replies(agent("done"), asked, news)).toEqual({ answers: ["1. Publish it now", "2. Wait a day"], guess: "publish it", question: "" });
+    expect(replies(agent("done"), asked, news)).toEqual({ answers: ["1. Publish it now", "2. Wait a day"], guess: "publish it", open: [] });
     expect(replies(agent("done"), asked, { ...news, guess: "2. Wait a day" }).guess).toBe("");
   });
 
   it("keeps a question open while the agent goes on by itself, until the user answers", () => {
-    const still = { answers: ["1. Publish it now", "2. Wait a day"], guess: "", question: "What next?" };
+    const answers = ["1. Publish it now", "2. Wait a day"];
+    const still = { answers, guess: "", to: expect.objectContaining({ question: "What next?", answers }) };
     const on = [...asked, item("step", "Reading"), item("agent", "Is it the cache? The helper is back.")];
-    expect(replies(agent("working"), on, news)).toEqual(still);
-    expect(replies(agent("done"), [...on, item("agent", "The helper is done.")], { ...news, guess: null })).toEqual(still);
-    expect(replies(agent("working"), [...on, item("user", "Are you there?", { by: "Shop" })], news)).toEqual(still); // that is another agent
+    expect(replies(agent("working"), on, news)).toMatchObject(still);
+    expect(replies(agent("done"), [...on, item("agent", "The helper is done.")], { ...news, guess: null })).toMatchObject(still);
+    expect(replies(agent("working"), [...on, item("user", "Are you there?", { by: "Shop" })], news)).toMatchObject(still); // that is another agent
     expect(replies(agent("working"), [...on, item("user", "2"), item("agent", "Waiting.")], news).answers).toEqual([]);
   });
 
   it("offers nothing when it isn't the user's turn, or can't be sent", () => {
-    const none = { answers: [], guess: "", question: "" };
+    const none = { answers: [], guess: "", open: [] };
     expect(replies(agent("working"), [item("user", "go"), item("agent", "Is it the cache?")], news)).toEqual(none);
     expect(replies(agent("asking"), asked, news)).toEqual(none);
     expect(replies(undefined, asked, news)).toEqual(none);
