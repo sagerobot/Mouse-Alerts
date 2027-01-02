@@ -380,7 +380,7 @@ impl Presenter for TauriPresenter {
             } else if session.is_empty() {
                 crate::roles::start_on(app.clone(), folder, runs, role, &task).await
             } else {
-                crate::omp::omp_start(app.clone(), folder, Some(session)).await
+                crate::omp::omp_start(app.clone(), folder, Some(session), None).await
             };
             match opened {
                 Ok(session) => {

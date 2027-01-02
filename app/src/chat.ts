@@ -215,7 +215,8 @@ async function pick(which: string): Promise<void> {
   session = which;
   setView("");
   [version, items, shown, writable, sent] = [0, [], PAGE, undefined, []];
-  [live, last, asking] = [undefined, undefined, ""];
+  [live, last, asking, resumeFolder] = [undefined, undefined, "", undefined];
+  $("controls").hidden = true;
   openSteps.clear();
   $("asking").replaceChildren();
   draft = drafts.get(session);
@@ -253,6 +254,7 @@ function setView(which: View | ""): void {
   $("guide").hidden = !!which;
   $("write").hidden = !!which && !isHome(which);
   if (!which) return;
+  resumeFolder = undefined;
   $("restyle").hidden = !agentHere();
   for (const id of ["asking", "started", "ended", "terminal", "more", "cache", "asked", "fresh", "stale"]) $(id).hidden = true;
   work.hidden = true;
@@ -279,6 +281,13 @@ async function goHome(which: View, folder = ""): Promise<void> {
   if (isHome(which)) {
     [live, last, items, sent, writable] = [undefined, undefined, [], [], true];
     drawLive();
+    if (which === "pc") {
+      const changed = pcModel;
+      invoke<string>("pc_model").then((model) => {
+        if (pcModel === changed) pcModel = model;
+        if (view === "pc") drawModel();
+      }).catch((error) => { if (view === "pc") tell(String(error), true); });
+    }
     offer(NOTHING);
     tell("");
     draft = drafts.get(which);
@@ -373,15 +382,17 @@ function openPast(past: Past, hit?: Hit): void {
 }
 
 /** Start an agent, or go on with an old chat. `run` starts it and gives its session. */
-async function start(folder: string, run: () => Promise<string>, saying = `Starting it in ${folderName(folder)}…`): Promise<void> {
+async function start(folder: string, run: () => Promise<string>, saying = `Starting it in ${folderName(folder)}…`,
+  note = (text: string, failed = false) => view ? homeNote(text, failed) : tell(text, failed)): Promise<void> {
   if (isBusy) return;
   isBusy = true;
-  const note = (text: string, failed = false) => view ? homeNote(text, failed) : tell(text, failed);
+  const from = here();
   note(saying);
   try {
     const started = await run();
-    note("");
+    if (here() === from) note("");
     await refresh();
+    if (here() !== from) return;
     if (started === session) {
       drafts.set(session, draft);
       session = ""; // it has more to show now
@@ -389,7 +400,7 @@ async function start(folder: string, run: () => Promise<string>, saying = `Start
     await pick(started);
     field.focus();
   } catch (error) {
-    note(String(error), true);
+    if (here() === from) note(String(error), true);
   } finally {
     isBusy = false;
   }
@@ -425,6 +436,16 @@ let notesFrom = 0;
 const liveBlock = document.createElement("div");
 const notes = document.createElement("div");
 const MOST_SAID = 8;
+let pcModel: string | undefined;
+let pcModelChanging = false;
+let resumeFolder: string | undefined;
+let resumingWithModel: string | undefined;
+
+function drawModel(): void {
+  $("controls").hidden = !live && view !== "pc" && !resumeFolder;
+  $("model").textContent = view === "pc" ? (pcModel ? `Model: ${pcModel}` : pcModel === "" ? "Model: OMP default" : "Choose a model")
+    : resumeFolder ? "Resume with a model" : live?.modelName || "Choose a model";
+}
 
 function takeLive(now: Live): void {
   const isMore = !live || live.done !== now.done || live.working !== now.working;
@@ -443,17 +464,16 @@ function drawLive(): void {
     notice.append(...logInButton(text));
     return notice;
   }));
-  $("controls").hidden = !live;
+  drawModel();
+  const level = $<HTMLSelectElement>("level");
+  level.hidden = !live?.levels.length;
+  $("context").textContent = live?.context ? `${Math.round(live.context)}% full` : "";
+  $("stop").hidden = !live?.working;
   if (live) {
-    $("model").textContent = live.modelName || "Choose a model";
-    const level = $<HTMLSelectElement>("level");
-    level.hidden = !live.levels.length;
     if (document.activeElement !== level) {
       const all = [...new Set([...(last?.agent === "omp" ? ["auto"] : []), ...live.levels, live.level])].filter(Boolean);
       level.replaceChildren(...all.map((l) => new Option(l === "auto" ? "Thinks: automatic" : `Thinks: ${l}`, l, false, l === live!.level)));
     }
-    $("context").textContent = live.context ? `${Math.round(live.context)}% full` : "";
-    $("stop").hidden = !live.working;
   }
   if (follow) talk.scrollTop = talk.scrollHeight;
 }
@@ -483,20 +503,86 @@ $("level").addEventListener("change", (e) => {
   ask("set_thinking_level", { level: (e.target as HTMLSelectElement).value });
   field.focus();
 });
-$("model").addEventListener("click", async () => {
-  const query = Object.assign(document.createElement("input"), { type: "search", placeholder: "Search models…" });
+$("model").addEventListener("click", chooseModel);
+$("resume-model").addEventListener("click", chooseModel);
+
+async function chooseModel(): Promise<void> {
+  const [from, active, folder, program] = [here(), live && !resumeFolder ? session : null, resumeFolder, last?.agent ?? "omp"];
+  const pc = isPcHere() || last?.home === "pc";
+  if ((!active && !folder && !pc) || pcModelChanging || sending || isBusy) return;
+  const query = Object.assign(document.createElement("input"), { type: "search", placeholder: "Search models…", ariaLabel: "Search models" });
   const models = document.createElement("div");
-  openSheet("Model", query, models);
+  const status = Object.assign(document.createElement("p"), { role: "status", textContent: "Loading models…" });
+  openSheet(pc ? "My PC model" : folder ? "Resume with a model" : "Model", query, models, status);
   query.focus();
-  const all = (await ask<{ rows: Model[] }>("get_model_picker"))?.rows ?? [];
-  const drawModels = () => renderModels(models, all, query.value, (m) => {
-    closeSheet();
-    ask("set_model", { provider: m.provider, modelId: m.id });
-    field.focus();
-  });
-  query.addEventListener("input", drawModels);
-  drawModels();
-});
+  const stillOpen = () => !sheet.hidden && sheet.contains(models) && from === here();
+  const resume = async (folder: string, model: string | null) => {
+    if (isBusy || sending) return;
+    resumingWithModel = from;
+    models.inert = true;
+    status.hidden = false;
+    try {
+      await start(folder, () => invoke<string>("omp_start", { folder, session: from, model }), "Resuming this chat…", (text) => {
+        status.textContent = text;
+      });
+    } finally {
+      resumingWithModel = undefined;
+      models.inert = false;
+    }
+  };
+  const pickPc = async (model: string) => {
+    pcModelChanging = models.inert = true;
+    status.hidden = false;
+    status.textContent = active ? "Switching model…" : "Saving model…";
+    try {
+      await invoke("pc_set_model", { session: active, model });
+      pcModel = model;
+      if (view === "pc") drawModel();
+      if (stillOpen()) {
+        closeSheet();
+        if (active || view === "pc") field.focus();
+        else $("continue").focus();
+      }
+    } catch (error) {
+      status.textContent = String(error);
+    } finally {
+      pcModelChanging = models.inert = false;
+    }
+  };
+  try {
+    const all = active
+      ? (await invoke<{ rows?: Model[] }>("omp_do", { session: active, what: "get_model_picker", with: {} })).rows ?? []
+      : await invoke<Model[]>("program_models", { program: pc ? "omp" : program });
+    if (!stillOpen()) return;
+    status.textContent = all.length || active ? "" : pc || program === "omp"
+      ? "No models are available in OMP. Connect a provider in OMP, then try again."
+      : "This program only lists models while it is running. Resume without sending a message, then choose a model.";
+    status.hidden = !status.textContent;
+    const usual = pc && !active
+      ? Object.assign(document.createElement("button"), { type: "button", className: "past", textContent: "Use OMP default" })
+      : folder && !all.length
+        ? Object.assign(document.createElement("button"), { type: "button", className: "past", textContent: "Resume without sending" })
+        : undefined;
+    usual?.addEventListener("click", () => { if (pc) void pickPc(""); else if (folder) void resume(folder, null); });
+    if (!active) for (const model of all) model.current = pc && `${model.provider}/${model.id}` === pcModel;
+    const drawModels = () => {
+      if (active || all.length) renderModels(models, all, query.value, (m) => {
+        if (pc) return void pickPc(`${m.provider}/${m.id}`);
+        if (folder) return void resume(folder, `${m.provider}/${m.id}`);
+        closeSheet();
+        ask("set_model", { provider: m.provider, modelId: m.id });
+        field.focus();
+      });
+      else models.replaceChildren();
+      if (usual && !query.value.trim()) models.prepend(usual);
+    };
+    query.addEventListener("input", drawModels);
+    drawModels();
+  } catch (error) {
+    status.hidden = false;
+    status.textContent = String(error);
+  }
+}
 
 // ---- what else can be done with a session ----
 
@@ -781,7 +867,9 @@ function projectPicture(agent: Agent): void {
   draw();
 }
 
-$("continue").addEventListener("click", () => { if (last?.folder) startOmp(last.folder, session); });
+$("continue").addEventListener("click", () => {
+  if (last?.folder && resumingWithModel !== session && !(last.home === "pc" && pcModelChanging)) startOmp(last.folder, session);
+});
 $("in-terminal").addEventListener("click", openInTerminal);
 $("stale").querySelector("button")!.addEventListener("click", () => {
   if (last?.home) nextChat(last.home);
@@ -1016,8 +1104,15 @@ function about(news: News): void {
   $("restyle").hidden = !agent;
   $("fresh").hidden = !news.home || !items.length;
   $("ended").hidden = !!agent;
-  $("in-terminal").hidden = news.agent !== "omp" && news.agent !== "claude";
+  const wasResumable = !!resumeFolder;
+  resumeFolder = !agent || agent.asleep ? news.folder : undefined;
+  $("resume-model").hidden = !resumeFolder;
+  $("in-terminal").hidden = news.home === "pc" || (news.agent !== "omp" && news.agent !== "claude");
   $("write").hidden = !agent;
+  if (resumeFolder && live) {
+    live = undefined;
+    drawLive();
+  } else if (wasResumable !== !!resumeFolder) drawModel();
   aboutCache(news, agent);
   drawAsked(news.asked ?? undefined);
   const questions = news.asks ?? [];
@@ -1269,7 +1364,7 @@ async function send(quick?: string, pictures = draft.pictures): Promise<boolean>
     return false;
   }
   let to = from;
-  if (sending || !writable || (!text && !pictures.length)) return false;
+  if (sending || resumingWithModel === from || (pcModelChanging && (isPcHere() || last?.home === "pc")) || !writable || (!text && !pictures.length)) return false;
   sending = true;
   const after = isNew ? 0 : items.length; // the agent can have it before we hear that it was sent
   if (isNew) isBusy = true;

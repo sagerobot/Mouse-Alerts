@@ -432,7 +432,11 @@ static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(())
 async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: Option<&str>, runs: &Runs) -> Result<String, String> {
     if let Some(session) = &session {
         if has(app, session) {
-            return Ok(session.clone());
+            return if chosen(&runs.model).is_some() {
+                Err("This chat is already running. Use its model picker to switch.".into())
+            } else {
+                Ok(session.clone())
+            };
         }
         if crate::dock::is_listed(app, session) {
             return Err("That chat is open in a terminal. Close it there first.".into());
@@ -480,8 +484,8 @@ async fn start(app: &AppHandle, folder: &str, session: Option<String>, opener: O
     });
     let wanted = [("--model", chosen(&runs.model)), ("--thinking", chosen(&runs.level))];
     let started = match run(wanted.iter().filter_map(|(what, as_)| as_.map(|v| format!("{what}={v}"))).collect()).await {
-        // It refuses a chat whose model is gone.
-        Err(e) if e.contains("Could not restore model") => {
+        // Restore with the default only when no model was explicitly chosen.
+        Err(e) if e.contains("Could not restore model") && chosen(&runs.model).is_none() => {
             let started = run(vec!["--model=@default".into()]).await;
             if let Some(omp) = started.as_ref().ok().and_then(|session| find(app, session)) {
                 omp.live.lock().unwrap().note("The AI model this chat used isn't there any more, so it goes on with your usual one.", false);
@@ -1024,15 +1028,18 @@ pub async fn omp_do(app: AppHandle, session: String, what: String, with: Value) 
 
 /// Start an agent in `folder`, or go on with `session` there. Returns its session.
 #[tauri::command]
-pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>) -> Result<String, String> {
+pub async fn omp_start(app: AppHandle, folder: String, session: Option<String>, model: Option<String>) -> Result<String, String> {
     let is_pc = crate::pc::is_its(&folder);
     if is_pc && session.is_none() {
         return crate::pc::fresh(&app).await;
     }
     let started = {
         let _turn = ONE_AT_A_TIME.lock().await;
-        let program = session.as_deref().map_or("omp", |s| program_of(&app, s));
-        start(&app, &folder, session, None, &Runs::of(program)).await?
+        let mut runs = if is_pc { crate::pc::runs()? } else { Runs::of(session.as_deref().map_or("omp", |s| program_of(&app, s))) };
+        if let Some(model) = model {
+            runs.model = model;
+        }
+        start(&app, &folder, session, None, &runs).await?
     };
     if is_pc {
         crate::pc::is_now(&app, &started);

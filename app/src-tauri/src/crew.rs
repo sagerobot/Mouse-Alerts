@@ -318,7 +318,7 @@ pub async fn awake(app: &AppHandle, session: String) -> Result<String, String> {
         return Ok(chat);
     }
     let folder = crate::chat::read(app, chat.clone(), |t, _| t.cwd().to_string()).await.ok().filter(|f| Path::new(f).is_dir()).unwrap_or(m.folder);
-    crate::omp::omp_start(app.clone(), folder, Some(chat)).await
+    crate::omp::omp_start(app.clone(), folder, Some(chat), None).await
 }
 
 /// `session` runs now.

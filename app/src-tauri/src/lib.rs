@@ -443,6 +443,8 @@ pub fn run() {
             voice::dictate,
             noting::save_notes,
             pc::pc_start,
+            pc::pc_model,
+            pc::pc_set_model,
             pc::pc_notes,
             drawer::drawer,
             drawer::drawer_do,
